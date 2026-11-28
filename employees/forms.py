@@ -11,10 +11,12 @@ class EmployeeForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Employee
         fields = [
-            "device_user_id", "name", "department", "designation", "shift", "email", "phone", "join_date",
-            "status", "card_number", "device_password", "privilege", "sync_to_all_devices", "devices", "notes",
+            "device_user_id", "name", "department", "designation", "employment_type", "shift", "email", "phone",
+            "birthday", "join_date", "status", "card_number", "device_password", "privilege", "sync_to_all_devices",
+            "devices", "notes",
         ]
         widgets = {
+            "birthday": forms.DateInput(attrs={"type": "date"}),
             "join_date": forms.DateInput(attrs={"type": "date"}),
             "devices": forms.CheckboxSelectMultiple,
             "notes": forms.Textarea(attrs={"rows": 2}),
@@ -30,13 +32,16 @@ class EmployeeForm(BootstrapMixin, forms.ModelForm):
             "Choose a fixed shift, or leave on auto-detect: each day's shift is picked from the first punch."
             if auto else "Leave empty to use the default shift.")
         self.fields["card_number"].required = False
+        self.fields["employment_type"].required = False
         if self.instance.pk:
             self.fields["device_user_id"].disabled = True
             self.fields["device_user_id"].help_text = (
                 "The device ID cannot be changed after creation (it identifies the person on every device)."
             )
         else:
-            self.fields["device_user_id"].initial = suggest_next_user_id()
+            if not self.initial.get("device_user_id"):
+                self.fields["device_user_id"].initial = suggest_next_user_id()
+            self.fields["sync_to_all_devices"].initial = False
 
     def clean_device_user_id(self):
         value = self.cleaned_data["device_user_id"]
@@ -49,6 +54,9 @@ class EmployeeForm(BootstrapMixin, forms.ModelForm):
 
     def clean_card_number(self):
         return self.cleaned_data.get("card_number") or 0
+
+    def clean_employment_type(self):
+        return self.cleaned_data.get("employment_type") or Employee.TYPE_PERMANENT
 
     def clean_name(self):
         name = " ".join(self.cleaned_data["name"].split())

@@ -18,6 +18,9 @@
     <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
     <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option>
     <option value="all" {% if status == 'all' %}selected{% endif %}>All</option></select></div>
+  <div class="col-md-2"><select class="form-select" name="employment_type"><option value="">All types</option>
+    <option value="permanent" {% if request.GET.employment_type == 'permanent' %}selected{% endif %}>Permanent</option>
+    <option value="temporary" {% if request.GET.employment_type == 'temporary' %}selected{% endif %}>Temporary</option></select></div>
   <div class="col-md-2"><select class="form-select" name="fingerprint"><option value="">Any fingerprint</option>
     <option value="yes" {% if request.GET.fingerprint == 'yes' %}selected{% endif %}>Has fingerprint</option>
     <option value="none" {% if request.GET.fingerprint == 'none' %}selected{% endif %}>No fingerprint</option></select></div>
@@ -40,6 +43,7 @@
       <td><input class="form-check-input row-check" type="checkbox" name="ids" value="{{ e.pk }}"></td>
       <td class="mono">{{ e.device_user_id }}</td>
       <td><a class="fw-semibold" href="{{ e.get_absolute_url }}">{{ e.name }}</a>
+        {% if e.employment_type == 'temporary' %}<span class="badge bg-soft-info ms-1">Temp</span>{% endif %}
         {% if e.privilege %}<span class="badge bg-soft-warning ms-1" title="Device privilege">{{ e.get_privilege_display }}</span>{% endif %}</td>
       <td>{{ e.department|default:"—" }}</td>
       <td>{{ e.designation|default:"—" }}</td>

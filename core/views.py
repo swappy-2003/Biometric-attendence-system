@@ -3,6 +3,7 @@ from collections import Counter
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db.models import Count, Max
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -60,6 +61,36 @@ def _live_status(device):
     return live.status
 
 
+def _next_occurrence(base_date, today):
+    """Next occurrence of `base_date`'s month/day on or after `today` (handles Feb 29 in non-leap years)."""
+    for year in (today.year, today.year + 1):
+        try:
+            candidate = base_date.replace(year=year)
+        except ValueError:
+            candidate = base_date.replace(year=year, day=28)
+        if candidate >= today:
+            return candidate
+
+
+def _upcoming_celebrations(employees, today, window_days=30):
+    birthdays, anniversaries = [], []
+    for e in employees:
+        if e.birthday:
+            nxt = _next_occurrence(e.birthday, today)
+            delta = (nxt - today).days
+            if 0 <= delta <= window_days:
+                birthdays.append({"employee": e, "date": nxt, "days": delta})
+        if e.join_date and e.join_date < today:
+            nxt = _next_occurrence(e.join_date, today)
+            delta = (nxt - today).days
+            years = nxt.year - e.join_date.year
+            if 0 <= delta <= window_days and years >= 1:
+                anniversaries.append({"employee": e, "date": nxt, "days": delta, "years": years})
+    birthdays.sort(key=lambda x: (x["days"], x["employee"].name))
+    anniversaries.sort(key=lambda x: (x["days"], x["employee"].name))
+    return birthdays, anniversaries
+
+
 @staff_required
 def dashboard(request):
     today = timezone.localdate()
@@ -88,6 +119,14 @@ def dashboard(request):
         trend.append({"label": d.strftime("%a %d"), "present": present, "late": late})
 
     late_list.sort(key=lambda x: -x[1].late_minutes)
+    upcoming_birthdays, upcoming_anniversaries = _upcoming_celebrations(employees, today)
+    unknown_punches = list(
+        AttendanceLog.objects.filter(employee__isnull=True)
+        .exclude(device_user_id__in=RemovedDeviceUser.objects.values("device_user_id"))
+        .values("device_user_id")
+        .annotate(punches=Count("pk"), last_punch=Max("punch_time"))
+        .order_by("-last_punch")
+    )
     devices = list(Device.objects.select_related("live"))
     for d in devices:
         d.live_state = _live_status(d)
@@ -102,8 +141,10 @@ def dashboard(request):
         "pending_leaves": LeaveRequest.objects.filter(status="pending").select_related("employee", "leave_type")[:5],
         "pending_regs": RegularizationRequest.objects.filter(status="pending").count(),
         "recent_jobs": DeviceJob.objects.select_related("device", "employee")[:6],
-        "unknown_punch_ids": AttendanceLog.objects.filter(employee__isnull=True).exclude(
-            device_user_id__in=RemovedDeviceUser.objects.values("device_user_id")).values("device_user_id").distinct().count(),
+        "upcoming_birthdays": upcoming_birthdays[:8],
+        "upcoming_anniversaries": upcoming_anniversaries[:8],
+        "unknown_punch_ids": len(unknown_punches),
+        "unknown_id_list": unknown_punches[:8],
     }
     return render(request, "core/dashboard.html", context)
 

@@ -84,7 +84,7 @@ def log_list(request):
 
     export = request.GET.get("export")
     if export in ("csv", "xlsx"):
-        headers = ["Employee ID", "Name", "Department", "Date", "Time", "Device", "Verify", "State", "Source", "Note"]
+        headers = ["Employee ID", "Name", "Department", "Employment type", "Date", "Time", "Device", "Verify", "State", "Source", "Note"]
         rows = []
         removed = removed_names()
         for log in qs.iterator(chunk_size=2000):
@@ -92,13 +92,14 @@ def log_list(request):
             unknown = f"{removed[log.device_user_id]} (removed)" if log.device_user_id in removed else "(unknown)"
             rows.append([log.device_user_id, log.employee.name if log.employee else unknown,
                          log.employee.department.name if log.employee and log.employee.department else "",
+                         log.employee.get_employment_type_display() if log.employee else "",
                          local.date().isoformat(), fmt_time(local, seconds=True), log.device.name if log.device else "",
                          log.verify_label, log.punch_label, log.get_source_display(), log.note])
         name = f"punches_{date_from}_{date_to}"
         if export == "csv":
             return csv_response(name, headers, rows)
         return xlsx_response(name, "Punches", headers, rows, title=f"Punch log {date_from} to {date_to}",
-                             col_widths={2: 26, 3: 18, 6: 14})
+                             col_widths={2: 26, 3: 18, 4: 16, 7: 14})
     page = paginate(request, qs, 100)
     return render(request, "attendance/log_list.html", {
         "page": page, "date_from": date_from, "date_to": date_to, "q": q, "removed": removed_names(),
@@ -229,22 +230,23 @@ def attendance_list(request):
 
     export = g.get("export")
     if export in ("xlsx", "csv"):
-        headers = ["Date", "Employee ID", "Name", "Department", "Shift", "Shift time", "IN", "OUT", "Worked",
-                   "Late", "Early leave", "Overtime", "Status", "Remarks", "All punches"]
+        headers = ["Date", "Employee ID", "Name", "Department", "Employment type", "Shift", "Shift time", "IN", "OUT",
+                   "Worked", "Late", "Early leave", "Overtime", "Status", "Remarks", "All punches"]
         out = []
         for e, r in rows:
             out_cell = fmt_t(r.last_out) or ("MISSING" if r.out_missing else ("In office" if r.in_progress else ""))
             remarks = ", ".join(x for x in [r.note, "Late" if r.is_late else "", "Short hours" if r.short_hours else "",
                                             r.holiday_name] if x)
-            out.append([r.date, e.device_user_id, e.name, e.department.name if e.department_id else "", r.shift_name,
-                        r.shift_window, fmt_t(r.first_in), out_cell, r.worked, fmt_minutes(r.late_minutes) if r.is_late else "",
-                        fmt_minutes(r.early_minutes) if r.is_early else "", r.overtime, STATUS_LABELS.get(r.status, r.status),
-                        remarks, ", ".join(fmt_time(p) for p in r.punches)])
+            out.append([r.date, e.device_user_id, e.name, e.department.name if e.department_id else "",
+                        e.get_employment_type_display(), r.shift_name, r.shift_window, fmt_t(r.first_in), out_cell,
+                        r.worked, fmt_minutes(r.late_minutes) if r.is_late else "",
+                        fmt_minutes(r.early_minutes) if r.is_early else "", r.overtime,
+                        STATUS_LABELS.get(r.status, r.status), remarks, ", ".join(fmt_time(p) for p in r.punches)])
         name = f"attendance_{date_from}_{date_to}"
         if export == "csv":
             return csv_response(name, headers, out)
         return xlsx_response(name, "Attendance", headers, out, title=f"Attendance {date_from} to {date_to}",
-                             col_widths={1: 12, 3: 26, 4: 18, 6: 13, 14: 30, 15: 30})
+                             col_widths={1: 12, 3: 26, 4: 18, 5: 16, 7: 13, 15: 30, 16: 30})
 
     # chips describing active filters, each with a link that removes just that filter
     lookups = {
@@ -300,12 +302,13 @@ def daily_report(request):
     summary = summarize(r[1] for r in rows)
     summary["off"] = summary.get("WO", 0) + summary.get("H", 0)
     if request.GET.get("export") == "xlsx":
-        out = [(e.device_user_id, e.name, e.department.name if e.department else "", r.shift_name + (" (auto)" if r.shift_auto else ""),
+        out = [(e.device_user_id, e.name, e.department.name if e.department else "", e.get_employment_type_display(),
+                r.shift_name + (" (auto)" if r.shift_auto else ""),
                 fmt_t(r.first_in), fmt_t(r.last_out), r.worked, fmt_minutes(r.late_minutes), fmt_minutes(r.early_minutes),
                 r.overtime, r.label, len(r.punches)) for e, r in rows]
-        return xlsx_response(f"daily_{day}", "Daily", ["Employee ID", "Name", "Department", "Shift", "In", "Out", "Worked",
-                             "Late", "Early leave", "Overtime", "Status", "Punches"], out,
-                             title=f"Daily attendance - {day:%d %b %Y}", col_widths={2: 26, 3: 18, 4: 22, 11: 18})
+        return xlsx_response(f"daily_{day}", "Daily", ["Employee ID", "Name", "Department", "Employment type", "Shift",
+                             "In", "Out", "Worked", "Late", "Early leave", "Overtime", "Status", "Punches"], out,
+                             title=f"Daily attendance - {day:%d %b %Y}", col_widths={2: 26, 3: 18, 4: 16, 5: 22, 12: 18})
     return render(request, "attendance/daily_report.html", {
         "day": day, "rows": rows, "summary": summary, "departments": Department.objects.all(), "status": status,
         "prev_day": day - dt.timedelta(days=1), "next_day": day + dt.timedelta(days=1),
@@ -327,15 +330,16 @@ def monthly_register(request):
         rows.append((e, recs, summarize(recs)))
     holidays = set(Holiday.objects.filter(date__range=(first, last)).values_list("date", flat=True))
     if request.GET.get("export") == "xlsx":
-        headers = ["Employee ID", "Name", "Department"] + [d.strftime("%d") for d in days] + [
+        headers = ["Employee ID", "Name", "Department", "Employment type"] + [d.strftime("%d") for d in days] + [
             "Present", "Absent", "Half day", "OUT missing", "Leave", "Holiday", "Weekly off", "Late", "Worked (h:m)", "Overtime (h:m)"]
         out = []
         for e, recs, s in rows:
-            out.append([e.device_user_id, e.name, e.department.name if e.department else ""] + [r.code for r in recs] + [
+            out.append([e.device_user_id, e.name, e.department.name if e.department else "",
+                        e.get_employment_type_display()] + [r.code for r in recs] + [
                 s["present_days"], s.get("A", 0), s.get("HD", 0), s.get("out_missing", 0), s.get("L", 0), s.get("H", 0),
                 s.get("WO", 0), s["late"], s["worked"], s["overtime"]])
-        widths = {2: 26, 3: 16}
-        widths.update({i: 5 for i in range(4, 4 + len(days))})
+        widths = {2: 26, 3: 16, 4: 16}
+        widths.update({i: 5 for i in range(5, 5 + len(days))})
         return xlsx_response(f"register_{first:%Y_%m}", first.strftime("%b %Y"), headers, out,
                              title=f"Attendance register - {first:%B %Y}", col_widths=widths)
     prev_month = (first - dt.timedelta(days=1)).replace(day=1)
@@ -366,12 +370,14 @@ def late_report(request):
                 rows.append((e, r))
     rows.sort(key=lambda x: (x[1].date, x[0].name), reverse=True)
     if request.GET.get("export") == "xlsx":
-        out = [(r.date, e.device_user_id, e.name, e.department.name if e.department else "", fmt_t(r.first_in),
+        out = [(r.date, e.device_user_id, e.name, e.department.name if e.department else "",
+                e.get_employment_type_display(), fmt_t(r.first_in),
                 fmt_t(r.last_out), fmt_minutes(r.late_minutes), fmt_minutes(r.early_minutes), r.overtime, r.label)
                for e, r in rows]
         return xlsx_response(f"{kind}_{date_from}_{date_to}", kind.capitalize(),
-                             ["Date", "Employee ID", "Name", "Department", "In", "Out", "Late", "Early leave", "Overtime", "Status"],
-                             out, title=f"{kind.capitalize()} report {date_from} to {date_to}", col_widths={1: 12, 3: 26, 4: 18})
+                             ["Date", "Employee ID", "Name", "Department", "Employment type", "In", "Out", "Late",
+                              "Early leave", "Overtime", "Status"],
+                             out, title=f"{kind.capitalize()} report {date_from} to {date_to}", col_widths={1: 12, 3: 26, 4: 18, 5: 16})
     return render(request, "attendance/exception_report.html", {
         "rows": rows, "date_from": date_from, "date_to": date_to, "kind": kind,
         "departments": Department.objects.all(),

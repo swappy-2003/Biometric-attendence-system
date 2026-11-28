@@ -21,6 +21,8 @@
     <div class="card mb-3"><div class="card-header">Details</div>
       <div class="card-body"><div class="info-grid">
         <div class="item"><div class="k">Shift</div><div class="v">{{ employee.shift_label }}</div></div>
+        <div class="item"><div class="k">Employment type</div><div class="v">{{ employee.get_employment_type_display }}</div></div>
+        <div class="item"><div class="k">Birthday</div><div class="v">{{ employee.birthday|date:"d M Y"|default:"—" }}</div></div>
         <div class="item"><div class="k">Join date</div><div class="v">{{ employee.join_date|date:"d M Y"|default:"—" }}</div></div>
         <div class="item"><div class="k">Email</div><div class="v text-break">{{ employee.email|default:"—" }}</div></div>
         <div class="item"><div class="k">Phone</div><div class="v">{{ employee.phone|default:"—" }}</div></div>

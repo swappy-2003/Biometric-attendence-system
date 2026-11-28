@@ -18,7 +18,7 @@ from devices.models import Device, DeviceJob, DeviceUserLink
 
 from .forms import DepartmentForm, DesignationForm, EmployeeForm, EnrollForm, LoginAccountForm
 from .models import Department, Designation, Employee, FingerprintTemplate, RemovedDeviceUser
-from .services import DeleteBlocked, delete_employees, forget_removed, restore_employee
+from .services import DeleteBlocked, delete_employees, forget_removed, link_orphan_punches, restore_employee
 
 
 def _filtered(request):
@@ -33,6 +33,9 @@ def _filtered(request):
     status = request.GET.get("status", "active")
     if status in ("active", "inactive"):
         qs = qs.filter(status=status)
+    emp_type = request.GET.get("employment_type", "")
+    if emp_type in (Employee.TYPE_PERMANENT, Employee.TYPE_TEMPORARY):
+        qs = qs.filter(employment_type=emp_type)
     fp = request.GET.get("fingerprint")
     if fp == "none":
         qs = qs.filter(finger_total=0)
@@ -49,13 +52,15 @@ def employee_list(request):
     qs, q, status = _filtered(request)
     if request.GET.get("export") == "xlsx":
         rows = [(e.device_user_id, e.name, e.department.name if e.department else "",
-                 e.designation.name if e.designation else "", str(e.shift or ""), e.email, e.phone,
-                 e.join_date, e.get_status_display(), e.card_number or "", e.get_privilege_display(),
-                 e.finger_total, e.device_total) for e in qs]
+                 e.designation.name if e.designation else "", e.get_employment_type_display(),
+                 str(e.shift or ""), e.email, e.phone,
+                 e.birthday, e.join_date, e.get_status_display(), e.card_number or "",
+                 e.get_privilege_display(), e.finger_total, e.device_total) for e in qs]
         return xlsx_response("employees", "Employees",
-                             ["Employee ID", "Name", "Department", "Designation", "Shift", "Email", "Phone",
-                              "Join date", "Status", "Card", "Privilege", "Fingerprints", "Devices"], rows,
-                             col_widths={2: 28, 3: 18, 4: 18, 5: 22, 6: 24})
+                             ["Employee ID", "Name", "Department", "Designation", "Employment type", "Shift", "Email",
+                              "Phone", "Birthday", "Join date", "Status", "Card", "Privilege", "Fingerprints",
+                              "Devices"], rows,
+                             col_widths={2: 28, 3: 18, 4: 18, 5: 16, 6: 22, 7: 24})
     page = paginate(request, qs, 50)
     return render(request, "employees/list.html", {
         "page": page, "q": q, "status": status, "departments": Department.objects.all(),
@@ -73,11 +78,17 @@ def _queue_push(request, employee):
 @staff_required
 def employee_form(request, pk=None):
     employee = get_object_or_404(Employee, pk=pk) if pk else None
-    form = EmployeeForm(request.POST or None, instance=employee)
+    initial = {}
+    if not pk and request.GET.get("device_user_id"):
+        initial["device_user_id"] = request.GET["device_user_id"].strip()[:24]
+    form = EmployeeForm(request.POST or None, instance=employee, initial=initial)
     if request.method == "POST" and form.is_valid():
         employee = form.save()
         if not pk:
             forget_removed(employee.device_user_id)
+            linked = link_orphan_punches(employee)
+            if linked:
+                messages.info(request, f"Linked {linked} existing punch(es) for ID {employee.device_user_id}.")
         ActivityLog.log(request, "Employee " + ("updated" if pk else "created"), employee,
                         ", ".join(form.changed_data))
         messages.success(request, f"Employee {employee.name} saved.")

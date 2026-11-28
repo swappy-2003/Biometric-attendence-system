@@ -53,6 +53,10 @@ class Employee(models.Model):
     STATUS_INACTIVE = "inactive"
     STATUS_CHOICES = [(STATUS_ACTIVE, "Active"), (STATUS_INACTIVE, "Inactive / left")]
 
+    TYPE_PERMANENT = "permanent"
+    TYPE_TEMPORARY = "temporary"
+    EMPLOYMENT_TYPE_CHOICES = [(TYPE_PERMANENT, "Permanent"), (TYPE_TEMPORARY, "Temporary")]
+
     device_user_id = models.CharField(
         "Employee ID (device PIN)", max_length=24, unique=True,
         help_text="The user ID stored on the biometric devices. Must be the same on every device.",
@@ -60,12 +64,16 @@ class Employee(models.Model):
     name = models.CharField(max_length=120)
     department = models.ForeignKey(Department, null=True, blank=True, on_delete=models.SET_NULL, related_name="employees")
     designation = models.ForeignKey(Designation, null=True, blank=True, on_delete=models.SET_NULL, related_name="employees")
+    employment_type = models.CharField(
+        "Employment type", max_length=12, choices=EMPLOYMENT_TYPE_CHOICES, default=TYPE_PERMANENT, db_index=True,
+    )
     shift = models.ForeignKey(
         "attendance.Shift", null=True, blank=True, on_delete=models.SET_NULL, related_name="employees",
         help_text="Leave empty to use the default shift.",
     )
     email = models.EmailField(blank=True)
     phone = models.CharField(max_length=30, blank=True)
+    birthday = models.DateField("Birthday", null=True, blank=True)
     join_date = models.DateField(null=True, blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_ACTIVE, db_index=True)
 

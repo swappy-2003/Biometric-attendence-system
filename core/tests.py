@@ -118,6 +118,47 @@ class DesktopNavigationAndFaviconTests(TestCase):
             self.assertContains(page, 'data-nav="reload"')
             remote = self.client.get(reverse("dashboard"), REMOTE_ADDR="192.168.1.50")  # another office PC with a normal browser
             self.assertNotContains(remote, 'data-nav="back"')
+
+
+class DashboardCelebrationsTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_superuser("a", "", "pw123456"))
+
+    def test_upcoming_birthdays_and_anniversaries(self):
+        today = timezone.localdate()
+        bday_today = Employee.objects.create(
+            device_user_id="1", name="Asha Verma",
+            birthday=today.replace(year=today.year - 28) if not (today.month == 2 and today.day == 29) else dt.date(1996, 2, 29),
+        )
+        soon = today + dt.timedelta(days=10)
+        Employee.objects.create(
+            device_user_id="2", name="Ravi Kumar",
+            birthday=soon.replace(year=soon.year - 30) if not (soon.month == 2 and soon.day == 29) else dt.date(1996, 2, 29),
+            join_date=soon.replace(year=soon.year - 3) if not (soon.month == 2 and soon.day == 29) else dt.date(2020, 2, 29),
+        )
+        far = today + dt.timedelta(days=45)
+        Employee.objects.create(
+            device_user_id="3", name="Far Away",
+            birthday=far.replace(year=far.year - 25) if not (far.month == 2 and far.day == 29) else dt.date(1996, 2, 29),
+        )
+        # Joined today = 0 years, should not show as an anniversary
+        Employee.objects.create(device_user_id="4", name="New Joiner", join_date=today)
+
+        resp = self.client.get(reverse("dashboard"))
+        self.assertContains(resp, "Upcoming birthdays")
+        self.assertContains(resp, "Work anniversaries")
+        self.assertEqual([x["employee"] for x in resp.context["upcoming_birthdays"]], [bday_today, Employee.objects.get(device_user_id="2")])
+        anniv = resp.context["upcoming_anniversaries"]
+        self.assertEqual(len(anniv), 1)
+        self.assertEqual(anniv[0]["employee"].name, "Ravi Kumar")
+        self.assertEqual(anniv[0]["years"], 3)
+
+    def test_dashboard_lists_unknown_ids_with_register_link(self):
+        AttendanceLog.objects.create(employee=None, device_user_id="77", source="manual", punch_time=timezone.now())
+        resp = self.client.get(reverse("dashboard"))
+        self.assertContains(resp, "Unlinked device IDs (1)")
+        self.assertContains(resp, "ID 77")
+        self.assertContains(resp, reverse("employees:create") + "?device_user_id=77")
         self.assertNotContains(self.client.get(reverse("dashboard"), REMOTE_ADDR="127.0.0.1"), 'data-nav="back"')  # server install
 
     def test_favicon(self):

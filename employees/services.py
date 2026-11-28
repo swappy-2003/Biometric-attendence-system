@@ -22,6 +22,8 @@ def _backup(e):
     return {
         "name": e.name, "card_number": e.card_number, "device_password": e.device_password, "privilege": e.privilege,
         "email": e.email, "phone": e.phone, "notes": e.notes, "status": e.status,
+        "employment_type": e.employment_type,
+        "birthday": e.birthday.isoformat() if e.birthday else None,
         "join_date": e.join_date.isoformat() if e.join_date else None,
         "department_id": e.department_id, "designation_id": e.designation_id, "shift_id": e.shift_id,
         "sync_to_all_devices": e.sync_to_all_devices, "device_ids": list(e.devices.values_list("pk", flat=True)),
@@ -92,9 +94,12 @@ def restore_employee(removed, request):
         device_user_id=removed.device_user_id, name=b.get("name") or removed.name,
         card_number=b.get("card_number") or 0, device_password=b.get("device_password") or "",
         privilege=b.get("privilege") or 0, email=b.get("email") or "", phone=b.get("phone") or "",
-        notes=b.get("notes") or "", join_date=dt.date.fromisoformat(b["join_date"]) if b.get("join_date") else None,
+        notes=b.get("notes") or "",
+        birthday=dt.date.fromisoformat(b["birthday"]) if b.get("birthday") else None,
+        join_date=dt.date.fromisoformat(b["join_date"]) if b.get("join_date") else None,
         department_id=b.get("department_id") if _exists("employees.Department", b.get("department_id")) else None,
         designation_id=b.get("designation_id") if _exists("employees.Designation", b.get("designation_id")) else None,
+        employment_type=b.get("employment_type") or Employee.TYPE_PERMANENT,
         shift_id=b.get("shift_id") if _exists("attendance.Shift", b.get("shift_id")) else None,
         sync_to_all_devices=b.get("sync_to_all_devices", True),
     )
@@ -103,8 +108,7 @@ def restore_employee(removed, request):
         tpl = base64.b64decode(f["template"])
         FingerprintTemplate.objects.create(employee=emp, finger_index=f["finger_index"], valid=f.get("valid", 1),
                                            template=tpl, size=len(tpl))
-    from attendance.models import AttendanceLog
-    AttendanceLog.objects.filter(employee__isnull=True, device_user_id=emp.device_user_id).update(employee=emp)
+    link_orphan_punches(emp)
     removed.delete()  # also cancels any device removal that has not run yet
     job = DeviceJob.objects.create(job_type=DeviceJob.TYPE_PUSH_EMPLOYEE, employee=emp,
                                    created_by=request.user if request.user.is_authenticated else None)
@@ -117,6 +121,14 @@ def _exists(model_label, pk):
         return False
     from django.apps import apps
     return apps.get_model(model_label).objects.filter(pk=pk).exists()
+
+
+def link_orphan_punches(employee):
+    """Attach any previously collected punches for `employee.device_user_id` that have no employee yet."""
+    from attendance.models import AttendanceLog
+    return AttendanceLog.objects.filter(
+        employee__isnull=True, device_user_id=employee.device_user_id
+    ).update(employee=employee)
 
 
 def forget_removed(device_user_id):

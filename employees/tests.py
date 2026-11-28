@@ -113,6 +113,69 @@ class DeleteEmployeeTests(TestCase):
         self.assertContains(page, 'id="selectAll"')
         self.assertContains(self.client.get(reverse("employees:removed")), "No removed employees")
 
+    def test_birthday_on_register_detail_and_restore(self):
+        form_page = self.client.get(reverse("employees:create"))
+        self.assertContains(form_page, 'name="birthday"')
+        self.client.post(reverse("employees:create"), {
+            "device_user_id": "99", "name": "Asha Verma", "birthday": "1995-08-15",
+            "status": "active", "privilege": 0, "sync_to_all_devices": "on",
+        })
+        emp = Employee.objects.get(device_user_id="99")
+        self.assertEqual(emp.birthday.isoformat(), "1995-08-15")
+        self.assertContains(self.client.get(emp.get_absolute_url()), "15 Aug 1995")
+        self.client.post(reverse("employees:delete", args=[emp.pk]), {"confirm": "99", "scope": "portal"})
+        removed = RemovedDeviceUser.objects.get(device_user_id="99")
+        self.client.post(reverse("employees:restore", args=[removed.pk]))
+        self.assertEqual(Employee.objects.get(device_user_id="99").birthday.isoformat(), "1995-08-15")
+
+    def test_employment_type_on_register_filter_export_and_restore(self):
+        import io
+        from openpyxl import load_workbook
+
+        form_page = self.client.get(reverse("employees:create"))
+        self.assertContains(form_page, 'name="employment_type"')
+        self.client.post(reverse("employees:create"), {
+            "device_user_id": "100", "name": "Dr. Meera Nair", "employment_type": Employee.TYPE_TEMPORARY,
+            "status": "active", "privilege": 0, "sync_to_all_devices": "on",
+        })
+        emp = Employee.objects.get(device_user_id="100")
+        self.assertEqual(emp.employment_type, Employee.TYPE_TEMPORARY)
+        self.assertContains(self.client.get(emp.get_absolute_url()), "Temporary")
+
+        filtered = self.client.get(reverse("employees:list"), {"employment_type": "temporary"})
+        self.assertContains(filtered, "Dr. Meera Nair")
+        self.assertNotContains(filtered, "Ravi Kumar")
+
+        xlsx = self.client.get(reverse("employees:list"), {"export": "xlsx"})
+        wb = load_workbook(io.BytesIO(xlsx.content))
+        rows = list(wb.active.iter_rows(values_only=True))
+        self.assertIn("Employment type", rows[0])
+        col_idx = rows[0].index("Employment type")
+        by_id = {r[0]: r[col_idx] for r in rows[1:]}
+        self.assertEqual(by_id["100"], "Temporary")
+        self.assertEqual(by_id["10"], "Permanent")
+
+        self.client.post(reverse("employees:delete", args=[emp.pk]), {"confirm": "100", "scope": "portal"})
+        removed = RemovedDeviceUser.objects.get(device_user_id="100")
+        self.client.post(reverse("employees:restore", args=[removed.pk]))
+        self.assertEqual(Employee.objects.get(device_user_id="100").employment_type, Employee.TYPE_TEMPORARY)
+
+    def test_registering_employee_links_existing_orphan_punches(self):
+        form_page = self.client.get(reverse("employees:create"))
+        self.assertFalse(form_page.context["form"].fields["sync_to_all_devices"].initial)
+        prefilled = self.client.get(reverse("employees:create"), {"device_user_id": "55"})
+        self.assertEqual(prefilled.context["form"].initial.get("device_user_id"), "55")
+        orphan = AttendanceLog.objects.create(
+            employee=None, device=self.device, device_user_id="55", punch_time=timezone.now()
+        )
+        self.client.post(reverse("employees:create"), {
+            "device_user_id": "55", "name": "Suresh Kumar",
+            "status": "active", "privilege": 0, "sync_to_all_devices": "on",
+        })
+        emp = Employee.objects.get(device_user_id="55")
+        orphan.refresh_from_db()
+        self.assertEqual(orphan.employee, emp)
+
 
 class DeleteFromDevicesTests(DeleteEmployeeTests):
     """Deleting with "portal and all devices"."""

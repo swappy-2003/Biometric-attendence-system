@@ -92,9 +92,46 @@
       </ul>
     </div>
     {% if unknown_punch_ids %}
-    <div class="alert alert-info small"><i class="bi bi-info-circle me-1"></i>{{ unknown_punch_ids }} device user ID{{ unknown_punch_ids|pluralize }} in the punch log
-      {{ unknown_punch_ids|pluralize:"is,are" }} not linked to an employee. <a href="{% url 'attendance:logs' %}?unknown=1&from=2000-01-01">Review</a></div>
+    <div class="card mb-3 border-info">
+      <div class="card-header d-flex align-items-center bg-soft-info">
+        <i class="bi bi-person-exclamation me-2"></i>Unlinked device IDs ({{ unknown_punch_ids }})
+        <a class="ms-auto small" href="{% url 'attendance:logs' %}?unknown=1&from=2000-01-01">Review →</a>
+      </div>
+      <ul class="list-group list-group-flush">
+        {% for u in unknown_id_list %}
+        <li class="list-group-item d-flex align-items-center small gap-2">
+          <span class="mono fw-semibold">ID {{ u.device_user_id }}</span>
+          <span class="text-secondary">{{ u.punches }} punch{{ u.punches|pluralize:"es" }}</span>
+          <a class="btn btn-sm btn-outline-primary ms-auto py-0 px-2"
+             href="{% url 'employees:create' %}?device_user_id={{ u.device_user_id|urlencode }}">
+            <i class="bi bi-person-plus me-1"></i>Register
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
     {% endif %}
+    <div class="card mb-3">
+      <div class="card-header d-flex align-items-center"><i class="bi bi-cake2 me-2"></i>Upcoming birthdays<span class="ms-auto small text-secondary">Next 30 days</span></div>
+      <ul class="list-group list-group-flush">
+        {% for item in upcoming_birthdays %}<li class="list-group-item d-flex align-items-center small">
+          <a href="{{ item.employee.get_absolute_url }}">{{ item.employee.name }}</a>
+          <span class="ms-auto">{% if item.days == 0 %}<span class="badge bg-soft-success">Today</span>{% elif item.days == 1 %}<span class="badge bg-soft-info">Tomorrow</span>{% else %}<span class="text-secondary">{{ item.date|date:"d M" }}</span>{% endif %}</span>
+        </li>
+        {% empty %}<li class="list-group-item text-secondary small">No upcoming birthdays in the next 30 days.</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="card mb-3">
+      <div class="card-header d-flex align-items-center"><i class="bi bi-award me-2"></i>Work anniversaries<span class="ms-auto small text-secondary">Next 30 days</span></div>
+      <ul class="list-group list-group-flush">
+        {% for item in upcoming_anniversaries %}<li class="list-group-item d-flex align-items-center small">
+          <div><a href="{{ item.employee.get_absolute_url }}">{{ item.employee.name }}</a>
+            <span class="text-secondary">· {{ item.years }} yr{{ item.years|pluralize }}</span></div>
+          <span class="ms-auto">{% if item.days == 0 %}<span class="badge bg-soft-success">Today</span>{% elif item.days == 1 %}<span class="badge bg-soft-info">Tomorrow</span>{% else %}<span class="text-secondary">{{ item.date|date:"d M" }}</span>{% endif %}</span>
+        </li>
+        {% empty %}<li class="list-group-item text-secondary small">No work anniversaries in the next 30 days.</li>{% endfor %}
+      </ul>
+    </div>
     <div class="card">
       <div class="card-header d-flex align-items-center">Recent sync jobs<a class="ms-auto small" href="{% url 'devices:jobs' %}">All →</a></div>
       <ul class="list-group list-group-flush">
