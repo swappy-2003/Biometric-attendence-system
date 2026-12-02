@@ -104,6 +104,47 @@ class EngineTests(TestCase):
         d = dt.date(2025, 12, 30)
         self.assertEqual(self.day(d).status, "")
 
+    def test_duplicate_punch_debouncing(self):
+        # Default duplicate_punch_minutes=3: double-tap at 09:00 and 09:02 is not an IN+OUT pair.
+        punch(self.emp, self.mon, 9, 0)
+        punch(self.emp, self.mon, 9, 2)
+        r = self.day(self.mon)
+        self.assertEqual(r.status, "P")
+        self.assertEqual(len(r.punches), 1)
+        self.assertEqual(r.first_in.time(), dt.time(9, 0))
+        self.assertIsNone(r.last_out)
+        self.assertEqual(r.worked_minutes, 0)
+        self.assertTrue(r.out_missing)
+
+        # Double-tap at OUT (18:00 and 18:01) collapses to 18:00.
+        punch(self.emp, self.mon, 18, 0)
+        punch(self.emp, self.mon, 18, 1)
+        r = self.day(self.mon)
+        self.assertEqual(len(r.punches), 2)
+        self.assertEqual((r.first_in.time(), r.last_out.time()), (dt.time(9, 0), dt.time(18, 0)))
+        self.assertEqual(r.worked_minutes, 540)
+
+    def test_duplicate_punch_configurable_gap_and_off(self):
+        s = SystemSetting.get()
+        s.duplicate_punch_minutes = 5
+        s.save()
+        punch(self.emp, self.mon, 9, 0)
+        punch(self.emp, self.mon, 9, 4)  # < 5 min: ignored
+        r = self.day(self.mon)
+        self.assertIsNone(r.last_out)
+        self.assertTrue(r.out_missing)
+
+        punch(self.emp, self.mon, 9, 5)  # 5 min after 09:00: kept as OUT
+        r = self.day(self.mon)
+        self.assertEqual(r.last_out.time(), dt.time(9, 5))
+        self.assertEqual(r.worked_minutes, 5)
+
+        # Setting 0 disables debouncing (beyond the 1-minute IN/OUT floor).
+        s.duplicate_punch_minutes = 0
+        s.save()
+        r = self.day(self.mon)
+        self.assertEqual([p.time() for p in r.punches], [dt.time(9, 0), dt.time(9, 4), dt.time(9, 5)])
+
 
 class PageTests(TestCase):
     def setUp(self):

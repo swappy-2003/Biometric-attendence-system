@@ -9,7 +9,7 @@ from .models import ActivityLog
 
 
 class SimpleCrud:
-    def __init__(self, model, form_class, prefix, title, columns, help_text="", ordering=None):
+    def __init__(self, model, form_class, prefix, title, columns, help_text="", ordering=None, suggestions=None):
         self.model = model
         self.form_class = form_class
         self.prefix = prefix
@@ -17,6 +17,7 @@ class SimpleCrud:
         self.columns = columns  # list of (label, attribute or callable)
         self.help_text = help_text
         self.ordering = ordering
+        self.suggestions = suggestions or []
         self.list_name = f"{prefix}_list"
         self.create_name = f"{prefix}_create"
         self.edit_name = f"{prefix}_edit"
@@ -40,6 +41,12 @@ class SimpleCrud:
             "crud": self, "rows": self._rows(qs), "headers": [c[0] for c in self.columns],
         })
 
+    def _available_suggestions(self):
+        if not self.suggestions:
+            return []
+        existing = {n.strip().lower() for n in self.model.objects.values_list("name", flat=True)}
+        return [s for s in self.suggestions if s["name"].strip().lower() not in existing]
+
     def form_view(self, request, pk=None):
         obj = get_object_or_404(self.model, pk=pk) if pk else None
         form = self.form_class(request.POST or None, instance=obj)
@@ -47,8 +54,13 @@ class SimpleCrud:
             obj = form.save()
             ActivityLog.log(request, f"{self.title}: {'updated' if pk else 'created'}", obj)
             messages.success(request, f"{self.model._meta.verbose_name.capitalize()} saved.")
+            if not pk and "_add_another" in request.POST:
+                return redirect(f"{self.prefix}_create")
             return redirect(f"{self.prefix}_list")
-        return render(request, "core/simple_form.html", {"crud": self, "form": form, "object": obj})
+        suggestions = [] if obj else self._available_suggestions()
+        return render(request, "core/simple_form.html", {
+            "crud": self, "form": form, "object": obj, "suggestions": suggestions,
+        })
 
     def delete_view(self, request, pk):
         obj = get_object_or_404(self.model, pk=pk)

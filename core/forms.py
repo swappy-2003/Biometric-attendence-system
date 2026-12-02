@@ -24,8 +24,9 @@ class SystemSettingForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = SystemSetting
         fields = [
-            "company_name", "time_format", "default_shift", "auto_shift_detection", "auto_attendance_sync", "attendance_sync_interval",
-            "auto_user_sync", "user_sync_interval", "push_on_employee_save", "device_timeout",
+            "company_name", "time_format", "default_shift", "auto_shift_detection", "duplicate_punch_minutes",
+            "auto_attendance_sync", "attendance_sync_interval", "auto_user_sync", "user_sync_interval",
+            "push_on_employee_save", "device_timeout",
         ]
 
     def clean_attendance_sync_interval(self):

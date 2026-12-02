@@ -336,11 +336,62 @@ def deactivate_stale(request):
     return redirect("employees:list")
 
 
+DEPARTMENT_SUGGESTIONS = [
+    {"name": "Administration", "code": "ADMIN"},
+    {"name": "Human Resources", "code": "HR"},
+    {"name": "Finance & Accounts", "code": "FIN"},
+    {"name": "IT & Systems", "code": "IT"},
+    {"name": "Operations", "code": "OPS"},
+    {"name": "Reception & Front Desk", "code": "FRONT"},
+    {"name": "Billing & Insurance", "code": "BILL"},
+    {"name": "Nursing", "code": "NUR"},
+    {"name": "OPD", "code": "OPD"},
+    {"name": "ICU", "code": "ICU"},
+    {"name": "Emergency", "code": "ER"},
+    {"name": "Pharmacy", "code": "PHM"},
+    {"name": "Laboratory", "code": "LAB"},
+    {"name": "Radiology", "code": "RAD"},
+    {"name": "Procurement", "code": "PROC"},
+    {"name": "Maintenance", "code": "MAINT"},
+    {"name": "Security", "code": "SEC"},
+    {"name": "Housekeeping", "code": "HK"},
+]
+
+DESIGNATION_SUGGESTIONS = [
+    {"name": "Director"},
+    {"name": "Administrator"},
+    {"name": "Manager"},
+    {"name": "Assistant Manager"},
+    {"name": "Supervisor"},
+    {"name": "Team Lead"},
+    {"name": "HR Executive"},
+    {"name": "Accountant"},
+    {"name": "Billing Executive"},
+    {"name": "Receptionist"},
+    {"name": "IT Support"},
+    {"name": "Doctor"},
+    {"name": "Consultant"},
+    {"name": "Medical Officer"},
+    {"name": "Head Nurse"},
+    {"name": "Staff Nurse"},
+    {"name": "Pharmacist"},
+    {"name": "Lab Technician"},
+    {"name": "Radiology Technician"},
+    {"name": "Technician"},
+    {"name": "Ward Boy"},
+    {"name": "Security Guard"},
+    {"name": "Housekeeping Staff"},
+    {"name": "Driver"},
+    {"name": "Intern"},
+]
+
 department_crud = SimpleCrud(
     Department, DepartmentForm, "department", "Departments",
     [("Name", "name"), ("Code", "code"), ("Employees", lambda o: o.employees.filter(status="active").count())],
+    suggestions=DEPARTMENT_SUGGESTIONS,
 )
 designation_crud = SimpleCrud(
     Designation, DesignationForm, "designation", "Designations",
     [("Name", "name"), ("Employees", lambda o: o.employees.filter(status="active").count())],
+    suggestions=DESIGNATION_SUGGESTIONS,
 )

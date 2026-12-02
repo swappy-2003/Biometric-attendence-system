@@ -37,6 +37,10 @@ class SystemSetting(models.Model):
         "attendance.Shift", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
         help_text="Used for employees without a shift.",
     )
+    duplicate_punch_minutes = models.PositiveIntegerField(
+        "Ignore repeat punches within (minutes)", default=3,
+        help_text="Punches within this many minutes of the previous punch are ignored as accidental double-taps (0 = off).",
+    )
 
     # Written by the background worker only (via queryset.update so web saves never clobber them).
     worker_heartbeat = models.DateTimeField(null=True, blank=True, editable=False)

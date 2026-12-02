@@ -14,7 +14,7 @@ from devices.drivers import SimulatorSession
 from devices.jobs import run_pending_jobs
 from devices.models import Device, DeviceJob, DeviceUserLink
 
-from .models import Employee, FingerprintTemplate, RemovedDeviceUser
+from .models import Department, Designation, Employee, FingerprintTemplate, RemovedDeviceUser
 
 
 def quiet(*a, **k):
@@ -270,3 +270,33 @@ class DeviceRemovalGuardTests(DeleteEmployeeTests):
         statuses = {r.removed.device_user_id: r.status for r in
                     __import__("devices.models", fromlist=["DeviceRemoval"]).DeviceRemoval.objects.select_related("removed")}
         self.assertEqual(statuses, {"12": "skipped", "13": "skipped"})
+
+
+class LookupSuggestionTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_superuser("admin", "", "pw123456"))
+
+    def test_department_suggestions_filter_existing_and_add_another(self):
+        Department.objects.create(name="human resources", code="HR")
+        resp = self.client.get(reverse("department_create"))
+        self.assertEqual(resp.status_code, 200)
+        names = [s["name"] for s in resp.context["suggestions"]]
+        self.assertIn("Administration", names)
+        self.assertNotIn("Human Resources", names)
+        self.assertContains(resp, 'data-suggest-code="ADMIN"')
+
+        post = self.client.post(reverse("department_create"), {
+            "name": "Administration", "code": "ADMIN", "description": "", "_add_another": "1",
+        })
+        self.assertRedirects(post, reverse("department_create"))
+        dept = Department.objects.get(name="Administration")
+        edit = self.client.get(reverse("department_edit", args=[dept.pk]))
+        self.assertEqual(edit.context["suggestions"], [])
+
+    def test_designation_suggestions(self):
+        Designation.objects.create(name="Staff Nurse")
+        resp = self.client.get(reverse("designation_create"))
+        self.assertEqual(resp.status_code, 200)
+        names = [s["name"] for s in resp.context["suggestions"]]
+        self.assertIn("Manager", names)
+        self.assertNotIn("Staff Nurse", names)

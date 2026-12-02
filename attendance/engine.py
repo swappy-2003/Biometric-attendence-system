@@ -116,6 +116,18 @@ def _local_naive(ts):
     return timezone.localtime(ts).replace(tzinfo=None)
 
 
+def debounce_punches(times, min_minutes):
+    """Collapse accidental repeat punches within `min_minutes` of the previous kept punch."""
+    if not times or not min_minutes:
+        return times
+    gap = dt.timedelta(minutes=min_minutes)
+    kept = [times[0]]
+    for t in times[1:]:
+        if (t - kept[-1]) >= gap:
+            kept.append(t)
+    return kept
+
+
 def compute_attendance(employees, start, end, today=None, now=None):
     """Return {employee_id: {date: DayRecord}} for every employee and every date in [start, end].
 
@@ -160,8 +172,9 @@ def compute_attendance(employees, start, end, today=None, now=None):
 
     punches = defaultdict(dict)       # emp -> work date -> [punches]
     day_shift = defaultdict(dict)     # emp -> work date -> detected shift (auto employees only)
+    debounce_minutes = settings_obj.duplicate_punch_minutes
     for emp_id, times in raw.items():
-        times = sorted(set(times))
+        times = debounce_punches(sorted(set(times)), debounce_minutes)
         if emp_id in auto_ids:
             for wd, (shift, group) in detect_shift_sessions(times, auto_shifts).items():
                 if start <= wd <= end:
