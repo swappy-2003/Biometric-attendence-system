@@ -1,3 +1,4 @@
+import datetime as dt
 import json
 import os
 import shutil
@@ -300,3 +301,84 @@ class LookupSuggestionTests(TestCase):
         names = [s["name"] for s in resp.context["suggestions"]]
         self.assertIn("Manager", names)
         self.assertNotIn("Staff Nurse", names)
+
+
+class BulkImportAndUpdateTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_superuser("admin", "", "pw123456"))
+
+    def test_bulk_update_department_shift_and_type(self):
+        from attendance.models import Shift
+        dept = Department.objects.create(name="OPD")
+        shift = Shift.objects.create(name="Morning")
+        e1 = Employee.objects.create(device_user_id="301", name="One")
+        e2 = Employee.objects.create(device_user_id="302", name="Two")
+
+        self.client.post(reverse("employees:bulk_update"), {
+            "ids": [e1.pk, e2.pk], "bulk_action": "department", "bulk_department": str(dept.pk),
+        })
+        self.client.post(reverse("employees:bulk_update"), {
+            "ids": [e1.pk], "bulk_action": "shift", "bulk_shift": str(shift.pk),
+        })
+        self.client.post(reverse("employees:bulk_update"), {
+            "ids": [e2.pk], "bulk_action": "employment_type", "bulk_employment_type": "temporary",
+        })
+        e1.refresh_from_db()
+        e2.refresh_from_db()
+        self.assertEqual(e1.department, dept)
+        self.assertEqual(e1.shift, shift)
+        self.assertEqual(e2.department, dept)
+        self.assertEqual(e2.employment_type, "temporary")
+
+        self.client.post(reverse("employees:bulk_update"), {
+            "ids": [e1.pk], "bulk_action": "department", "bulk_department": "__clear__",
+        })
+        e1.refresh_from_db()
+        self.assertIsNone(e1.department)
+
+    def test_import_template_and_csv_upload(self):
+        tpl = self.client.get(reverse("employees:import") + "?template=xlsx")
+        self.assertEqual(tpl.status_code, 200)
+        self.assertIn("employee_import_template.xlsx", tpl["Content-Disposition"])
+
+        orphan = AttendanceLog.objects.create(employee=None, device_user_id="401", source="manual", punch_time=timezone.now())
+        csv_bytes = (
+            b"Employee ID,Name,Department,Designation,Employment type,Birthday,Join date,Status\n"
+            b"401,Asha Sharma,Nursing,Staff Nurse,Temporary,1994-05-12,2026-01-15,Active\n"
+            b"bad id!,Broken Row,OPD,Doctor,Permanent,,,\n"
+        )
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        upload = SimpleUploadedFile("staff.csv", csv_bytes, content_type="text/csv")
+        resp = self.client.post(reverse("employees:import"), {"file": upload})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context["summary"]["created"], 1)
+        self.assertEqual(resp.context["summary"]["skipped"], 1)
+        emp = Employee.objects.get(device_user_id="401")
+        self.assertEqual(emp.department.name, "Nursing")
+        self.assertEqual(emp.designation.name, "Staff Nurse")
+        self.assertEqual(emp.employment_type, "temporary")
+        self.assertEqual(emp.birthday, dt.date(1994, 5, 12))
+        orphan.refresh_from_db()
+        self.assertEqual(orphan.employee, emp)
+
+    def test_import_xlsx_update_existing(self):
+        import io
+        from openpyxl import Workbook
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        Employee.objects.create(device_user_id="501", name="Old Name")
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["Employee ID", "Name", "Department", "Employment type"])
+        ws.append(["501", "New Name", "Pharmacy", "Temporary"])
+        ws.append(["502", "Fresh User", "Pharmacy", "Permanent"])
+        buf = io.BytesIO()
+        wb.save(buf)
+        upload = SimpleUploadedFile("staff.xlsx", buf.getvalue(),
+                                    content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        resp = self.client.post(reverse("employees:import"), {"file": upload, "update_existing": "on"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context["summary"]["created"], 1)
+        self.assertEqual(resp.context["summary"]["updated"], 1)
+        self.assertEqual(Employee.objects.get(device_user_id="501").name, "New Name")
+        self.assertEqual(Employee.objects.get(device_user_id="502").department.name, "Pharmacy")

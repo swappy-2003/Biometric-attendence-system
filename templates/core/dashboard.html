@@ -18,14 +18,41 @@
   <code>.venv/bin/python manage.py run_worker</code> (or use <code>./run.sh</code>).</div></div>
 {% endif %}
 
+<form method="get" class="filter-bar row g-2 align-items-end mb-3">
+  <div class="col-sm-4 col-md-3">
+    <select class="form-select form-select-sm" name="department" aria-label="Filter by department">
+      <option value="">All departments</option>
+      {% for d in departments %}
+        <option value="{{ d.pk }}" {% if filter_dept == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-sm-4 col-md-2">
+    <select class="form-select form-select-sm" name="employment_type" aria-label="Filter by employment type">
+      <option value="">All types</option>
+      {% for val, label in employment_types %}
+        <option value="{{ val }}" {% if filter_emp_type == val %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-auto d-flex gap-2">
+    <button class="btn btn-sm btn-outline-primary"><i class="bi bi-funnel me-1"></i>Filter</button>
+    {% if filter_dept or filter_emp_type %}
+      <a class="btn btn-sm btn-light" href="{% url 'dashboard' %}">Clear</a>
+    {% endif %}
+  </div>
+</form>
+
 <div class="row g-3 mb-3">
   <div class="col-6 col-xl"><div class="card stat-card"><div class="icon bg-soft-secondary"><i class="bi bi-people"></i></div>
     <div><div class="value" data-count="total">{{ total_employees }}</div><div class="label">Active employees</div></div></div></div>
-  <div class="col-6 col-xl"><a class="text-decoration-none text-reset" href="{% url 'attendance:daily' %}?status=present"><div class="card stat-card"><div class="icon bg-soft-success"><i class="bi bi-person-check"></i></div>
+  <div class="col-6 col-xl"><a class="text-decoration-none text-reset" href="{% url 'attendance:daily' %}?status=present{% if filter_dept %}&department={{ filter_dept }}{% endif %}"><div class="card stat-card"><div class="icon bg-soft-success"><i class="bi bi-person-check"></i></div>
     <div><div class="value" data-count="present">{{ counts.present|default:0 }}</div><div class="label">Present today</div></div></div></a></div>
-  <div class="col-6 col-xl"><a class="text-decoration-none text-reset" href="{% url 'attendance:daily' %}?status=A"><div class="card stat-card"><div class="icon bg-soft-danger"><i class="bi bi-person-x"></i></div>
+  <div class="col-6 col-xl"><a class="text-decoration-none text-reset" href="{% url 'attendance:list' %}?status=in_office{% if filter_dept %}&department={{ filter_dept }}{% endif %}"><div class="card stat-card"><div class="icon bg-soft-primary"><i class="bi bi-building-check"></i></div>
+    <div><div class="value">{{ counts.in_office|default:0 }}</div><div class="label">In office now</div></div></div></a></div>
+  <div class="col-6 col-xl"><a class="text-decoration-none text-reset" href="{% url 'attendance:daily' %}?status=A{% if filter_dept %}&department={{ filter_dept }}{% endif %}"><div class="card stat-card"><div class="icon bg-soft-danger"><i class="bi bi-person-x"></i></div>
     <div><div class="value" data-count="absent">{{ counts.absent|default:0 }}</div><div class="label">Not punched / absent</div></div></div></a></div>
-  <div class="col-6 col-xl"><a class="text-decoration-none text-reset" href="{% url 'attendance:daily' %}?status=late"><div class="card stat-card"><div class="icon bg-soft-warning"><i class="bi bi-alarm"></i></div>
+  <div class="col-6 col-xl"><a class="text-decoration-none text-reset" href="{% url 'attendance:daily' %}?status=late{% if filter_dept %}&department={{ filter_dept }}{% endif %}"><div class="card stat-card"><div class="icon bg-soft-warning"><i class="bi bi-alarm"></i></div>
     <div><div class="value" data-count="late">{{ counts.late|default:0 }}</div><div class="label">Late today</div></div></div></a></div>
   <div class="col-6 col-xl"><div class="card stat-card"><div class="icon bg-soft-info"><i class="bi bi-airplane"></i></div>
     <div><div class="value" data-count="leave">{{ counts.leave|default:0 }}</div><div class="label">On leave</div></div></div></div>

@@ -134,3 +134,182 @@ def link_orphan_punches(employee):
 def forget_removed(device_user_id):
     """Called when an ID is registered again in the portal."""
     RemovedDeviceUser.objects.filter(device_user_id=device_user_id).delete()
+
+
+_IMPORT_ALIASES = {
+    "employee id": "device_user_id", "emp id": "device_user_id", "id": "device_user_id",
+    "pin": "device_user_id", "device user id": "device_user_id", "device_user_id": "device_user_id",
+    "name": "name", "full name": "name",
+    "department": "department", "dept": "department",
+    "designation": "designation", "role": "designation", "title": "designation",
+    "employment type": "employment_type", "employment_type": "employment_type", "type": "employment_type",
+    "shift": "shift",
+    "email": "email",
+    "phone": "phone", "mobile": "phone",
+    "birthday": "birthday", "dob": "birthday", "date of birth": "birthday",
+    "join date": "join_date", "join_date": "join_date", "joining date": "join_date",
+    "status": "status",
+    "card": "card_number", "card number": "card_number", "card_number": "card_number", "rfid": "card_number",
+}
+
+
+def _parse_import_date(val):
+    if not val:
+        return None
+    if isinstance(val, dt.datetime):
+        return val.date()
+    if isinstance(val, dt.date):
+        return val
+    text = str(val).strip()
+    if not text:
+        return None
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d"):
+        try:
+            return dt.datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    raise ValueError(f"Invalid date '{text}' (use YYYY-MM-DD or DD/MM/YYYY)")
+
+
+def _read_tabular_rows(uploaded_file):
+    """Read rows as list of (row_num, dict) from a CSV or XLSX upload."""
+    import csv
+    import io
+    filename = (getattr(uploaded_file, "name", "") or "").lower()
+    raw = uploaded_file.read()
+    if filename.endswith(".xlsx"):
+        from openpyxl import load_workbook
+        wb = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+        ws = wb.active
+        it = ws.iter_rows(values_only=True)
+        headers = None
+        rows = []
+        for idx, values in enumerate(it, 1):
+            if headers is None:
+                norm = [_IMPORT_ALIASES.get(str(h or "").strip().lower()) for h in values]
+                if "device_user_id" in norm or "name" in norm:
+                    headers = norm
+                continue
+            if not any(v is not None and str(v).strip() != "" for v in values):
+                continue
+            row = {headers[i]: values[i] for i in range(min(len(headers), len(values))) if headers[i]}
+            rows.append((idx, row))
+        wb.close()
+        if headers is None:
+            raise ValueError("Missing required 'Employee ID' and 'Name' header columns.")
+        return rows
+
+    text = raw.decode("utf-8-sig", errors="replace")
+    reader = csv.reader(io.StringIO(text))
+    headers = None
+    rows = []
+    for idx, values in enumerate(reader, 1):
+        if headers is None:
+            headers = [_IMPORT_ALIASES.get(str(h or "").strip().lower()) for h in values]
+            continue
+        if not any(str(v).strip() for v in values):
+            continue
+        row = {headers[i]: values[i] for i in range(min(len(headers), len(values))) if headers[i]}
+        rows.append((idx, row))
+    if not headers or ("device_user_id" not in headers and "name" not in headers):
+        raise ValueError("Missing required 'Employee ID' and 'Name' header columns.")
+    return rows
+
+
+def import_employees_from_file(uploaded_file, update_existing=False):
+    """Bulk create (or update) employees from a CSV/XLSX upload.
+
+    Returns dict(created=int, updated=int, skipped=int, errors=[str]).
+    """
+    from attendance.models import Shift
+    from .models import Department, Designation
+
+    rows = _read_tabular_rows(uploaded_file)
+    dept_map = {d.name.strip().lower(): d for d in Department.objects.all()}
+    desig_map = {d.name.strip().lower(): d for d in Designation.objects.all()}
+    shift_map = {s.name.strip().lower(): s for s in Shift.objects.all()}
+
+    created = updated = skipped = 0
+    errors = []
+    for row_num, row in rows:
+        uid = str(row.get("device_user_id") or "").strip()
+        if uid.endswith(".0") and uid[:-2].isdigit():  # Excel numeric ID like 101.0
+            uid = uid[:-2]
+        name = " ".join(str(row.get("name") or "").split())
+        if not uid or not name:
+            errors.append(f"Row {row_num}: Employee ID and Name are required.")
+            skipped += 1
+            continue
+        if len(uid) > 24 or not uid.isascii() or not uid.isalnum():
+            errors.append(f"Row {row_num}: Employee ID '{uid}' must be ASCII letters/digits (max 24).")
+            skipped += 1
+            continue
+
+        existing = Employee.objects.filter(device_user_id=uid).first()
+        if existing and not update_existing:
+            skipped += 1
+            continue
+
+        try:
+            birthday = _parse_import_date(row.get("birthday"))
+            join_date = _parse_import_date(row.get("join_date"))
+        except ValueError as exc:
+            errors.append(f"Row {row_num} ({uid}): {exc}")
+            skipped += 1
+            continue
+
+        card_raw = str(row.get("card_number") or "").strip()
+        if card_raw.endswith(".0") and card_raw[:-2].isdigit():
+            card_raw = card_raw[:-2]
+        card_number = int(card_raw) if card_raw.isdigit() else 0
+
+        dept_name = " ".join(str(row.get("department") or "").split())
+        dept = None
+        if dept_name:
+            dept = dept_map.get(dept_name.lower())
+            if dept is None:
+                dept, _ = Department.objects.get_or_create(name=dept_name)
+                dept_map[dept_name.lower()] = dept
+
+        desig_name = " ".join(str(row.get("designation") or "").split())
+        desig = None
+        if desig_name:
+            desig = desig_map.get(desig_name.lower())
+            if desig is None:
+                desig, _ = Designation.objects.get_or_create(name=desig_name)
+                desig_map[desig_name.lower()] = desig
+
+        shift_name = " ".join(str(row.get("shift") or "").split())
+        shift = shift_map.get(shift_name.lower()) if shift_name else None
+
+        emp_type_raw = str(row.get("employment_type") or "").strip().lower()
+        emp_type = Employee.TYPE_TEMPORARY if emp_type_raw in ("temporary", "temp") else Employee.TYPE_PERMANENT
+
+        status_raw = str(row.get("status") or "").strip().lower()
+        status = Employee.STATUS_INACTIVE if status_raw in ("inactive", "left") else Employee.STATUS_ACTIVE
+
+        defaults = dict(
+            name=name[:120],
+            department=dept,
+            designation=desig,
+            employment_type=emp_type,
+            shift=shift,
+            email=str(row.get("email") or "").strip()[:254],
+            phone=str(row.get("phone") or "").strip()[:30],
+            birthday=birthday,
+            join_date=join_date,
+            status=status,
+            card_number=card_number,
+        )
+        if existing:
+            for k, v in defaults.items():
+                setattr(existing, k, v)
+            existing.save()
+            updated += 1
+        else:
+            emp = Employee.objects.create(device_user_id=uid, sync_to_all_devices=False, **defaults)
+            forget_removed(uid)
+            link_orphan_punches(emp)
+            created += 1
+
+    return {"created": created, "updated": updated, "skipped": skipped, "errors": errors}

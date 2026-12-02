@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Import employees{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1 class="page-title">Import employees</h1>
+  <div class="actions">
+    <a class="btn btn-outline-primary" href="{% url 'employees:import' %}?template=xlsx"><i class="bi bi-download me-1"></i>Download template (.xlsx)</a>
+    <a class="btn btn-light" href="{% url 'employees:list' %}"><i class="bi bi-arrow-left me-1"></i>Back</a>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card"><div class="card-body">
+      <form method="post" enctype="multipart/form-data">{% csrf_token %}
+        {% include "partials/form_fields.html" %}
+        <div class="mt-4">
+          <button class="btn btn-primary" type="submit"><i class="bi bi-upload me-1"></i>Import</button>
+        </div>
+      </form>
+    </div></div>
+
+    {% if summary %}
+    <div class="card mt-3">
+      <div class="card-header">Import result</div>
+      <div class="card-body">
+        <div class="d-flex gap-3 mb-2">
+          <span class="badge bg-soft-success">Created: {{ summary.created }}</span>
+          <span class="badge bg-soft-info">Updated: {{ summary.updated }}</span>
+          <span class="badge bg-soft-secondary">Skipped: {{ summary.skipped }}</span>
+        </div>
+        {% if summary.errors %}
+          <ul class="small text-danger mb-0 mt-2">
+            {% for err in summary.errors %}<li>{{ err }}</li>{% endfor %}
+          </ul>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card"><div class="card-header">Column guide</div><div class="card-body small">
+      <p class="mb-2">Required columns: <strong>Employee ID</strong> and <strong>Name</strong>.</p>
+      <p class="mb-2">Optional columns: <code>Department</code>, <code>Designation</code>, <code>Employment type</code> (<code>Permanent</code> / <code>Temporary</code>), <code>Shift</code>, <code>Email</code>, <code>Phone</code>, <code>Birthday</code> (<code>YYYY-MM-DD</code>), <code>Join date</code> (<code>YYYY-MM-DD</code>), <code>Status</code> (<code>Active</code> / <code>Inactive</code>), <code>Card</code>.</p>
+      <p class="mb-0 text-secondary">Missing departments and designations are created automatically. Existing punches matching a newly imported Employee ID are linked automatically.</p>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

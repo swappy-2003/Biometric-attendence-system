@@ -11,7 +11,7 @@ from django.utils import timezone
 from attendance.engine import compute_attendance
 from attendance.models import AttendanceLog, LeaveRequest, RegularizationRequest
 from devices.models import Device, DeviceJob
-from employees.models import Employee, RemovedDeviceUser
+from employees.models import Department, Employee, RemovedDeviceUser
 from employees.services import removed_names
 
 from .decorators import staff_required
@@ -48,6 +48,8 @@ def _today_counts(employees, data, today):
         counts[key] += 1
         if rec.is_late:
             counts["late"] += 1
+        if rec.in_progress:
+            counts["in_office"] += 1
     counts["total"] = len(employees)
     return counts
 
@@ -94,7 +96,18 @@ def _upcoming_celebrations(employees, today, window_days=30):
 @staff_required
 def dashboard(request):
     today = timezone.localdate()
-    employees = list(Employee.objects.filter(status="active").select_related("shift", "department"))
+    filter_dept = request.GET.get("department", "").strip()
+    filter_emp_type = request.GET.get("employment_type", "").strip()
+    employees_qs = Employee.objects.filter(status="active").select_related("shift", "department")
+    if filter_dept.isdigit():
+        employees_qs = employees_qs.filter(department_id=int(filter_dept))
+    else:
+        filter_dept = ""
+    if filter_emp_type in (Employee.TYPE_PERMANENT, Employee.TYPE_TEMPORARY):
+        employees_qs = employees_qs.filter(employment_type=filter_emp_type)
+    else:
+        filter_emp_type = ""
+    employees = list(employees_qs)
     week_start = today - dt.timedelta(days=6)
     data = compute_attendance(employees, week_start, today, today=today)
 
@@ -145,6 +158,10 @@ def dashboard(request):
         "upcoming_anniversaries": upcoming_anniversaries[:8],
         "unknown_punch_ids": len(unknown_punches),
         "unknown_id_list": unknown_punches[:8],
+        "departments": Department.objects.all(),
+        "filter_dept": filter_dept,
+        "filter_emp_type": filter_emp_type,
+        "employment_types": Employee.EMPLOYMENT_TYPE_CHOICES,
     }
     return render(request, "core/dashboard.html", context)
 

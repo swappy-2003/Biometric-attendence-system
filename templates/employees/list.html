@@ -6,6 +6,7 @@
   <h1 class="page-title">Employees</h1>
   <div class="actions">
     <a class="btn btn-light" href="{% url 'employees:removed' %}"><i class="bi bi-trash me-1"></i>Removed{% if removed_count %} ({{ removed_count }}){% endif %}</a>
+    <a class="btn btn-light" href="{% url 'employees:import' %}"><i class="bi bi-upload me-1"></i>Import</a>
     <a class="btn btn-light" href="?{% query_replace export='xlsx' page=None %}"><i class="bi bi-file-earmark-excel me-1"></i>Export</a>
     <a class="btn btn-primary" href="{% url 'employees:create' %}"><i class="bi bi-person-plus me-1"></i>Register employee</a>
   </div>
@@ -28,9 +29,35 @@
 </form>
 {% with top=1 %}{% include "partials/pagination.html" %}{% endwith %}
 <form method="post" action="{% url 'employees:bulk_delete' %}" id="bulkForm">{% csrf_token %}
+<input type="hidden" name="next" value="{{ request.get_full_path }}">
 <div class="bulk-bar card card-body py-2 mb-2 d-none" id="bulkBar">
-  <div class="d-flex align-items-center gap-2"><strong id="bulkCount">0</strong> selected
-    <button class="btn btn-sm btn-outline-danger ms-auto" data-no-spin><i class="bi bi-trash me-1"></i>Delete selected…</button></div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <span><strong id="bulkCount">0</strong> selected</span>
+    <div class="d-flex align-items-center gap-1">
+      <select class="form-select form-select-sm" name="bulk_department" style="width:auto">
+        <option value="">Set department…</option>
+        <option value="__clear__">— Clear department —</option>
+        {% for d in departments %}<option value="{{ d.pk }}">{{ d.name }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-sm btn-outline-primary" type="submit" formaction="{% url 'employees:bulk_update' %}" name="bulk_action" value="department">Apply</button>
+    </div>
+    <div class="d-flex align-items-center gap-1">
+      <select class="form-select form-select-sm" name="bulk_shift" style="width:auto">
+        <option value="">Set shift…</option>
+        <option value="__clear__">— Auto / Default —</option>
+        {% for s in shifts %}<option value="{{ s.pk }}">{{ s.name }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-sm btn-outline-primary" type="submit" formaction="{% url 'employees:bulk_update' %}" name="bulk_action" value="shift">Apply</button>
+    </div>
+    <div class="d-flex align-items-center gap-1">
+      <select class="form-select form-select-sm" name="bulk_employment_type" style="width:auto">
+        <option value="">Set type…</option>
+        {% for val, label in employment_types %}<option value="{{ val }}">{{ label }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-sm btn-outline-primary" type="submit" formaction="{% url 'employees:bulk_update' %}" name="bulk_action" value="employment_type">Apply</button>
+    </div>
+    <button class="btn btn-sm btn-outline-danger ms-auto" data-no-spin><i class="bi bi-trash me-1"></i>Delete selected…</button>
+  </div>
 </div>
 <div class="card"><div class="table-responsive">
 <table class="table table-hover align-middle mb-0">

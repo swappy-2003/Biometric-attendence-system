@@ -8,17 +8,18 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from attendance.engine import compute_attendance, summarize
+from attendance.models import Shift
 from core.crud import SimpleCrud
-from core.decorators import staff_required
+from core.decorators import safe_next, staff_required
 from core.pagination import paginate
 from core.excel import xlsx_response
 from core.models import ActivityLog, SystemSetting
 from devices.jobs import enqueue
 from devices.models import Device, DeviceJob, DeviceUserLink
 
-from .forms import DepartmentForm, DesignationForm, EmployeeForm, EnrollForm, LoginAccountForm
+from .forms import DepartmentForm, DesignationForm, EmployeeForm, EmployeeImportForm, EnrollForm, LoginAccountForm
 from .models import Department, Designation, Employee, FingerprintTemplate, RemovedDeviceUser
-from .services import DeleteBlocked, delete_employees, forget_removed, link_orphan_punches, restore_employee
+from .services import DeleteBlocked, delete_employees, forget_removed, import_employees_from_file, link_orphan_punches, restore_employee
 
 
 def _filtered(request):
@@ -64,6 +65,7 @@ def employee_list(request):
     page = paginate(request, qs, 50)
     return render(request, "employees/list.html", {
         "page": page, "q": q, "status": status, "departments": Department.objects.all(),
+        "shifts": Shift.objects.all(), "employment_types": Employee.EMPLOYMENT_TYPE_CHOICES,
         "active_devices": Device.objects.filter(is_active=True).count(),
         "removed_count": RemovedDeviceUser.objects.count(),
     })
@@ -259,6 +261,89 @@ def employee_delete(request, pk):
     return render(request, "employees/delete_confirm.html", {
         "employees": [employee], "single": employee, "summary": _delete_summary([employee]),
     })
+
+
+@staff_required
+@require_POST
+def employee_bulk_update(request):
+    ids = [int(x) for x in request.POST.getlist("ids") if x.isdigit()]
+    if not ids:
+        messages.warning(request, "Select at least one employee.")
+        return redirect(safe_next(request, request.POST.get("next"), reverse("employees:list")))
+
+    action = request.POST.get("bulk_action", "")
+    qs = Employee.objects.filter(pk__in=ids)
+    count = qs.count()
+    if action == "department":
+        val = request.POST.get("bulk_department", "")
+        if val == "__clear__":
+            qs.update(department=None)
+            label = "cleared department"
+        elif val.isdigit():
+            dept = get_object_or_404(Department, pk=int(val))
+            qs.update(department=dept)
+            label = f"set department to {dept.name}"
+        else:
+            messages.warning(request, "Choose a department to apply.")
+            return redirect(safe_next(request, request.POST.get("next"), reverse("employees:list")))
+    elif action == "shift":
+        val = request.POST.get("bulk_shift", "")
+        if val == "__clear__":
+            qs.update(shift=None)
+            label = "cleared shift (Auto/Default)"
+        elif val.isdigit():
+            shift = get_object_or_404(Shift, pk=int(val))
+            qs.update(shift=shift)
+            label = f"set shift to {shift.name}"
+        else:
+            messages.warning(request, "Choose a shift to apply.")
+            return redirect(safe_next(request, request.POST.get("next"), reverse("employees:list")))
+    elif action == "employment_type":
+        val = request.POST.get("bulk_employment_type", "")
+        valid = dict(Employee.EMPLOYMENT_TYPE_CHOICES)
+        if val not in valid:
+            messages.warning(request, "Choose an employment type to apply.")
+            return redirect(safe_next(request, request.POST.get("next"), reverse("employees:list")))
+        qs.update(employment_type=val)
+        label = f"set employment type to {valid[val]}"
+    else:
+        messages.error(request, "Unknown bulk action.")
+        return redirect(safe_next(request, request.POST.get("next"), reverse("employees:list")))
+
+    ActivityLog.log(request, "Bulk employee update", f"{count} employee(s)", label)
+    messages.success(request, f"Updated {count} employee(s): {label}.")
+    return redirect(safe_next(request, request.POST.get("next"), reverse("employees:list")))
+
+
+@staff_required
+def employee_import(request):
+    if request.GET.get("template") == "xlsx":
+        headers = ["Employee ID", "Name", "Department", "Designation", "Employment type", "Shift",
+                   "Email", "Phone", "Birthday", "Join date", "Status", "Card"]
+        sample = [("101", "Asha Sharma", "Nursing", "Staff Nurse", "Permanent", "",
+                   "asha@example.com", "9876543210", "1994-05-12", "2026-01-15", "Active", "")]
+        return xlsx_response("employee_import_template", "Employees", headers, sample,
+                             col_widths={1: 14, 2: 24, 3: 18, 4: 18, 5: 16, 6: 16, 7: 24, 8: 16, 9: 14, 10: 14})
+
+    form = EmployeeImportForm(request.POST or None, request.FILES or None)
+    summary = None
+    if request.method == "POST" and form.is_valid():
+        try:
+            summary = import_employees_from_file(
+                form.cleaned_data["file"],
+                update_existing=form.cleaned_data["update_existing"],
+            )
+            ActivityLog.log(
+                request, "Bulk employee import",
+                f"{summary['created']} created, {summary['updated']} updated, {summary['skipped']} skipped",
+            )
+            messages.success(
+                request,
+                f"Import finished: {summary['created']} created, {summary['updated']} updated, {summary['skipped']} skipped.",
+            )
+        except ValueError as exc:
+            form.add_error("file", str(exc))
+    return render(request, "employees/import.html", {"form": form, "summary": summary})
 
 
 @staff_required

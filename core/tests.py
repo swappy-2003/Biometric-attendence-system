@@ -168,3 +168,21 @@ class DashboardCelebrationsTests(TestCase):
         r = self.client.get("/favicon.ico")
         self.assertEqual(r.status_code, 301)
         self.assertTrue(r["Location"].endswith("img/favicon-32.png"))
+
+    def test_dashboard_filters_and_in_office_card(self):
+        from employees.models import Department
+        nur = Department.objects.create(name="Nursing")
+        lab = Department.objects.create(name="Laboratory")
+        e1 = Employee.objects.create(device_user_id="201", name="Nurse A", department=nur, employment_type="permanent")
+        Employee.objects.create(device_user_id="202", name="Tech B", department=lab, employment_type="temporary")
+        resp = self.client.get(reverse("dashboard"))
+        self.assertEqual(resp.context["total_employees"], 2)
+        self.assertContains(resp, "In office now")
+        self.assertContains(resp, "status=in_office")
+
+        by_dept = self.client.get(reverse("dashboard"), {"department": nur.pk})
+        self.assertEqual(by_dept.context["total_employees"], 1)
+        self.assertContains(by_dept, f"status=in_office&department={nur.pk}")
+
+        by_type = self.client.get(reverse("dashboard"), {"employment_type": "temporary"})
+        self.assertEqual(by_type.context["total_employees"], 1)

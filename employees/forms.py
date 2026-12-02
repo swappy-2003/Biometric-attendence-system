@@ -124,3 +124,21 @@ class LoginAccountForm(BootstrapMixin, forms.Form):
         if not (self.employee and self.employee.user_id) and not data.get("password"):
             self.add_error("password", "Password is required for a new account.")
         return data
+
+
+class EmployeeImportForm(BootstrapMixin, forms.Form):
+    file = forms.FileField(
+        label="CSV or Excel (.xlsx) file",
+        help_text="Upload a .csv or .xlsx file using the sample template columns.",
+    )
+    update_existing = forms.BooleanField(
+        required=False, initial=False,
+        label="Update existing employees when Employee ID already exists",
+    )
+
+    def clean_file(self):
+        f = self.cleaned_data["file"]
+        name = (f.name or "").lower()
+        if not (name.endswith(".csv") or name.endswith(".xlsx")):
+            raise forms.ValidationError("Please upload a .csv or .xlsx file.")
+        return f
