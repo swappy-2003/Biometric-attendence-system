@@ -3,7 +3,7 @@
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 ROOT = SPECPATH + "/.."
-APPS = ["config", "core", "employees", "devices", "attendance", "backups"]
+APPS = ["config", "core", "employees", "devices", "attendance", "payroll", "backups"]
 LIBS = ["django", "whitenoise", "waitress", "dj_database_url", "dotenv", "openpyxl", "zk", "boto3", "botocore",
         "s3transfer", "paramiko", "cryptography", "requests", "tzlocal", "tzdata"]
 
