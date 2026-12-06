@@ -18,4 +18,9 @@ urlpatterns = [
     path("leaves/<int:pk>/review/", views.leave_review, name="leave_review"),
     path("regularizations/", views.regularization_list, name="regularizations"),
     path("regularizations/<int:pk>/review/", views.regularization_review, name="regularization_review"),
+    path("scheduled-reports/", views.scheduled_reports, name="scheduled_reports"),
+    path("scheduled-reports/<int:pk>/run/", views.scheduled_report_run, name="scheduled_report_run"),
+    path("scheduled-reports/<int:pk>/toggle/", views.scheduled_report_toggle, name="scheduled_report_toggle"),
+    path("scheduled-reports/<int:pk>/delete/", views.scheduled_report_delete, name="scheduled_report_delete"),
+    path("scheduled-reports/download/<int:pk>/", views.generated_report_download, name="generated_report_download"),
 ]

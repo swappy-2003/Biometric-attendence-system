@@ -1,6 +1,11 @@
+import re
+
 from django import forms
 
-from .models import SystemSetting
+from .images import validate_uploaded_image
+from .models import EmailContact, SystemSetting
+
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 class BootstrapMixin:
@@ -21,13 +26,70 @@ class BootstrapMixin:
 
 
 class SystemSettingForm(BootstrapMixin, forms.ModelForm):
+    THEME_PRESETS = [
+        ("#4f9a2c", "Forest Green"),
+        ("#2563eb", "Ocean Blue"),
+        ("#4f46e5", "Indigo"),
+        ("#0d9488", "Teal"),
+        ("#d97706", "Amber"),
+        ("#dc2626", "Crimson"),
+        ("#475569", "Slate"),
+    ]
+
+    logo_upload = forms.FileField(
+        label="Company icon / logo",
+        required=False,
+        widget=forms.ClearableFileInput(attrs={"accept": "image/png,image/jpeg,image/webp,image/gif,image/x-icon"}),
+        help_text="PNG, JPG, WebP, GIF or ICO (max 1 MB). Shown in the sidebar and sign-in page.",
+    )
+    clear_logo = forms.BooleanField(label="Remove custom logo (use default icon)", required=False)
+    signature_upload = forms.FileField(
+        label="Authorized signature / stamp",
+        required=False,
+        widget=forms.ClearableFileInput(attrs={"accept": "image/png,image/jpeg,image/webp,image/gif"}),
+        help_text="PNG or JPG (max 1 MB). Printed at the bottom of payslips and HR letters.",
+    )
+    clear_signature = forms.BooleanField(label="Remove signature image", required=False)
+
     class Meta:
         model = SystemSetting
         fields = [
-            "company_name", "time_format", "default_shift", "auto_shift_detection", "duplicate_punch_minutes",
-            "auto_attendance_sync", "attendance_sync_interval", "auto_user_sync", "user_sync_interval",
-            "push_on_employee_save", "device_timeout",
+            "company_name", "company_subtitle", "signatory_title", "theme_color", "time_format",
+            "default_shift", "auto_shift_detection", "duplicate_punch_minutes",
+            "auto_attendance_sync", "attendance_sync_interval", "auto_user_sync",
+            "user_sync_interval", "push_on_employee_save", "device_timeout",
+            "smtp_host", "smtp_port", "smtp_security", "smtp_username", "smtp_password", "smtp_from_email",
+            "default_email_to", "default_email_cc", "default_email_bcc",
         ]
+        widgets = {
+            "theme_color": forms.TextInput(attrs={"type": "color", "class": "form-control form-control-color"}),
+            "smtp_password": forms.PasswordInput(
+                render_value=False,
+                attrs={"placeholder": "Leave blank to keep saved password", "autocomplete": "new-password"},
+            ),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["smtp_password"].required = False
+
+    def clean_smtp_password(self):
+        val = self.cleaned_data.get("smtp_password")
+        if val:
+            return val
+        return self.instance.smtp_password if self.instance and self.instance.pk else ""
+
+    def clean_theme_color(self):
+        v = (self.cleaned_data.get("theme_color") or "").strip()
+        if not _HEX_COLOR_RE.match(v):
+            raise forms.ValidationError("Choose a valid hex color (e.g. #4f9a2c).")
+        return v.lower()
+
+    def clean_logo_upload(self):
+        return validate_uploaded_image(self.cleaned_data.get("logo_upload"), label="Logo")
+
+    def clean_signature_upload(self):
+        return validate_uploaded_image(self.cleaned_data.get("signature_upload"), label="Signature")
 
     def clean_attendance_sync_interval(self):
         v = self.cleaned_data["attendance_sync_interval"]
@@ -39,6 +101,18 @@ class SystemSettingForm(BootstrapMixin, forms.ModelForm):
         v = self.cleaned_data["user_sync_interval"]
         if v < 5:
             raise forms.ValidationError("Minimum 5 minutes.")
+        return v
+
+
+class EmailContactForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = EmailContact
+        fields = ["alias", "name", "email"]
+
+    def clean_alias(self):
+        v = (self.cleaned_data.get("alias") or "").strip().lower()
+        if not v or any(c.isspace() for c in v) or "@" in v or "," in v:
+            raise forms.ValidationError("Use a single keyword without spaces or '@' (e.g. hr, director).")
         return v
 
 

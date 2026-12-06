@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Employee salaries{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Employee salaries</h1>
+    <div class="text-secondary">Assign salary structures and optional Basic / OT overrides.</div></div>
+  <div class="actions">
+    <a class="btn btn-primary" href="{% url 'payroll:salary_assign' %}"><i class="bi bi-plus-lg me-1"></i>Assign salary</a>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-header">Assigned employees ({{ assignments.count }})</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Employee</th><th>Department</th><th>Structure</th><th class="text-end">Basic override</th><th class="text-end">OT / hr</th><th>Effective</th><th class="text-end">Edit</th></tr></thead>
+      <tbody>
+      {% for a in assignments %}
+        <tr>
+          <td><a class="fw-semibold" href="{{ a.employee.get_absolute_url }}">{{ a.employee.name }}</a></td>
+          <td class="small">{{ a.employee.department|default:"—" }}</td>
+          <td>{{ a.structure.name }}</td>
+          <td class="text-end">{% if a.basic_override is not None %}{{ a.basic_override|floatformat:2|intcomma }}{% else %}—{% endif %}</td>
+          <td class="text-end">{% if a.overtime_hourly_rate is not None %}{{ a.overtime_hourly_rate|floatformat:2 }}{% else %}{{ a.structure.overtime_hourly_rate|floatformat:2 }}{% endif %}</td>
+          <td class="small">{{ a.effective_from|date:"d M Y" }}</td>
+          <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'payroll:salary_edit' a.pk %}">Edit</a></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7"><div class="empty-state">No employee salaries assigned yet.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if unassigned %}
+<div class="card">
+  <div class="card-header">Active employees without a salary structure ({{ unassigned.count }})</div>
+  <ul class="list-group list-group-flush">
+    {% for e in unassigned %}
+      <li class="list-group-item d-flex align-items-center">
+        <span>{{ e.name }} <span class="text-secondary small mono">#{{ e.device_user_id }}</span></span>
+        <a class="btn btn-sm btn-outline-primary ms-auto" href="{% url 'payroll:salary_assign' %}?employee={{ e.pk }}">Assign</a>
+      </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endblock %}

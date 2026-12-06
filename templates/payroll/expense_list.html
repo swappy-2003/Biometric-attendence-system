@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Expense claims{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Expense reimbursements</h1>
+    <div class="text-secondary">Review employee expense claims; approved claims are paid in the next payroll run.</div></div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>How it works:</strong> Employees submit expense claims from their self-service portal (<strong>My workspace → My expenses</strong>). When you <strong>Approve</strong> a claim, the next Draft payroll run automatically includes it under <em>Expense Reimbursement</em> earnings. When that payroll is <strong>Locked</strong>, the claim is marked <strong>Paid</strong> so it is never paid twice.
+    <br><span class="text-secondary"><strong>Example:</strong> Employee submits <code>Client Travel – Delhi</code> for <code>1,250</code> → Approve here → Paid automatically in this month's payslip.</span>
+  </div>
+</div>
+
+<div class="d-flex flex-wrap gap-1 mb-3">
+  <a class="btn btn-sm {% if status == 'pending' %}btn-primary{% else %}btn-light{% endif %}" href="?status=pending">Pending</a>
+  <a class="btn btn-sm {% if status == 'approved' %}btn-primary{% else %}btn-light{% endif %}" href="?status=approved">Approved (unpaid)</a>
+  <a class="btn btn-sm {% if status == 'paid' %}btn-primary{% else %}btn-light{% endif %}" href="?status=paid">Paid</a>
+  <a class="btn btn-sm {% if status == 'rejected' %}btn-primary{% else %}btn-light{% endif %}" href="?status=rejected">Rejected</a>
+  <a class="btn btn-sm {% if status == 'all' %}btn-primary{% else %}btn-light{% endif %}" href="?status=all">All</a>
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Employee</th><th>Claim</th><th>Category</th><th>Date</th><th class="text-end">Amount</th><th>Status</th><th class="text-end">Action</th></tr></thead>
+      <tbody>
+      {% for c in claims %}
+        <tr>
+          <td><a class="fw-semibold" href="{{ c.employee.get_absolute_url }}">{{ c.employee.name }}</a></td>
+          <td><div class="fw-semibold">{{ c.title }}</div>{% if c.description %}<div class="small text-secondary">{{ c.description|truncatechars:60 }}</div>{% endif %}</td>
+          <td class="small">{{ c.get_category_display }}</td>
+          <td class="small text-nowrap">{{ c.expense_date|date:"d M Y" }}</td>
+          <td class="text-end fw-semibold">{{ c.amount|floatformat:2|intcomma }}</td>
+          <td>
+            {% if c.status == 'paid' %}<span class="badge bg-soft-success">Paid{% if c.paid_in_run %} ({{ c.paid_in_run.month|date:"M Y" }}){% endif %}</span>
+            {% elif c.status == 'approved' %}<span class="badge bg-soft-primary">Approved</span>
+            {% elif c.status == 'rejected' %}<span class="badge bg-soft-danger">Rejected</span>
+            {% else %}<span class="badge bg-soft-warning">Pending</span>{% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            {% if c.status == 'pending' %}
+              <form method="post" action="{% url 'payroll:expense_review' c.pk %}" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="decision" value="approve">
+                <button class="btn btn-sm btn-outline-success">Approve</button>
+              </form>
+              <form method="post" action="{% url 'payroll:expense_review' c.pk %}" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="decision" value="reject">
+                <button class="btn btn-sm btn-outline-danger">Reject</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7"><div class="empty-state"><i class="bi bi-receipt"></i>No expense claims in this filter.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

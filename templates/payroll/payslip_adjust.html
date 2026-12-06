@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Adjust payslip · {{ payslip.employee.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Adjust payslip · {{ payslip.employee.name }}</h1>
+    <div class="text-secondary">{{ payslip.run.month|date:"F Y" }} · Payable {{ payslip.payable_days }} / {{ payslip.total_days }} days</div></div>
+  <div class="actions"><a class="btn btn-light" href="{% url 'payroll:run_detail' payslip.run_id %}">Back to payroll</a></div>
+</div>
+<div class="card" style="max-width:560px">
+  <div class="card-body">
+    <form method="post">{% csrf_token %}
+      {% include "partials/form_fields.html" %}
+      <button class="btn btn-primary mt-2"><i class="bi bi-check-lg me-1"></i>Save &amp; recalculate</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

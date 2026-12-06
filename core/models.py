@@ -7,6 +7,18 @@ class SystemSetting(models.Model):
     """Singleton row (pk=1) holding portal-wide settings."""
 
     company_name = models.CharField(max_length=120, default="My Company")
+    company_subtitle = models.CharField("Company subtitle / branch", max_length=160, blank=True,
+                                        help_text="Shown below company name on payslips and letters (e.g. Sanjivani Hospital, Virar).")
+    signatory_title = models.CharField("Default signatory title", max_length=120, blank=True, default="Account Officer",
+                                       help_text="Shown below the signature on payslips (e.g. Account Officer, HR Manager).")
+    theme_color = models.CharField("Theme color", max_length=7, default="#4f9a2c",
+                                   help_text="Primary accent color for buttons, links, and sidebar.")
+    company_logo = models.BinaryField(null=True, blank=True, editable=False)
+    company_logo_type = models.CharField(max_length=50, blank=True, editable=False)
+    company_logo_updated_at = models.DateTimeField(null=True, blank=True, editable=False)
+    company_signature = models.BinaryField(null=True, blank=True, editable=False)
+    company_signature_type = models.CharField(max_length=50, blank=True, editable=False)
+    company_signature_updated_at = models.DateTimeField(null=True, blank=True, editable=False)
     TIME_FORMAT_CHOICES = [("24", "24-hour (e.g. 18:05)"), ("12", "12-hour AM/PM (e.g. 6:05 PM)")]
     time_format = models.CharField("Time format", max_length=2, choices=TIME_FORMAT_CHOICES, default="24",
                                    help_text="How times are shown on every page, report and export.")
@@ -40,6 +52,36 @@ class SystemSetting(models.Model):
     duplicate_punch_minutes = models.PositiveIntegerField(
         "Ignore repeat punches within (minutes)", default=3,
         help_text="Punches within this many minutes of the previous punch are ignored as accidental double-taps (0 = off).",
+    )
+
+    SMTP_SSL = "ssl"
+    SMTP_TLS = "tls"
+    SMTP_NONE = "none"
+    SMTP_SECURITY_CHOICES = [
+        (SMTP_SSL, "SSL (Port 465 - Hostinger recommended)"),
+        (SMTP_TLS, "STARTTLS (Port 587)"),
+        (SMTP_NONE, "None"),
+    ]
+    smtp_host = models.CharField("SMTP host", max_length=120, blank=True, default="smtp.hostinger.com",
+                                 help_text="For Hostinger use smtp.hostinger.com")
+    smtp_port = models.PositiveIntegerField("SMTP port", default=465)
+    smtp_security = models.CharField("Security", max_length=8, choices=SMTP_SECURITY_CHOICES, default=SMTP_SSL)
+    smtp_username = models.CharField("Email / SMTP username", max_length=160, blank=True,
+                                     help_text="Your full email address (e.g. hr@company.com).")
+    smtp_password = models.CharField("Email password", max_length=200, blank=True)
+    smtp_from_email = models.CharField("From email (optional)", max_length=160, blank=True,
+                                       help_text="Leave blank to use the SMTP username above.")
+    default_email_to = models.CharField(
+        "Default To email(s)", max_length=300, blank=True,
+        help_text="Pre-filled recipient(s) or Email Master aliases (e.g. hr, director).",
+    )
+    default_email_cc = models.CharField(
+        "Default CC email(s)", max_length=300, blank=True,
+        help_text="Automatically CC'd on every outgoing email (emails or aliases like hr, director).",
+    )
+    default_email_bcc = models.CharField(
+        "Default BCC email(s)", max_length=300, blank=True,
+        help_text="Automatically BCC'd on every outgoing email (emails or aliases).",
     )
 
     # Written by the background worker only (via queryset.update so web saves never clobber them).
@@ -93,3 +135,49 @@ class ActivityLog(models.Model):
         elif request_or_user is not None:
             user = request_or_user
         return cls.objects.create(user=user, action=action, target=str(target)[:200], details=details, ip_address=ip)
+
+
+class StaffProfile(models.Model):
+    """Role assignment for staff portal users (superusers always have full access)."""
+
+    ROLE_ADMIN = "admin"
+    ROLE_HR = "hr"
+    ROLE_PAYROLL = "payroll"
+    ROLE_MANAGER = "manager"
+    ROLE_CHOICES = [
+        (ROLE_ADMIN, "Super Admin (Full access)"),
+        (ROLE_HR, "HR Manager (Employees, Attendance, Letters, Assets)"),
+        (ROLE_PAYROLL, "Payroll / Finance (Payroll, Loans, Expenses, Reports)"),
+        (ROLE_MANAGER, "Department Manager (Department attendance & approvals)"),
+    ]
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="staff_profile")
+    role = models.CharField(max_length=16, choices=ROLE_CHOICES, default=ROLE_ADMIN)
+    department = models.ForeignKey(
+        "employees.Department", null=True, blank=True, on_delete=models.SET_NULL,
+        help_text="Required only for Department Manager role.",
+    )
+
+    def __str__(self):
+        return f"{self.user.username} ({self.get_role_display()})"
+
+
+class EmailContact(models.Model):
+    """Email Master directory mapping short keywords (e.g. 'hr', 'director') to email addresses."""
+
+    alias = models.CharField(
+        max_length=50, unique=True,
+        help_text="Short keyword to type instead of the full email (e.g. hr, director, accounts).",
+    )
+    name = models.CharField(max_length=120, blank=True, help_text="Display name (e.g. HR Department).")
+    email = models.EmailField()
+
+    class Meta:
+        ordering = ["alias"]
+
+    def __str__(self):
+        return f"{self.alias} -> {self.email}"
+
+    def save(self, *args, **kwargs):
+        self.alias = (self.alias or "").strip().lower()
+        super().save(*args, **kwargs)

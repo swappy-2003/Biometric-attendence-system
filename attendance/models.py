@@ -239,3 +239,96 @@ class RegularizationRequest(ReviewMixin):
 
     def __str__(self):
         return f"{self.employee} {self.date} {self.time}"
+
+
+class EmployeeWeeklyOff(models.Model):
+    """Ad-hoc weekly off override for a specific employee on a specific date."""
+
+    employee = models.ForeignKey("employees.Employee", on_delete=models.CASCADE, related_name="weekly_off_overrides")
+    date = models.DateField(db_index=True)
+    note = models.CharField(max_length=200, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [("employee", "date")]
+        ordering = ["-date"]
+
+    def __str__(self):
+        return f"{self.employee} WO {self.date}"
+
+
+class ScheduledReport(models.Model):
+    """Automatic daily or weekly attendance summary report (department-wise or employee-wise)."""
+
+    SCOPE_DEPARTMENT = "department"
+    SCOPE_EMPLOYEE = "employee"
+    SCOPE_CHOICES = [
+        (SCOPE_DEPARTMENT, "Department-wise summary"),
+        (SCOPE_EMPLOYEE, "Employee-wise summary"),
+    ]
+
+    FREQ_DAILY = "daily"
+    FREQ_WEEKLY = "weekly"
+    FREQUENCY_CHOICES = [
+        (FREQ_DAILY, "Daily (previous day)"),
+        (FREQ_WEEKLY, "Weekly (last 7 days, every Monday)"),
+    ]
+
+    TYPE_CHOICES = [
+        ("", "All types"),
+        ("permanent", "Permanent"),
+        ("temporary", "Temporary"),
+    ]
+
+    name = models.CharField(max_length=120)
+    scope = models.CharField(max_length=16, choices=SCOPE_CHOICES, default=SCOPE_DEPARTMENT)
+    frequency = models.CharField(max_length=12, choices=FREQUENCY_CHOICES, default=FREQ_DAILY)
+    run_time = models.TimeField("Run after (time)", default=dt.time(9, 0))
+    department = models.ForeignKey(
+        "employees.Department", null=True, blank=True, on_delete=models.SET_NULL,
+        help_text="Leave empty to include all departments.",
+    )
+    employment_type = models.CharField(max_length=12, choices=TYPE_CHOICES, blank=True, default="")
+    recipients = models.TextField(
+        blank=True,
+        help_text="Comma-separated email addresses to email the Excel report to (optional).",
+    )
+    is_active = models.BooleanField(default=True)
+    last_run_at = models.DateTimeField(null=True, blank=True, editable=False)
+    last_status = models.CharField(max_length=200, blank=True, editable=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.get_frequency_display()})"
+
+    def recipient_list(self):
+        from core.mailer import parse_recipients
+        return parse_recipients(self.recipients)
+
+
+class GeneratedReport(models.Model):
+    """Archive of generated scheduled Excel reports."""
+
+    schedule = models.ForeignKey(ScheduledReport, on_delete=models.CASCADE, related_name="runs")
+    file_name = models.CharField(max_length=160)
+    file_data = models.BinaryField()
+    period_start = models.DateField()
+    period_end = models.DateField()
+    emailed_to = models.TextField(blank=True)
+    status = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.file_name} ({self.created_at:%Y-%m-%d %H:%M})"

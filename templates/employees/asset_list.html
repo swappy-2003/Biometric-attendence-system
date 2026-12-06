@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Company assets{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Company assets</h1>
+    <div class="text-secondary">Track laptops, phones, access cards, SIMs, and equipment assigned to staff.</div></div>
+  <div class="actions">
+    <a class="btn btn-primary" href="{% url 'employees:asset_create' %}"><i class="bi bi-plus-lg me-1"></i>Add asset</a>
+  </div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>How it works:</strong> Give each item a unique asset tag (e.g. <code>LAP-014</code> or <code>ID-102</code>) and optionally assign it to an employee. Assigned items appear automatically on that employee's profile page so you know what to collect during exit / offboarding.
+  </div>
+</div>
+
+<div class="d-flex flex-wrap gap-1 mb-3">
+  <a class="btn btn-sm {% if status == 'all' %}btn-primary{% else %}btn-light{% endif %}" href="?status=all">All</a>
+  {% for k, label in statuses %}
+    <a class="btn btn-sm {% if status == k %}btn-primary{% else %}btn-light{% endif %}" href="?status={{ k }}">{{ label }}</a>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Tag</th><th>Asset</th><th>Category</th><th>Assigned to</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+      {% for a in assets %}
+        <tr>
+          <td class="mono fw-semibold">{{ a.asset_tag }}</td>
+          <td><div>{{ a.name }}</div>{% if a.serial_number %}<div class="small text-secondary mono">S/N: {{ a.serial_number }}</div>{% endif %}</td>
+          <td class="small">{{ a.get_category_display }}</td>
+          <td class="small">{% if a.assigned_to %}<a href="{{ a.assigned_to.get_absolute_url }}">{{ a.assigned_to.name }}</a>{% if a.assigned_date %} <span class="text-secondary">({{ a.assigned_date|date:"d M Y" }})</span>{% endif %}{% else %}—{% endif %}</td>
+          <td>
+            {% if a.status == 'assigned' %}<span class="badge bg-soft-primary">Assigned</span>
+            {% elif a.status == 'available' %}<span class="badge bg-soft-success">Available</span>
+            {% elif a.status == 'maintenance' %}<span class="badge bg-soft-warning">Maintenance</span>
+            {% else %}<span class="badge bg-soft-secondary">Retired</span>{% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:asset_edit' a.pk %}">Edit</a>
+            <form method="post" action="{% url 'employees:asset_delete' a.pk %}" class="d-inline" data-confirm="Delete asset '{{ a.asset_tag }}'?" data-confirm-variant="danger">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6"><div class="empty-state"><i class="bi bi-laptop"></i>No assets recorded yet.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}My expenses{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">My expense claims</h1>
+    <div class="text-secondary">Submit work-related expenses for reimbursement through payroll.</div></div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>Example:</strong> Enter a title like <code>Client visit cab fare</code>, choose category <code>Travel</code>, enter the amount, and submit. Once approved by HR/Finance, it will be added to your next payslip automatically.
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header">Submitted claims</div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead><tr><th>Title</th><th>Category</th><th>Date</th><th class="text-end">Amount</th><th>Status</th></tr></thead>
+          <tbody>
+          {% for c in claims %}
+            <tr>
+              <td class="fw-semibold">{{ c.title }}</td>
+              <td class="small">{{ c.get_category_display }}</td>
+              <td class="small">{{ c.expense_date|date:"d M Y" }}</td>
+              <td class="text-end">{{ c.amount|floatformat:2|intcomma }}</td>
+              <td>
+                {% if c.status == 'paid' %}<span class="badge bg-soft-success">Paid</span>
+                {% elif c.status == 'approved' %}<span class="badge bg-soft-primary">Approved</span>
+                {% elif c.status == 'rejected' %}<span class="badge bg-soft-danger">Rejected</span>
+                {% else %}<span class="badge bg-soft-warning">Pending</span>{% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5"><div class="empty-state"><i class="bi bi-receipt"></i>No expense claims submitted yet.</div></td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header">New expense claim</div>
+      <div class="card-body">
+        <form method="post">{% csrf_token %}
+          {% include "partials/form_fields.html" %}
+          <button class="btn btn-primary w-100 mt-2"><i class="bi bi-send me-1"></i>Submit claim</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

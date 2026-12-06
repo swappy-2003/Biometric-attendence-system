@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Payslip · {{ payslip.employee.name }} · {{ payslip.run.month|date:"M Y" }}{% endblock %}
+{% block content %}
+<div class="page-head no-print">
+  <div><h1 class="page-title">Payslip · {{ payslip.employee.name }}</h1>
+    <div class="text-secondary">{{ payslip.run.month|date:"F Y" }} · {{ payslip.run.get_status_display }}</div></div>
+  <div class="actions">
+    {% if is_sample %}
+      <a class="btn btn-light" href="{% url 'payroll:run_list' %}">Back to payroll</a>
+      <button class="btn btn-light" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
+      <a class="btn btn-primary" href="{% url 'payroll:sample_payslip' %}?format=pdf"><i class="bi bi-file-earmark-pdf me-1"></i>Download Sample PDF</a>
+    {% else %}
+      <a class="btn btn-light" href="{% url 'payroll:run_detail' payslip.run_id %}">Back to payroll</a>
+      <button class="btn btn-light" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
+      <a class="btn btn-primary" href="{% url 'payroll:payslip_pdf' payslip.pk %}"><i class="bi bi-file-earmark-pdf me-1"></i>Download PDF</a>
+      <form method="post" action="{% url 'payroll:payslip_email' payslip.pk %}" class="d-inline" data-confirm="Email this payslip PDF to {{ payslip.employee.email|default:'employee' }}?">{% csrf_token %}
+        <button class="btn btn-outline-primary" {% if not payslip.employee.email %}disabled title="Employee has no email"{% endif %}><i class="bi bi-envelope me-1"></i>Email PDF</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card shadow-sm" style="max-width:860px">
+  <div class="card-header text-white d-flex align-items-center gap-3 py-3 px-4" style="background:var(--brand)">
+    {% if company_logo_url %}
+      <img src="{{ company_logo_url }}" alt="{{ company_name }}" class="rounded-2 bg-white p-1" style="width:50px;height:50px;object-fit:contain">
+    {% endif %}
+    <div>
+      <div class="fw-bold fs-5 text-uppercase">{{ company_name }}</div>
+      {% if company_subtitle %}<div class="small opacity-90">{{ company_subtitle }}</div>{% endif %}
+      <div class="small fw-semibold opacity-75">PAY SLIP · {{ payslip.run.month|date:"F Y"|upper }}</div>
+    </div>
+    <span class="ms-auto badge bg-white text-dark">{{ payslip.run.get_status_display }}</span>
+  </div>
+
+  <div class="card-body p-4">
+    <div class="row g-2 p-3 rounded-3 border mb-3" style="background:#f7f9f6">
+      <div class="col-md-4 small"><strong>EMPLOYEE NO:</strong> <span class="mono fw-semibold">{{ payslip.employee.device_user_id }}</span></div>
+      <div class="col-md-4 small"><strong>NAME:</strong> <span class="fw-bold">{{ payslip.employee.name|upper }}</span></div>
+      <div class="col-md-4 small"><strong>DESIGNATION:</strong> {{ payslip.employee.designation|default:"—" }}</div>
+      <div class="col-md-4 small"><strong>DEPARTMENT:</strong> {{ payslip.employee.department|default:"—" }}</div>
+      <div class="col-md-4 small"><strong>BANK:</strong> {{ payslip.employee.bank_name|default:"—" }} {% if payslip.employee.bank_account_number %}· <span class="mono">{{ payslip.employee.bank_account_number }}</span>{% endif %}</div>
+      <div class="col-md-4 small"><strong>PF / PAN:</strong> <span class="mono">{{ payslip.employee.uan_number|default:"—" }}</span> / <span class="mono">{{ payslip.employee.tax_id|default:"—" }}</span></div>
+    </div>
+
+    <div class="table-responsive mb-3">
+      <table class="table table-sm table-bordered text-center align-middle mb-0 small">
+        <thead class="table-light">
+          <tr>
+            <th>BASIC</th><th>D.A.</th><th>WORKED DAYS</th><th>CL</th><th>SL</th><th>PL</th><th>ML</th><th>ENCASHED</th><th>ABSENT</th><th>EXTRA HRS</th>
+          </tr>
+        </thead>
+        <tbody class="fw-semibold">
+          <tr>
+            <td>{{ basic_amt }}</td><td>{{ da_amt }}</td><td>{{ payslip.payable_days }}</td>
+            <td>{{ cl_days|floatformat:1 }}</td><td>{{ sl_days|floatformat:1 }}</td><td>{{ pl_days|floatformat:1 }}</td><td>{{ ml_days|floatformat:1 }}</td>
+            <td>{{ payslip.leave_encashed_days }}</td><td>{{ payslip.absent_days }}</td><td>{{ ot_hours }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="row g-3 mb-3">
+      <div class="col-md-6">
+        <table class="table table-sm table-bordered mb-0">
+          <thead><tr class="table-light"><th>EARNINGS</th><th class="text-end">AMOUNT</th></tr></thead>
+          <tbody>
+            {% for item in earnings %}
+              <tr><td class="ps-2">{{ item.name }}</td><td class="text-end pe-2 fw-semibold">{{ item.amount }}</td></tr>
+            {% empty %}
+              <tr><td colspan="2" class="text-secondary">No earnings</td></tr>
+            {% endfor %}
+          </tbody>
+          <tfoot><tr class="fw-bold table-light"><td class="ps-2">TOTAL EARNING</td><td class="text-end pe-2">{{ payslip.gross_earnings|floatformat:2|intcomma }}</td></tr></tfoot>
+        </table>
+      </div>
+      <div class="col-md-6">
+        <table class="table table-sm table-bordered mb-0">
+          <thead><tr class="table-light"><th>DEDUCTIONS</th><th class="text-end">AMOUNT</th></tr></thead>
+          <tbody>
+            {% for item in deductions %}
+              <tr><td class="ps-2">{{ item.name }}</td><td class="text-end pe-2 text-danger fw-semibold">{{ item.amount }}</td></tr>
+            {% empty %}
+              <tr><td colspan="2" class="text-secondary">No deductions</td></tr>
+            {% endfor %}
+          </tbody>
+          <tfoot><tr class="fw-bold table-light"><td class="ps-2">TOTAL DEDUCTION</td><td class="text-end pe-2 text-danger">{{ payslip.total_deductions|floatformat:2|intcomma }}</td></tr></tfoot>
+        </table>
+      </div>
+    </div>
+
+    <div class="p-3 rounded-3 text-white d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4" style="background:var(--brand)">
+      <div>
+        <div class="small opacity-75">NET PAY: <strong>{{ payslip.net_pay|floatformat:2|intcomma }}</strong></div>
+        <div class="fs-4 fw-bold">PAY ROUNDED RS. *{{ net_rounded|floatformat:2|intcomma }}</div>
+      </div>
+      <div class="small text-end">In words: <strong>{{ net_in_words }}</strong></div>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-end pt-2">
+      <div class="small text-secondary">{% if payslip.remarks %}<strong>Remarks:</strong> {{ payslip.remarks }}{% endif %}</div>
+      <div class="text-end">
+        {% if company_signature_url %}
+          <img src="{{ company_signature_url }}" alt="Authorized signature" class="d-block ms-auto mb-1" style="max-height:46px;max-width:160px;object-fit:contain">
+        {% endif %}
+        {% if signatory_title %}<div class="fw-bold small">{{ signatory_title }}</div>{% endif %}
+        <div class="fw-semibold small">{{ company_name }}</div>
+        {% if company_subtitle %}<div class="small text-secondary">{{ company_subtitle }}</div>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -107,7 +107,10 @@ class Command(BaseCommand):
             if not s.last_auto_user_sync or now - s.last_auto_user_sync >= dt.timedelta(minutes=s.user_sync_interval):
                 enqueue(DeviceJob.TYPE_SYNC_USERS, automatic=True)
                 SystemSetting.objects.filter(pk=1).update(last_auto_user_sync=now)
-        # Housekeeping: keep the job list readable (portal records only).
+        # Housekeeping & scheduled reports: run once per minute.
+        if now.second < 2:
+            from attendance.reports import run_due_scheduled_reports
+            run_due_scheduled_reports()
         if now.minute == 0 and now.second < 5:
             DeviceJob.objects.filter(
                 is_automatic=True, status="success", created_at__lt=now - dt.timedelta(days=7)

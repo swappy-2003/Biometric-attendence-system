@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Loans &amp; advances{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Loans &amp; salary advances</h1>
+    <div class="text-secondary">Automatic monthly EMI deductions integrated directly with Payroll.</div></div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>How it works:</strong> Record a salary advance or loan here with a monthly EMI and start month. Every Draft payroll run on or after the start month automatically deducts the EMI from the employee's net pay. Once you <strong>Lock</strong> the payroll, the remaining balance is reduced automatically until it reaches <code>0.00</code> (Closed).
+    <br><span class="text-secondary"><strong>Example:</strong> Total <code>10,000</code> · Monthly EMI <code>2,000</code> · Start month <code>2026-12-01</code> → deducts <code>2,000</code> each month for 5 months.</span>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header">Recorded loans &amp; advances</div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead><tr><th>Employee</th><th>Title</th><th class="text-end">Total</th><th class="text-end">EMI / mo</th><th class="text-end">Remaining</th><th>Start</th><th>Status</th><th class="text-end">Action</th></tr></thead>
+          <tbody>
+          {% for l in loans %}
+            <tr>
+              <td><a class="fw-semibold" href="{{ l.employee.get_absolute_url }}">{{ l.employee.name }}</a></td>
+              <td>{{ l.title }}{% if l.notes %}<div class="small text-secondary">{{ l.notes }}</div>{% endif %}</td>
+              <td class="text-end">{{ l.total_amount|floatformat:2|intcomma }}</td>
+              <td class="text-end">{{ l.monthly_emi|floatformat:2|intcomma }}</td>
+              <td class="text-end fw-semibold">{{ l.remaining_amount|floatformat:2|intcomma }}</td>
+              <td class="small">{{ l.start_month|date:"M Y" }}</td>
+              <td>
+                {% if l.status == 'active' %}<span class="badge bg-soft-success">Active</span>
+                {% elif l.status == 'paused' %}<span class="badge bg-soft-warning">Paused</span>
+                {% else %}<span class="badge bg-soft-secondary">Closed</span>{% endif %}
+              </td>
+              <td class="text-end">
+                {% if l.status != 'closed' %}
+                  <form method="post" action="{% url 'payroll:loan_toggle' l.pk %}" class="d-inline">{% csrf_token %}
+                    <button class="btn btn-sm btn-light">{% if l.status == 'active' %}Pause{% else %}Resume{% endif %}</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="8"><div class="empty-state"><i class="bi bi-cash-coin"></i>No loans or advances recorded yet.</div></td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header">Add loan / advance</div>
+      <div class="card-body">
+        <form method="post">{% csrf_token %}
+          {% include "partials/form_fields.html" %}
+          <button class="btn btn-primary w-100 mt-2"><i class="bi bi-plus-lg me-1"></i>Save loan / advance</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

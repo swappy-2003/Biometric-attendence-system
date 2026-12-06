@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Issue letter · {{ employee.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Issue letter · {{ employee.name }}</h1>
+    <div class="text-secondary">Choose a template or write a custom letter, review, and generate PDF.</div></div>
+  <div class="actions"><a class="btn btn-light" href="{{ employee.get_absolute_url }}">Back to employee</a></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card mb-3">
+      <div class="card-body">
+        <form method="get" class="row g-2 align-items-end mb-3 pb-3 border-bottom">
+          <div class="col-sm-8">
+            <label class="form-label fw-semibold" for="tplPick">Load from template</label>
+            <select class="form-select" id="tplPick" name="template">
+              <option value="">— Custom / blank letter —</option>
+              {% for t in templates %}
+                <option value="{{ t.pk }}" {% if selected_tpl and selected_tpl.pk == t.pk %}selected{% endif %}>{{ t.name }} ({{ t.get_category_display }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-auto">
+            <button class="btn btn-outline-primary">Load template</button>
+          </div>
+        </form>
+
+        <form method="post">{% csrf_token %}
+          {% include "partials/form_fields.html" %}
+          <button class="btn btn-primary mt-2"><i class="bi bi-file-earmark-check me-1"></i>Issue &amp; save letter</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header">Placeholders</div>
+      <ul class="list-group list-group-flush small">
+        {% for token, desc in placeholders %}
+          <li class="list-group-item d-flex justify-content-between align-items-center">
+            <code>{{ token }}</code><span class="text-secondary">{{ desc }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}

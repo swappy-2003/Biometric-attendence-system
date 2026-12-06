@@ -1,0 +1,240 @@
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+
+
+class SalaryComponent(models.Model):
+    """Reusable earning or deduction component (e.g. Basic, HRA, PF, PT)."""
+
+    KIND_EARNING = "earning"
+    KIND_DEDUCTION = "deduction"
+    KIND_CHOICES = [(KIND_EARNING, "Earning"), (KIND_DEDUCTION, "Deduction")]
+
+    CALC_FIXED = "fixed"
+    CALC_PCT_BASIC = "pct_basic"
+    CALC_PCT_GROSS = "pct_gross"
+    CALC_CHOICES = [
+        (CALC_FIXED, "Fixed amount"),
+        (CALC_PCT_BASIC, "% of Basic"),
+        (CALC_PCT_GROSS, "% of Gross"),
+    ]
+
+    name = models.CharField(max_length=80, unique=True)
+    code = models.CharField(max_length=20, unique=True)
+    kind = models.CharField(max_length=12, choices=KIND_CHOICES, default=KIND_EARNING)
+    calc_type = models.CharField("Calculation", max_length=12, choices=CALC_CHOICES, default=CALC_FIXED)
+    default_amount = models.DecimalField("Default amount / %", max_digits=12, decimal_places=2, default=0)
+    is_pro_rata = models.BooleanField(
+        "Pro-rata by payable days", default=True,
+        help_text="Scale proportionally when an employee has LOP / unpaid days.",
+    )
+    sort_order = models.PositiveIntegerField(default=10)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["kind", "sort_order", "name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.code})"
+
+
+class SalaryStructure(models.Model):
+    """Reusable salary template assigned to employees."""
+
+    name = models.CharField(max_length=100, unique=True)
+    description = models.CharField(max_length=200, blank=True)
+    overtime_hourly_rate = models.DecimalField(
+        "Overtime rate (per hour)", max_digits=10, decimal_places=2, default=0,
+        help_text="Hourly rate paid for approved overtime minutes (0 = no OT pay).",
+    )
+    late_penalty_after = models.PositiveIntegerField(
+        "Late penalty threshold (lates)", default=0,
+        help_text="Deduct 0.5 day per N late arrivals in a month (0 = no late deduction).",
+    )
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class SalaryStructureItem(models.Model):
+    structure = models.ForeignKey(SalaryStructure, on_delete=models.CASCADE, related_name="items")
+    component = models.ForeignKey(SalaryComponent, on_delete=models.PROTECT)
+    amount = models.DecimalField("Amount / %", max_digits=12, decimal_places=2, default=0)
+
+    class Meta:
+        unique_together = [("structure", "component")]
+        ordering = ["component__kind", "component__sort_order", "component__name"]
+
+    def __str__(self):
+        return f"{self.structure} - {self.component.code}: {self.amount}"
+
+
+class EmployeeSalary(models.Model):
+    """Assigns a SalaryStructure to an employee with optional Basic & OT overrides."""
+
+    employee = models.OneToOneField("employees.Employee", on_delete=models.CASCADE, related_name="salary_profile")
+    structure = models.ForeignKey(SalaryStructure, on_delete=models.PROTECT, related_name="employees")
+    basic_override = models.DecimalField(
+        "Basic salary override", max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Optional: overrides the BASIC component amount for this employee.",
+    )
+    overtime_hourly_rate = models.DecimalField(
+        "Overtime rate override (per hour)", max_digits=10, decimal_places=2, null=True, blank=True,
+        help_text="Leave blank to use the structure's overtime rate.",
+    )
+    effective_from = models.DateField(default=timezone.localdate)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["employee__name"]
+
+    def __str__(self):
+        return f"{self.employee.name} ({self.structure.name})"
+
+
+class PayrollRun(models.Model):
+    """Monthly payroll batch."""
+
+    STATUS_DRAFT = "draft"
+    STATUS_LOCKED = "locked"
+    STATUS_PAID = "paid"
+    STATUS_CHOICES = [(STATUS_DRAFT, "Draft"), (STATUS_LOCKED, "Locked"), (STATUS_PAID, "Paid")]
+
+    month = models.DateField(unique=True, help_text="First day of the payroll month.")
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_DRAFT, db_index=True)
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    locked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    locked_at = models.DateTimeField(null=True, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-month"]
+
+    def __str__(self):
+        return f"Payroll {self.month:%B %Y}"
+
+    @property
+    def is_editable(self):
+        return self.status == self.STATUS_DRAFT
+
+
+class Payslip(models.Model):
+    """Per-employee monthly payroll calculation and snapshot."""
+
+    run = models.ForeignKey(PayrollRun, on_delete=models.CASCADE, related_name="payslips")
+    employee = models.ForeignKey("employees.Employee", on_delete=models.CASCADE, related_name="payslips")
+
+    total_days = models.PositiveIntegerField(default=30)
+    present_days = models.DecimalField(max_digits=5, decimal_places=1, default=0)
+    paid_leave_days = models.DecimalField(max_digits=5, decimal_places=1, default=0)
+    absent_days = models.DecimalField(max_digits=5, decimal_places=1, default=0)
+    leave_encashed_days = models.DecimalField(max_digits=5, decimal_places=1, default=0)
+    lop_days = models.DecimalField(max_digits=5, decimal_places=1, default=0)
+    off_days = models.DecimalField(max_digits=5, decimal_places=1, default=0)
+    payable_days = models.DecimalField(max_digits=5, decimal_places=1, default=0)
+    late_count = models.PositiveIntegerField(default=0)
+    overtime_minutes = models.PositiveIntegerField(default=0)
+    leave_breakdown = models.JSONField(default=dict)
+
+    gross_earnings = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    total_deductions = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    overtime_pay = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    bonus = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    other_deduction = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    net_pay = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+
+    line_items = models.JSONField(default=list)
+    remarks = models.CharField(max_length=250, blank=True)
+
+    class Meta:
+        unique_together = [("run", "employee")]
+        ordering = ["employee__name"]
+
+    def __str__(self):
+        return f"{self.employee.name} - {self.run.month:%b %Y}"
+
+
+class EmployeeLoan(models.Model):
+    """Salary advance or loan repaid via automatic monthly EMI deductions."""
+
+    STATUS_ACTIVE = "active"
+    STATUS_PAUSED = "paused"
+    STATUS_CLOSED = "closed"
+    STATUS_CHOICES = [(STATUS_ACTIVE, "Active"), (STATUS_PAUSED, "Paused"), (STATUS_CLOSED, "Closed")]
+
+    employee = models.ForeignKey("employees.Employee", on_delete=models.CASCADE, related_name="loans")
+    title = models.CharField(max_length=120, help_text="Example: Festival Advance, Medical Loan, Bike Loan.")
+    total_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    monthly_emi = models.DecimalField(
+        "Monthly EMI", max_digits=12, decimal_places=2,
+        help_text="Amount deducted automatically each month until the remaining balance reaches 0.",
+    )
+    remaining_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    start_month = models.DateField(
+        default=timezone.localdate,
+        help_text="First month to start deducting EMI (e.g. 2026-12-01).",
+    )
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_ACTIVE, db_index=True)
+    notes = models.CharField(max_length=200, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.employee.name} - {self.title}"
+
+
+class ExpenseClaim(models.Model):
+    """Employee reimbursement claim paid out through the next payroll run once approved."""
+
+    CAT_CHOICES = [
+        ("travel", "Travel"),
+        ("meals", "Meals"),
+        ("medical", "Medical"),
+        ("supplies", "Supplies"),
+        ("other", "Other"),
+    ]
+    STATUS_PENDING = "pending"
+    STATUS_APPROVED = "approved"
+    STATUS_REJECTED = "rejected"
+    STATUS_PAID = "paid"
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_APPROVED, "Approved (ready for payroll)"),
+        (STATUS_REJECTED, "Rejected"),
+        (STATUS_PAID, "Paid"),
+    ]
+
+    employee = models.ForeignKey("employees.Employee", on_delete=models.CASCADE, related_name="expense_claims")
+    title = models.CharField(max_length=120, help_text="Example: Client visit cab fare, Internet bill.")
+    category = models.CharField(max_length=20, choices=CAT_CHOICES, default="travel")
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    expense_date = models.DateField(default=timezone.localdate)
+    description = models.TextField(blank=True)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True)
+    paid_in_run = models.ForeignKey(PayrollRun, null=True, blank=True, on_delete=models.SET_NULL, related_name="paid_expenses")
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-expense_date", "-created_at"]
+
+    def __str__(self):
+        return f"{self.employee.name} - {self.title} ({self.amount})"

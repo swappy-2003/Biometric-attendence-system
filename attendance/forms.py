@@ -6,7 +6,7 @@ from django.utils import timezone
 from core.forms import BootstrapMixin
 from employees.models import Employee
 
-from .models import Holiday, LeaveRequest, LeaveType, RegularizationRequest, Shift
+from .models import Holiday, LeaveRequest, LeaveType, RegularizationRequest, ScheduledReport, Shift
 
 
 class ShiftForm(BootstrapMixin, forms.ModelForm):
@@ -55,8 +55,9 @@ class LeaveRequestForm(BootstrapMixin, forms.ModelForm):
             "reason": forms.Textarea(attrs={"rows": 2}),
         }
 
-    def __init__(self, *args, employee=None, **kwargs):
+    def __init__(self, *args, employee=None, enforce_quota=False, **kwargs):
         super().__init__(*args, **kwargs)
+        self.enforce_quota = enforce_quota
         if employee is not None:
             self.instance.employee = employee
             del self.fields["employee"]
@@ -74,6 +75,15 @@ class LeaveRequestForm(BootstrapMixin, forms.ModelForm):
                 employee=emp, status__in=["pending", "approved"], start_date__lte=end, end_date__gte=start
             ).exclude(pk=self.instance.pk).exists():
                 raise forms.ValidationError("There is already a leave request covering these dates.")
+            elif self.enforce_quota and data.get("leave_type") and data["leave_type"].annual_quota:
+                lt = data["leave_type"]
+                from .views import leave_balances
+                bal = next((b for b in leave_balances(emp, start.year) if b["type"].pk == lt.pk), None)
+                req_days = (end - start).days + 1
+                if bal and bal["left"] is not None and req_days > bal["left"]:
+                    raise forms.ValidationError(
+                        f"Only {bal['left']} day(s) of {lt.name} remaining for {start.year} (requested {req_days})."
+                    )
         return data
 
 
@@ -97,3 +107,13 @@ class RegularizationForm(BootstrapMixin, forms.ModelForm):
 class ReviewForm(forms.Form):
     decision = forms.ChoiceField(choices=[("approve", "Approve"), ("reject", "Reject")])
     note = forms.CharField(max_length=200, required=False)
+
+
+class ScheduledReportForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = ScheduledReport
+        fields = ["name", "scope", "frequency", "run_time", "department", "employment_type", "recipients", "is_active"]
+        widgets = {
+            "run_time": forms.TimeInput(attrs={"type": "time"}),
+            "recipients": forms.Textarea(attrs={"rows": 2, "placeholder": "hr@company.com, manager@company.com"}),
+        }

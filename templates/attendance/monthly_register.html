@@ -7,7 +7,8 @@
     <a class="btn btn-light" href="?{% query_replace month=prev_month|date:'Y-m' %}"><i class="bi bi-chevron-left"></i></a>
     <a class="btn btn-light" href="?{% query_replace month=next_month|date:'Y-m' %}"><i class="bi bi-chevron-right"></i></a>
     <button class="btn btn-light" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
-    <a class="btn btn-light" href="?{% query_replace export='xlsx' %}"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a></div></div>
+    <a class="btn btn-light" href="?{% query_replace export='xlsx' %}"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+    <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#emailReportModal"><i class="bi bi-envelope me-1"></i>Email</button></div></div>
 <form class="filter-bar row g-2 align-items-end">
   <div class="col-md-2"><input type="month" class="form-control" name="month" value="{{ first|date:'Y-m' }}"></div>
   {% include "attendance/_report_filters.html" %}
@@ -24,4 +25,5 @@
     <td class="fw-semibold">{{ s.present_days }}</td><td>{{ s.A|default:0 }}</td><td>{{ s.L|default:0 }}</td><td>{{ s.late }}</td><td class="{% if s.out_missing %}text-danger fw-semibold{% endif %}">{{ s.out_missing|default:0 }}</td><td>{{ s.worked }}</td></tr>
   {% empty %}<tr><td colspan="40"><div class="empty-state">No employees.</div></td></tr>{% endfor %}</tbody>
 </table></div></div>
+{% include "attendance/_email_report_modal.html" %}
 {% endblock %}

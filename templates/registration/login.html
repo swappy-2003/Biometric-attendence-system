@@ -3,12 +3,16 @@
 <title>Sign in · {{ company_name|default:"Biometric Attendance" }}</title>
 <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
 <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
-<link rel="stylesheet" href="{% static 'css/app.css' %}"></head>
+<link rel="stylesheet" href="{% static 'css/app.css' %}">
+{% if theme %}
+<style>:root{--brand:{{ theme.brand }};--brand-dark:{{ theme.brand_dark }};--brand-darker:{{ theme.brand_darker }};--brand-soft:{{ theme.brand_soft }};--sidebar-bg:{{ theme.sidebar_bg }};--bs-primary:{{ theme.brand }};--bs-primary-rgb:{{ theme.brand_rgb }};--bs-link-color:{{ theme.brand_dark }};--bs-link-hover-color:{{ theme.brand_darker }};}</style>
+{% endif %}
+</head>
 <body>
 <div class="login-wrap">
   <div class="login-card p-3">
     <div class="text-center mb-4">
-      <div class="d-inline-grid rounded-4 text-white mb-2" style="width:64px;height:64px;place-items:center;background:var(--brand);font-size:2rem"><i class="bi bi-fingerprint"></i></div>
+      <div class="d-inline-grid rounded-4 text-white mb-2 overflow-hidden" style="width:64px;height:64px;place-items:center;background:var(--brand);font-size:2rem">{% if company_logo_url %}<img src="{{ company_logo_url }}" alt="{{ company_name }}" style="width:100%;height:100%;object-fit:contain;background:#fff;padding:5px">{% else %}<i class="bi bi-fingerprint"></i>{% endif %}</div>
       <h1 class="h4 fw-bold mb-0">BioAttend</h1>
       <div class="text-secondary">{{ company_name|default:"Biometric attendance management" }}</div>
     </div>

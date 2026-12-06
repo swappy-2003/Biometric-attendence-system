@@ -53,3 +53,26 @@ def superuser_required(view):
             raise PermissionDenied("Only the main administrator can manage backups.")
         return view(request, *args, **kwargs)
     return wrapper
+
+
+def get_staff_role(user):
+    """Return the staff user's role ('admin', 'hr', 'payroll', 'manager'); superusers default to 'admin'."""
+    if not getattr(user, "is_authenticated", False) or not user.is_staff:
+        return ""
+    if user.is_superuser:
+        return "admin"
+    prof = getattr(user, "staff_profile", None)
+    return prof.role if prof else "admin"
+
+
+def role_required(*roles):
+    """Restrict a staff view to specific StaffProfile roles (superusers always allowed)."""
+    def decorator(view):
+        @wraps(view)
+        @staff_required
+        def wrapper(request, *args, **kwargs):
+            if request.user.is_superuser or get_staff_role(request.user) in roles:
+                return view(request, *args, **kwargs)
+            raise PermissionDenied("Your role does not have permission to access this section.")
+        return wrapper
+    return decorator

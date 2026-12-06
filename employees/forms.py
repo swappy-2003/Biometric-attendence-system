@@ -2,22 +2,37 @@ from django import forms
 from django.contrib.auth import get_user_model
 
 from core.forms import BootstrapMixin
+from core.images import detect_image_mime, validate_uploaded_image
 from devices.models import Device
 
-from .models import FINGER_CHOICES, Department, Designation, Employee
+from .models import (FINGER_CHOICES, CompanyAsset, Department, Designation, Employee,
+                     EmployeeDocument, IssuedLetter, LetterTemplate)
 
 
 class EmployeeForm(BootstrapMixin, forms.ModelForm):
+    photo_upload = forms.FileField(
+        label="Employee photo",
+        required=False,
+        widget=forms.ClearableFileInput(attrs={"accept": "image/png,image/jpeg,image/webp,image/gif"}),
+        help_text="PNG, JPG, WebP or GIF (max 1 MB).",
+    )
+    clear_photo = forms.BooleanField(label="Remove current photo", required=False)
+
     class Meta:
         model = Employee
         fields = [
             "device_user_id", "name", "department", "designation", "employment_type", "shift", "email", "phone",
-            "birthday", "join_date", "status", "card_number", "device_password", "privilege", "sync_to_all_devices",
-            "devices", "notes",
+            "birthday", "join_date", "probation_end_date", "exit_date", "gender", "reporting_manager",
+            "emergency_contact_name", "emergency_contact_phone", "address",
+            "bank_name", "bank_account_number", "bank_ifsc", "tax_id", "uan_number", "esi_number",
+            "status", "card_number", "device_password", "privilege", "sync_to_all_devices", "devices", "notes",
         ]
         widgets = {
             "birthday": forms.DateInput(attrs={"type": "date"}),
             "join_date": forms.DateInput(attrs={"type": "date"}),
+            "probation_end_date": forms.DateInput(attrs={"type": "date"}),
+            "exit_date": forms.DateInput(attrs={"type": "date"}),
+            "address": forms.Textarea(attrs={"rows": 2}),
             "devices": forms.CheckboxSelectMultiple,
             "notes": forms.Textarea(attrs={"rows": 2}),
         }
@@ -25,6 +40,10 @@ class EmployeeForm(BootstrapMixin, forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["devices"].queryset = Device.objects.filter(is_active=True)
+        mgr_qs = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+        if self.instance.pk:
+            mgr_qs = mgr_qs.exclude(pk=self.instance.pk)
+        self.fields["reporting_manager"].queryset = mgr_qs
         from core.models import SystemSetting
         auto = SystemSetting.get().auto_shift_detection
         self.fields["shift"].empty_label = "Auto-detect from punches" if auto else "Default shift"
@@ -57,6 +76,9 @@ class EmployeeForm(BootstrapMixin, forms.ModelForm):
 
     def clean_employment_type(self):
         return self.cleaned_data.get("employment_type") or Employee.TYPE_PERMANENT
+
+    def clean_photo_upload(self):
+        return validate_uploaded_image(self.cleaned_data.get("photo_upload"), label="Photo")
 
     def clean_name(self):
         name = " ".join(self.cleaned_data["name"].split())
@@ -142,3 +164,60 @@ class EmployeeImportForm(BootstrapMixin, forms.Form):
         if not (name.endswith(".csv") or name.endswith(".xlsx")):
             raise forms.ValidationError("Please upload a .csv or .xlsx file.")
         return f
+
+
+class LetterTemplateForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = LetterTemplate
+        fields = ["name", "category", "subject", "body", "signatory_name", "signatory_title"]
+        widgets = {"body": forms.Textarea(attrs={"rows": 10})}
+
+
+class IssueLetterForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = IssuedLetter
+        fields = ["template", "title", "subject", "rendered_body", "signatory_name", "signatory_title", "issued_date"]
+        widgets = {
+            "rendered_body": forms.Textarea(attrs={"rows": 10}),
+            "issued_date": forms.DateInput(attrs={"type": "date"}),
+        }
+
+
+class EmployeeDocumentForm(BootstrapMixin, forms.ModelForm):
+    upload = forms.FileField(
+        label="File (PDF or image, max 5 MB)",
+        widget=forms.ClearableFileInput(attrs={"accept": "application/pdf,image/png,image/jpeg,image/webp,image/gif"}),
+    )
+
+    class Meta:
+        model = EmployeeDocument
+        fields = ["title", "doc_type"]
+
+    def clean_upload(self):
+        f = self.cleaned_data.get("upload")
+        if not f:
+            raise forms.ValidationError("Choose a file to upload.")
+        if f.size > 5 * 1024 * 1024:
+            raise forms.ValidationError("File must be 5 MB or smaller.")
+        raw = f.read()
+        if raw.startswith(b"%PDF-"):
+            mime = "application/pdf"
+        else:
+            mime = detect_image_mime(raw)
+        if not mime:
+            raise forms.ValidationError("Unsupported file format. Upload a PDF, PNG, JPG, WebP, or GIF file.")
+        return (f.name or "document", raw, mime)
+
+
+class CompanyAssetForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = CompanyAsset
+        fields = ["asset_tag", "name", "category", "serial_number", "assigned_to", "assigned_date", "status", "notes"]
+        widgets = {
+            "assigned_date": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["assigned_to"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")

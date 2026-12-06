@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% load app_tags %}
+{% block title %}Scheduled reports{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Scheduled reports</h1>
+    <div class="text-secondary">Automatic daily or weekly Excel summaries (department-wise or employee-wise).</div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="card mb-3">
+      <div class="card-header">Configured schedules</div>
+      <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle mb-0">
+          <thead><tr><th>Name</th><th>Scope</th><th>Frequency</th><th>Filter</th><th>Last run</th><th class="text-end">Actions</th></tr></thead>
+          <tbody>
+          {% for s in schedules %}
+            <tr>
+              <td>
+                <div class="fw-semibold">{{ s.name }} {% if not s.is_active %}<span class="badge bg-soft-secondary">Paused</span>{% endif %}</div>
+                {% if s.recipients %}<div class="small text-secondary"><i class="bi bi-envelope me-1"></i>{{ s.recipients|truncatechars:45 }}</div>{% endif %}
+              </td>
+              <td class="small">{{ s.get_scope_display }}</td>
+              <td class="small">{{ s.get_frequency_display }}<div class="text-secondary">After {{ s.run_time|hm }}</div></td>
+              <td class="small">
+                {{ s.department.name|default:"All departments" }}
+                {% if s.employment_type %} · {{ s.get_employment_type_display }}{% endif %}
+              </td>
+              <td class="small">
+                {% if s.last_run_at %}
+                  {{ s.last_run_at|dtimes:"d M" }}<div class="text-secondary">{{ s.last_status }}</div>
+                {% else %}
+                  <span class="text-secondary">Not run yet</span>
+                {% endif %}
+              </td>
+              <td class="text-end text-nowrap">
+                <form method="post" action="{% url 'attendance:scheduled_report_run' s.pk %}" class="d-inline">{% csrf_token %}
+                  <button class="btn btn-sm btn-outline-primary" title="Generate now"><i class="bi bi-play-fill"></i> Run</button>
+                </form>
+                <form method="post" action="{% url 'attendance:scheduled_report_toggle' s.pk %}" class="d-inline">{% csrf_token %}
+                  <button class="btn btn-sm btn-light" title="{% if s.is_active %}Pause{% else %}Enable{% endif %}">
+                    <i class="bi bi-{% if s.is_active %}pause{% else %}play{% endif %}"></i>
+                  </button>
+                </form>
+                <form method="post" action="{% url 'attendance:scheduled_report_delete' s.pk %}" class="d-inline" data-confirm="Delete schedule '{{ s.name }}'?" data-confirm-variant="danger">{% csrf_token %}
+                  <button class="btn btn-sm btn-outline-danger" title="Delete"><i class="bi bi-trash"></i></button>
+                </form>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6"><div class="empty-state">No scheduled reports yet. Create one on the right.</div></td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">Generated reports</div>
+      <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle mb-0">
+          <thead><tr><th>Report</th><th>Period</th><th>Status</th><th>Generated</th><th class="text-end">Download</th></tr></thead>
+          <tbody>
+          {% for g in generated %}
+            <tr>
+              <td><div class="fw-semibold">{{ g.schedule.name }}</div><div class="small text-secondary mono">{{ g.file_name }}</div></td>
+              <td class="small text-nowrap">{{ g.period_start|date:"d M Y" }}{% if g.period_end != g.period_start %} – {{ g.period_end|date:"d M Y" }}{% endif %}</td>
+              <td class="small">{{ g.status }}{% if g.emailed_to %}<div class="text-secondary">{{ g.emailed_to|truncatechars:40 }}</div>{% endif %}</td>
+              <td class="small text-secondary text-nowrap">{{ g.created_at|dtimes:"d M Y," }}</td>
+              <td class="text-end">
+                <a class="btn btn-sm btn-outline-success" href="{% url 'attendance:generated_report_download' g.pk %}"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5"><div class="empty-state">No reports generated yet.</div></td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-4">
+    <div class="card">
+      <div class="card-header">New scheduled report</div>
+      <div class="card-body">
+        <form method="post">{% csrf_token %}
+          {% include "partials/form_fields.html" %}
+          <button class="btn btn-primary w-100 mt-2"><i class="bi bi-plus-lg me-1"></i>Save schedule</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

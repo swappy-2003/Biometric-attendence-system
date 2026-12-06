@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Salary structures{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Salary structures</h1>
+    <div class="text-secondary">Reusable pay templates combining earnings, deductions, overtime, and late rules.</div></div>
+  <div class="actions">
+    <a class="btn btn-primary" href="{% url 'payroll:structure_create' %}"><i class="bi bi-plus-lg me-1"></i>New structure</a>
+  </div>
+</div>
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Name</th><th>Components</th><th class="text-end">OT rate / hr</th><th>Late penalty</th><th class="text-end">Edit</th></tr></thead>
+      <tbody>
+      {% for s in structures %}
+        <tr>
+          <td><div class="fw-semibold">{{ s.name }}</div>{% if s.description %}<div class="small text-secondary">{{ s.description }}</div>{% endif %}</td>
+          <td class="small">{% for it in s.items.all %}<span class="badge bg-soft-{% if it.component.kind == 'earning' %}success{% else %}danger{% endif %} me-1">{{ it.component.code }}: {{ it.amount }}</span>{% empty %}—{% endfor %}</td>
+          <td class="text-end">{{ s.overtime_hourly_rate|floatformat:2 }}</td>
+          <td class="small">{% if s.late_penalty_after %}0.5d per {{ s.late_penalty_after }} lates{% else %}None{% endif %}</td>
+          <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'payroll:structure_edit' s.pk %}">Edit</a></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5"><div class="empty-state">No salary structures yet. Create pay components first, then add a structure.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

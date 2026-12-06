@@ -3,6 +3,7 @@ import datetime as dt
 
 from django.contrib import messages
 from django.db.models import Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -12,6 +13,7 @@ from core.crud import SimpleCrud
 from core.decorators import safe_next, staff_required
 from core.pagination import paginate
 from core.excel import csv_response, xlsx_response
+from core.pdf import pdf_table_response
 from core.models import ActivityLog
 from core.timefmt import fmt_time
 from devices.models import Device
@@ -19,8 +21,10 @@ from employees.models import Department, Designation, Employee
 from employees.services import removed_names
 
 from .engine import STATUS_LABELS, compute_attendance, daterange, fmt_minutes, summarize
-from .forms import (HolidayForm, LeaveRequestForm, LeaveTypeForm, ManualPunchForm, ReviewForm, ShiftForm)
-from .models import AttendanceLog, Holiday, LeaveRequest, LeaveType, RegularizationRequest, Shift
+from .forms import (HolidayForm, LeaveRequestForm, LeaveTypeForm, ManualPunchForm, ReviewForm,
+                    ScheduledReportForm, ShiftForm)
+from .models import (AttendanceLog, GeneratedReport, Holiday, LeaveRequest, LeaveType,
+                     RegularizationRequest, ScheduledReport, Shift)
 
 
 # ---------------------------------------------------------------- helpers
@@ -48,6 +52,9 @@ def report_employees(request):
     qs = Employee.objects.filter(status="active").select_related("department", "designation", "shift")
     if request.GET.get("department", "").isdigit():
         qs = qs.filter(department_id=request.GET["department"])
+    emp_type = request.GET.get("employment_type", "").strip()
+    if emp_type in (Employee.TYPE_PERMANENT, Employee.TYPE_TEMPORARY):
+        qs = qs.filter(employment_type=emp_type)
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(Q(name__icontains=q) | Q(device_user_id__iexact=q))
@@ -56,6 +63,31 @@ def report_employees(request):
 
 def fmt_t(value):
     return fmt_time(value)
+
+
+def _send_report_email(request, subject, filename, xlsx_resp):
+    from core.mailer import is_email_configured, parse_recipients, send_portal_email
+    to_raw = request.POST.get("email_to", "").strip()
+    recipients = parse_recipients(to_raw)
+    if not recipients:
+        messages.error(request, "Enter at least one recipient email address.")
+        return redirect(request.get_full_path())
+    if not is_email_configured():
+        messages.error(request, "Email is not configured. Save your Hostinger / SMTP settings in Settings.")
+        return redirect(request.get_full_path())
+    try:
+        send_portal_email(
+            subject=subject,
+            body=f"Please find attached: {subject}.",
+            to=recipients,
+            attachments=[(f"{filename}.xlsx", xlsx_resp.content,
+                          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")],
+        )
+        ActivityLog.log(request, "Report emailed", subject, ", ".join(recipients))
+        messages.success(request, f"Emailed report to {', '.join(recipients)}.")
+    except Exception as exc:
+        messages.error(request, f"Could not send email: {exc}")
+    return redirect(request.get_full_path())
 
 
 # ---------------------------------------------------------------- punch logs
@@ -209,6 +241,9 @@ def attendance_list(request):
     for field in ("department", "designation", "shift"):
         if g.get(field, "").isdigit():
             employees = employees.filter(**{f"{field}_id": g[field]})
+    emp_type = g.get("employment_type", "").strip()
+    if emp_type in (Employee.TYPE_PERMANENT, Employee.TYPE_TEMPORARY):
+        employees = employees.filter(employment_type=emp_type)
     employees = list(employees.order_by("name"))
     data = compute_attendance(employees, date_from, date_to)
 
@@ -229,7 +264,7 @@ def attendance_list(request):
     rows.sort(key=sorters.get(sort, sorters["date"]))
 
     export = g.get("export")
-    if export in ("xlsx", "csv"):
+    if export in ("xlsx", "csv") or (request.method == "POST" and "email_to" in request.POST):
         headers = ["Date", "Employee ID", "Name", "Department", "Employment type", "Shift", "Shift time", "IN", "OUT",
                    "Worked", "Late", "Early leave", "Overtime", "Status", "Remarks", "All punches"]
         out = []
@@ -245,8 +280,11 @@ def attendance_list(request):
         name = f"attendance_{date_from}_{date_to}"
         if export == "csv":
             return csv_response(name, headers, out)
-        return xlsx_response(name, "Attendance", headers, out, title=f"Attendance {date_from} to {date_to}",
+        resp = xlsx_response(name, "Attendance", headers, out, title=f"Attendance {date_from} to {date_to}",
                              col_widths={1: 12, 3: 26, 4: 18, 5: 16, 7: 13, 15: 30, 16: 30})
+        if request.method == "POST" and "email_to" in request.POST:
+            return _send_report_email(request, f"Attendance Report ({date_from} to {date_to})", name, resp)
+        return resp
 
     # chips describing active filters, each with a link that removes just that filter
     lookups = {
@@ -271,6 +309,8 @@ def attendance_list(request):
     for field in ("department", "designation", "shift"):
         if g.get(field, "").isdigit():
             chips.append((f"{field.capitalize()}: {lookups[field].get(int(g[field]), '?')}", without(field)))
+    if emp_type in (Employee.TYPE_PERMANENT, Employee.TYPE_TEMPORARY):
+        chips.append((f"Type: {dict(Employee.EMPLOYMENT_TYPE_CHOICES)[emp_type]}", without("employment_type")))
     if status in dict(ATTENDANCE_STATUSES):
         chips.append((f"Status: {dict(ATTENDANCE_STATUSES)[status]}", without("status")))
 
@@ -279,6 +319,7 @@ def attendance_list(request):
         "page": page, "date_from": date_from, "date_to": date_to, "period": period, "periods": PERIODS,
         "statuses": ATTENDANCE_STATUSES, "status": status, "counts": counts, "chips": chips, "q": q, "sort": sort,
         "departments": Department.objects.all(), "designations": Designation.objects.all(), "shifts": Shift.objects.all(),
+        "employment_types": Employee.EMPLOYMENT_TYPE_CHOICES,
         "total_rows": len(rows), "single_day": date_from == date_to,
     })
 
@@ -301,16 +342,20 @@ def daily_report(request):
         rows = [r for r in rows if r[1].status == status]
     summary = summarize(r[1] for r in rows)
     summary["off"] = summary.get("WO", 0) + summary.get("H", 0)
-    if request.GET.get("export") == "xlsx":
+    if request.GET.get("export") == "xlsx" or (request.method == "POST" and "email_to" in request.POST):
         out = [(e.device_user_id, e.name, e.department.name if e.department else "", e.get_employment_type_display(),
                 r.shift_name + (" (auto)" if r.shift_auto else ""),
                 fmt_t(r.first_in), fmt_t(r.last_out), r.worked, fmt_minutes(r.late_minutes), fmt_minutes(r.early_minutes),
                 r.overtime, r.label, len(r.punches)) for e, r in rows]
-        return xlsx_response(f"daily_{day}", "Daily", ["Employee ID", "Name", "Department", "Employment type", "Shift",
+        resp = xlsx_response(f"daily_{day}", "Daily", ["Employee ID", "Name", "Department", "Employment type", "Shift",
                              "In", "Out", "Worked", "Late", "Early leave", "Overtime", "Status", "Punches"], out,
                              title=f"Daily attendance - {day:%d %b %Y}", col_widths={2: 26, 3: 18, 4: 16, 5: 22, 12: 18})
+        if request.method == "POST" and "email_to" in request.POST:
+            return _send_report_email(request, f"Daily Attendance - {day:%d %b %Y}", f"daily_{day}", resp)
+        return resp
     return render(request, "attendance/daily_report.html", {
         "day": day, "rows": rows, "summary": summary, "departments": Department.objects.all(), "status": status,
+        "employment_types": Employee.EMPLOYMENT_TYPE_CHOICES,
         "prev_day": day - dt.timedelta(days=1), "next_day": day + dt.timedelta(days=1),
         "status_choices": [("present", "Present (any punch)"), ("A", "Absent"), ("late", "Late"), ("out_missing", "OUT punch missing"),
                            ("HD", "Half day"), ("L", "Leave")],
@@ -329,7 +374,7 @@ def monthly_register(request):
         recs = [data[e.pk][d] for d in days]
         rows.append((e, recs, summarize(recs)))
     holidays = set(Holiday.objects.filter(date__range=(first, last)).values_list("date", flat=True))
-    if request.GET.get("export") == "xlsx":
+    if request.GET.get("export") == "xlsx" or (request.method == "POST" and "email_to" in request.POST):
         headers = ["Employee ID", "Name", "Department", "Employment type"] + [d.strftime("%d") for d in days] + [
             "Present", "Absent", "Half day", "OUT missing", "Leave", "Holiday", "Weekly off", "Late", "Worked (h:m)", "Overtime (h:m)"]
         out = []
@@ -340,13 +385,17 @@ def monthly_register(request):
                 s.get("WO", 0), s["late"], s["worked"], s["overtime"]])
         widths = {2: 26, 3: 16, 4: 16}
         widths.update({i: 5 for i in range(5, 5 + len(days))})
-        return xlsx_response(f"register_{first:%Y_%m}", first.strftime("%b %Y"), headers, out,
+        resp = xlsx_response(f"register_{first:%Y_%m}", first.strftime("%b %Y"), headers, out,
                              title=f"Attendance register - {first:%B %Y}", col_widths=widths)
+        if request.method == "POST" and "email_to" in request.POST:
+            return _send_report_email(request, f"Monthly Register - {first:%B %Y}", f"register_{first:%Y_%m}", resp)
+        return resp
     prev_month = (first - dt.timedelta(days=1)).replace(day=1)
     next_month = last + dt.timedelta(days=1)
     return render(request, "attendance/monthly_register.html", {
         "first": first, "days": days, "rows": rows, "holidays": holidays,
-        "departments": Department.objects.all(), "prev_month": prev_month, "next_month": next_month,
+        "departments": Department.objects.all(), "employment_types": Employee.EMPLOYMENT_TYPE_CHOICES,
+        "prev_month": prev_month, "next_month": next_month,
         "legend": STATUS_LABELS,
     })
 
@@ -393,8 +442,50 @@ def employee_card(request, pk):
     last = month_end(first)
     days = compute_attendance([employee], first, last)[employee.pk]
     recs = [days[d] for d in sorted(days)]
+    summary = summarize(recs)
+
+    export = request.GET.get("export")
+    if export in ("csv", "xlsx", "pdf"):
+        headers = ["Date", "Shift", "Status", "In", "Out", "Worked", "Late", "Early", "OT", "All punches"]
+        rows = []
+        for r in recs:
+            rows.append([
+                r.date.strftime("%a %d %b"),
+                r.shift_name,
+                r.label if r.status else "-",
+                fmt_t(r.first_in),
+                fmt_t(r.last_out) or ("MISSING" if r.out_missing else ("In office" if r.in_progress else "")),
+                r.worked,
+                fmt_minutes(r.late_minutes) if r.is_late else "",
+                fmt_minutes(r.early_minutes) if r.is_early else "",
+                r.overtime,
+                ", ".join(fmt_time(p) for p in r.punches),
+            ])
+        fname = f"card_{employee.device_user_id}_{first:%Y_%m}"
+        if export == "csv":
+            return csv_response(fname, headers, rows)
+        if export == "xlsx":
+            return xlsx_response(
+                fname, first.strftime("%b %Y"), headers, rows,
+                title=f"{employee.name} (#{employee.device_user_id}) - {first:%B %Y}",
+                col_widths={1: 14, 2: 18, 3: 18, 10: 28},
+            )
+        summary_line = (
+            f"Present: {summary['present_days']} | Absent: {summary.get('A', 0)} | "
+            f"Leave: {summary.get('L', 0)} | Late: {summary['late']} | "
+            f"Worked: {summary['worked']} | OT: {summary['overtime']}"
+        )
+        return pdf_table_response(
+            fname,
+            f"{employee.name} (#{employee.device_user_id}) - Attendance Card",
+            f"{first:%B %Y} | {employee.department or 'No department'} | Shift: {employee.shift_label}",
+            headers, rows,
+            col_widths=[14, 16, 16, 10, 10, 10, 8, 8, 8, 22],
+            summary_line=summary_line,
+        )
+
     return render(request, "attendance/employee_card.html", {
-        "employee": employee, "first": first, "recs": recs, "summary": summarize(recs),
+        "employee": employee, "first": first, "recs": recs, "summary": summary,
         "prev_month": (first - dt.timedelta(days=1)).replace(day=1), "next_month": last + dt.timedelta(days=1),
     })
 
@@ -402,13 +493,27 @@ def employee_card(request, pk):
 # ---------------------------------------------------------------- leave & regularization (admin)
 def leave_balances(employee, year=None):
     year = year or timezone.localdate().year
+    y_start, y_end = dt.date(year, 1, 1), dt.date(year, 12, 31)
+    approved = list(employee.leaves.filter(status="approved", start_date__lte=y_end, end_date__gte=y_start))
+    pending = list(employee.leaves.filter(status="pending", start_date__lte=y_end, end_date__gte=y_start))
+
+    def count_for(qs, lt_id):
+        total = 0
+        for lr in qs:
+            if lr.leave_type_id == lt_id:
+                s = max(lr.start_date, y_start)
+                e = min(lr.end_date, y_end)
+                total += (e - s).days + 1
+        return total
+
     out = []
     for lt in LeaveType.objects.all():
-        used = 0
-        for lr in employee.leaves.filter(leave_type=lt, status="approved", start_date__year=year):
-            used += lr.days
-        out.append({"type": lt, "used": used, "quota": lt.annual_quota,
-                    "left": (lt.annual_quota - used) if lt.annual_quota else None})
+        used = count_for(approved, lt.pk)
+        pend = count_for(pending, lt.pk)
+        out.append({
+            "type": lt, "used": used, "pending": pend, "quota": lt.annual_quota,
+            "left": max(0, lt.annual_quota - used) if lt.annual_quota else None,
+        })
     return out
 
 
@@ -492,6 +597,66 @@ def regularization_review(request, pk):
     if _review(request, reg, on_approve=create_log):
         ActivityLog.log(request, f"Regularization {reg.status}", reg.employee, f"{reg.date} {reg.time}")
     return redirect("attendance:regularizations")
+
+
+@staff_required
+def scheduled_reports(request):
+    form = ScheduledReportForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        sched = form.save(commit=False)
+        sched.created_by = request.user
+        sched.save()
+        ActivityLog.log(request, "Scheduled report created", sched.name, sched.get_frequency_display())
+        messages.success(request, f"Scheduled report '{sched.name}' created.")
+        return redirect("attendance:scheduled_reports")
+    return render(request, "attendance/scheduled_reports.html", {
+        "form": form,
+        "schedules": ScheduledReport.objects.select_related("department"),
+        "generated": GeneratedReport.objects.select_related("schedule")[:25],
+    })
+
+
+@staff_required
+@require_POST
+def scheduled_report_run(request, pk):
+    from .reports import run_scheduled_report
+    sched = get_object_or_404(ScheduledReport, pk=pk)
+    gen = run_scheduled_report(sched)
+    ActivityLog.log(request, "Scheduled report generated", sched.name, gen.status)
+    messages.success(request, f"{sched.name}: {gen.status}.")
+    return redirect("attendance:scheduled_reports")
+
+
+@staff_required
+@require_POST
+def scheduled_report_toggle(request, pk):
+    sched = get_object_or_404(ScheduledReport, pk=pk)
+    sched.is_active = not sched.is_active
+    sched.save(update_fields=["is_active"])
+    messages.success(request, f"{sched.name} {'enabled' if sched.is_active else 'paused'}.")
+    return redirect("attendance:scheduled_reports")
+
+
+@staff_required
+@require_POST
+def scheduled_report_delete(request, pk):
+    sched = get_object_or_404(ScheduledReport, pk=pk)
+    name = sched.name
+    sched.delete()
+    ActivityLog.log(request, "Scheduled report deleted", name)
+    messages.success(request, f"Deleted scheduled report '{name}'.")
+    return redirect("attendance:scheduled_reports")
+
+
+@staff_required
+def generated_report_download(request, pk):
+    gen = get_object_or_404(GeneratedReport, pk=pk)
+    resp = HttpResponse(
+        bytes(gen.file_data),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    resp["Content-Disposition"] = f'attachment; filename="{gen.file_name}"'
+    return resp
 
 
 shift_crud = SimpleCrud(

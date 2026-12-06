@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% load app_tags %}
+{% block title %}Letters &amp; templates{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Letters &amp; templates</h1>
+    <div class="text-secondary">Reusable HR letter templates with dynamic employee placeholders and branded PDF letterhead.</div></div>
+  <div class="actions">
+    <form method="post" class="d-inline">{% csrf_token %}
+      <input type="hidden" name="seed" value="1">
+      <button class="btn btn-light"><i class="bi bi-magic me-1"></i>Add starter templates</button>
+    </form>
+    <a class="btn btn-primary" href="{% url 'employees:letter_template_create' %}"><i class="bi bi-plus-lg me-1"></i>New template</a>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header">Letter templates</div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead><tr><th>Name</th><th>Category</th><th>Updated</th><th class="text-end">Actions</th></tr></thead>
+          <tbody>
+          {% for t in templates %}
+            <tr>
+              <td><div class="fw-semibold">{{ t.name }}</div>{% if t.subject %}<div class="small text-secondary">{{ t.subject|truncatechars:50 }}</div>{% endif %}</td>
+              <td class="small">{{ t.get_category_display }}</td>
+              <td class="small text-secondary">{{ t.updated_at|dtime:"d M Y" }}</td>
+              <td class="text-end text-nowrap">
+                <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:letter_template_edit' t.pk %}">Edit</a>
+                <form method="post" action="{% url 'employees:letter_template_delete' t.pk %}" class="d-inline" data-confirm="Delete template '{{ t.name }}'?" data-confirm-variant="danger">{% csrf_token %}
+                  <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+                </form>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="4"><div class="empty-state"><i class="bi bi-file-earmark-richtext"></i>No templates yet. Click <strong>Add starter templates</strong> above to create Offer, Appointment, Confirmation, Increment, Experience, and Warning templates.</div></td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header">Recently issued letters</div>
+      <ul class="list-group list-group-flush">
+        {% for l in recent_letters %}
+          <li class="list-group-item d-flex align-items-center gap-2 small">
+            <div>
+              <a class="fw-semibold" href="{% url 'employees:letter_detail' l.pk %}">{{ l.title }}</a>
+              <div class="text-secondary">{{ l.employee.name }} · {{ l.issued_date|date:"d M Y" }}</div>
+            </div>
+            <a class="btn btn-sm btn-light ms-auto" href="{% url 'employees:letter_pdf' l.pk %}" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
+          </li>
+        {% empty %}
+          <li class="list-group-item text-secondary small">No letters issued yet. Open any employee's page and click <strong>Issue letter</strong>.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -382,3 +382,191 @@ class BulkImportAndUpdateTests(TestCase):
         self.assertEqual(resp.context["summary"]["updated"], 1)
         self.assertEqual(Employee.objects.get(device_user_id="501").name, "New Name")
         self.assertEqual(Employee.objects.get(device_user_id="502").department.name, "Pharmacy")
+
+    def test_mark_absent_day_as_leave_and_weekly_off(self):
+        from attendance.models import EmployeeWeeklyOff, LeaveRequest, LeaveType, Shift
+
+        shift = Shift.objects.create(name="General", start_time=dt.time(9), end_time=dt.time(18), weekly_offs="")
+        today = timezone.localdate()
+        # Ensure we have at least 2 days in the current month (fallback to 1st if today is day 1)
+        day1 = today.replace(day=1)
+        day2 = today if today.day > 1 else today
+        emp = Employee.objects.create(
+            device_user_id="601", name="Aarav", shift=shift, join_date=day1 - dt.timedelta(days=5)
+        )
+        lt = LeaveType.objects.create(name="Casual Leave", code="CL")
+
+        page = self.client.get(reverse("employees:detail", args=[emp.pk]))
+        self.assertContains(page, "mark-day-btn")
+
+        # Mark day1 as Leave with a reason
+        resp = self.client.post(reverse("employees:mark_day", args=[emp.pk]), {
+            "date": day1.isoformat(),
+            "action": "leave",
+            "leave_type": lt.pk,
+            "reason": "Family function",
+        })
+        self.assertRedirects(resp, reverse("employees:detail", args=[emp.pk]))
+        self.assertTrue(LeaveRequest.objects.filter(
+            employee=emp, start_date=day1, end_date=day1, status=LeaveRequest.STATUS_APPROVED, reason="Family function"
+        ).exists())
+
+        page_after_leave = self.client.get(reverse("employees:detail", args=[emp.pk]))
+        self.assertContains(page_after_leave, "Casual Leave: Family function")
+
+        # Mark another day as Weekly Off (use day2 if different, else create a second employee)
+        target_emp = emp if day2 != day1 else Employee.objects.create(
+            device_user_id="602", name="Meera", shift=shift, join_date=day1 - dt.timedelta(days=5)
+        )
+        resp2 = self.client.post(reverse("employees:mark_day", args=[target_emp.pk]), {
+            "date": day2.isoformat(),
+            "action": "weekly_off",
+            "note": "Compensatory off",
+        })
+        self.assertRedirects(resp2, reverse("employees:detail", args=[target_emp.pk]))
+        self.assertTrue(EmployeeWeeklyOff.objects.filter(employee=target_emp, date=day2).exists())
+        page_wo = self.client.get(reverse("employees:detail", args=[target_emp.pk]))
+        self.assertContains(page_wo, "Weekly off")
+
+    def test_employee_photo_upload_display_and_clear(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        emp = Employee.objects.create(device_user_id="701", name="Photo User")
+        png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+        resp = self.client.post(reverse("employees:edit", args=[emp.pk]), {
+            "name": emp.name,
+            "status": emp.status,
+            "privilege": emp.privilege,
+            "card_number": 0,
+            "photo_upload": SimpleUploadedFile("avatar.png", png_bytes, content_type="image/png"),
+        })
+        self.assertRedirects(resp, reverse("employees:detail", args=[emp.pk]))
+        emp.refresh_from_db()
+        self.assertEqual(emp.photo_type, "image/png")
+
+        photo_resp = self.client.get(reverse("employees:photo", args=[emp.pk]))
+        self.assertEqual(photo_resp.status_code, 200)
+        self.assertEqual(photo_resp["Content-Type"], "image/png")
+        self.assertEqual(photo_resp.content, png_bytes)
+
+        detail_page = self.client.get(reverse("employees:detail", args=[emp.pk]))
+        self.assertContains(detail_page, reverse("employees:photo", args=[emp.pk]))
+        list_page = self.client.get(reverse("employees:list"))
+        self.assertContains(list_page, reverse("employees:photo", args=[emp.pk]))
+
+        # Clear photo
+        self.client.post(reverse("employees:edit", args=[emp.pk]), {
+            "name": emp.name,
+            "status": emp.status,
+            "privilege": emp.privilege,
+            "card_number": 0,
+            "clear_photo": "on",
+        })
+        self.assertEqual(self.client.get(reverse("employees:photo", args=[emp.pk])).status_code, 404)
+
+    def test_hr_profile_fields_and_leave_balances_on_detail(self):
+        from attendance.models import LeaveRequest, LeaveType
+
+        mgr = Employee.objects.create(device_user_id="710", name="Manager One")
+        emp = Employee.objects.create(device_user_id="711", name="Staff One")
+        lt = LeaveType.objects.create(name="Casual Leave", code="CL", annual_quota=12, is_paid=True)
+        today = timezone.localdate()
+        LeaveRequest.objects.create(
+            employee=emp, leave_type=lt, start_date=today, end_date=today + dt.timedelta(days=1),
+            status=LeaveRequest.STATUS_APPROVED,
+        )
+
+        resp = self.client.post(reverse("employees:edit", args=[emp.pk]), {
+            "name": emp.name,
+            "status": emp.status,
+            "privilege": emp.privilege,
+            "card_number": 0,
+            "reporting_manager": mgr.pk,
+            "bank_name": "State Bank",
+            "bank_account_number": "1234567890",
+            "bank_ifsc": "SBIN0001234",
+            "tax_id": "ABCDE1234F",
+            "uan_number": "100200300400",
+        })
+        self.assertRedirects(resp, reverse("employees:detail", args=[emp.pk]))
+        detail = self.client.get(reverse("employees:detail", args=[emp.pk]))
+        self.assertContains(detail, "Manager One")
+        self.assertContains(detail, "State Bank")
+        self.assertContains(detail, "ABCDE1234F")
+        self.assertContains(detail, f"Leave balances ({today.year})")
+        self.assertContains(detail, "Casual Leave")
+
+    def test_letter_templates_issue_pdf_and_document_vault(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .models import Department, Designation, EmployeeDocument, IssuedLetter, LetterTemplate
+
+        dept = Department.objects.create(name="HR")
+        desig = Designation.objects.create(name="Coordinator")
+        emp = Employee.objects.create(
+            device_user_id="720", name="Kavita Rao", department=dept, designation=desig,
+            join_date=dt.date(2026, 2, 1),
+        )
+
+        # Seed starter templates
+        self.client.post(reverse("employees:letter_templates"), {"seed": "1"})
+        tpl = LetterTemplate.objects.get(name="Offer Letter")
+
+        # Load issue form with template and submit
+        issue_url = reverse("employees:issue_letter", args=[emp.pk])
+        form_page = self.client.get(issue_url, {"template": tpl.pk})
+        self.assertContains(form_page, "Kavita Rao")
+
+        post_resp = self.client.post(issue_url, {
+            "template": tpl.pk,
+            "title": "Offer Letter",
+            "subject": "Offer - {{ employee.name }}",
+            "rendered_body": "Welcome {{ employee.name }} as {{ employee.designation }}.",
+            "signatory_name": "Admin",
+            "signatory_title": "Director",
+            "issued_date": "2026-12-06",
+        })
+        letter = IssuedLetter.objects.get(employee=emp)
+        self.assertRedirects(post_resp, reverse("employees:letter_detail", args=[letter.pk]))
+        self.assertEqual(letter.rendered_body, "Welcome Kavita Rao as Coordinator.")
+
+        pdf_resp = self.client.get(reverse("employees:letter_pdf", args=[letter.pk]))
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
+        self.assertTrue(pdf_resp.content.startswith(b"%PDF-1.4"))
+
+        # Document vault upload, download, delete
+        pdf_bytes = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n"
+        self.client.post(reverse("employees:document_upload", args=[emp.pk]), {
+            "title": "PAN Card",
+            "doc_type": "tax",
+            "upload": SimpleUploadedFile("pan.pdf", pdf_bytes, content_type="application/pdf"),
+        })
+        doc = EmployeeDocument.objects.get(employee=emp, title="PAN Card")
+        dl = self.client.get(reverse("employees:document_download", args=[doc.pk]))
+        self.assertEqual(dl.status_code, 200)
+        self.assertEqual(dl.content, pdf_bytes)
+
+        self.client.post(reverse("employees:document_delete", args=[doc.pk]))
+        self.assertFalse(EmployeeDocument.objects.filter(pk=doc.pk).exists())
+
+    def test_company_asset_assignment_and_display(self):
+        from .models import CompanyAsset
+
+        emp = Employee.objects.create(device_user_id="730", name="Asset Holder")
+        self.client.post(reverse("employees:asset_create"), {
+            "asset_tag": "LAP-014",
+            "name": "MacBook Air M2",
+            "category": "laptop",
+            "serial_number": "SN12345",
+            "assigned_to": emp.pk,
+            "status": CompanyAsset.STATUS_AVAILABLE,
+        })
+        asset = CompanyAsset.objects.get(asset_tag="LAP-014")
+        self.assertEqual(asset.status, CompanyAsset.STATUS_ASSIGNED)
+
+        detail = self.client.get(reverse("employees:detail", args=[emp.pk]))
+        self.assertContains(detail, "LAP-014")
+        self.assertContains(detail, "MacBook Air M2")
+
+        self.client.post(reverse("employees:asset_delete", args=[asset.pk]))
+        self.assertFalse(CompanyAsset.objects.filter(pk=asset.pk).exists())

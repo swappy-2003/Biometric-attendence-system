@@ -1,14 +1,17 @@
+import datetime as dt
+
 from django.contrib import messages
 from django.contrib.auth import get_user_model
+from django.contrib.auth.decorators import login_required
 from django.db.models import Count, Max, Q
-from django.http import JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from attendance.engine import compute_attendance, summarize
-from attendance.models import Shift
+from attendance.models import EmployeeWeeklyOff, LeaveRequest, LeaveType, Shift
 from core.crud import SimpleCrud
 from core.decorators import safe_next, staff_required
 from core.pagination import paginate
@@ -17,8 +20,10 @@ from core.models import ActivityLog, SystemSetting
 from devices.jobs import enqueue
 from devices.models import Device, DeviceJob, DeviceUserLink
 
-from .forms import DepartmentForm, DesignationForm, EmployeeForm, EmployeeImportForm, EnrollForm, LoginAccountForm
-from .models import Department, Designation, Employee, FingerprintTemplate, RemovedDeviceUser
+from .forms import (CompanyAssetForm, DepartmentForm, DesignationForm, EmployeeDocumentForm, EmployeeForm,
+                    EmployeeImportForm, EnrollForm, IssueLetterForm, LetterTemplateForm, LoginAccountForm)
+from .models import (CompanyAsset, Department, Designation, Employee, EmployeeDocument, FingerprintTemplate,
+                     IssuedLetter, LetterTemplate, RemovedDeviceUser)
 from .services import DeleteBlocked, delete_employees, forget_removed, import_employees_from_file, link_orphan_punches, restore_employee
 
 
@@ -83,9 +88,20 @@ def employee_form(request, pk=None):
     initial = {}
     if not pk and request.GET.get("device_user_id"):
         initial["device_user_id"] = request.GET["device_user_id"].strip()[:24]
-    form = EmployeeForm(request.POST or None, instance=employee, initial=initial)
+    form = EmployeeForm(request.POST or None, request.FILES or None, instance=employee, initial=initial)
     if request.method == "POST" and form.is_valid():
-        employee = form.save()
+        employee = form.save(commit=False)
+        if form.cleaned_data.get("clear_photo"):
+            employee.photo = None
+            employee.photo_type = ""
+            employee.photo_updated_at = timezone.now()
+        elif form.cleaned_data.get("photo_upload"):
+            raw_bytes, mime = form.cleaned_data["photo_upload"]
+            employee.photo = raw_bytes
+            employee.photo_type = mime
+            employee.photo_updated_at = timezone.now()
+        employee.save()
+        form.save_m2m()
         if not pk:
             forget_removed(employee.device_user_id)
             linked = link_orphan_punches(employee)
@@ -105,7 +121,9 @@ def employee_form(request, pk=None):
 
 @staff_required
 def employee_detail(request, pk):
-    employee = get_object_or_404(Employee.objects.select_related("department", "designation", "shift", "user"), pk=pk)
+    employee = get_object_or_404(
+        Employee.objects.select_related("department", "designation", "shift", "user", "reporting_manager"), pk=pk
+    )
     today = timezone.localdate()
     month_start = today.replace(day=1)
     days = compute_attendance([employee], month_start, today)[employee.pk]
@@ -114,8 +132,11 @@ def employee_detail(request, pk):
     device_rows = []
     for d in Device.objects.all():
         device_rows.append({"device": d, "link": links.get(d.pk), "target": d.pk in targets})
+    from attendance.views import leave_balances
     return render(request, "employees/detail.html", {
         "employee": employee,
+        "today": today,
+        "leave_balances": leave_balances(employee, today.year),
         "fingerprints": employee.fingerprints.select_related("source_device"),
         "device_rows": device_rows,
         "month_days": sorted(days.values(), key=lambda r: r.date, reverse=True),
@@ -127,7 +148,71 @@ def employee_detail(request, pk):
         "enrolled_fingers": sorted(employee.fingerprints.values_list("finger_index", flat=True)),
         "open_enroll": request.GET.get("enroll") == "1",
         "jobs": DeviceJob.objects.filter(employee=employee)[:5],
+        "leave_types": LeaveType.objects.all(),
+        "issued_letters": employee.issued_letters.select_related("template")[:10],
+        "documents": employee.documents.all(),
+        "assets": employee.assets.all(),
+        "doc_form": EmployeeDocumentForm(),
     })
+
+
+@login_required
+def employee_photo(request, pk):
+    employee = get_object_or_404(Employee, pk=pk)
+    if not employee.photo or not employee.photo_type:
+        raise Http404("No photo uploaded.")
+    resp = HttpResponse(bytes(employee.photo), content_type=employee.photo_type)
+    resp["Cache-Control"] = "private, max-age=3600"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@staff_required
+def employee_mark_day(request, pk):
+    employee = get_object_or_404(Employee, pk=pk)
+    if request.method != "POST":
+        return redirect(employee)
+    try:
+        target_date = dt.date.fromisoformat(request.POST.get("date", "").strip())
+    except ValueError:
+        messages.error(request, "Invalid date.")
+        return redirect(employee)
+
+    action = request.POST.get("action", "").strip()
+    if action == "leave":
+        lt_id = request.POST.get("leave_type", "").strip()
+        lt = LeaveType.objects.filter(pk=lt_id).first() if lt_id.isdigit() else None
+        if not lt:
+            messages.error(request, "Please select a leave type.")
+            return redirect(employee)
+        if LeaveRequest.objects.filter(
+            employee=employee, status__in=(LeaveRequest.STATUS_PENDING, LeaveRequest.STATUS_APPROVED),
+            start_date__lte=target_date, end_date__gte=target_date,
+        ).exists():
+            messages.error(request, f"A leave request already exists for {target_date:%d %b %Y}.")
+            return redirect(employee)
+        reason = request.POST.get("reason", "").strip()
+        LeaveRequest.objects.create(
+            employee=employee, leave_type=lt, start_date=target_date, end_date=target_date,
+            reason=reason, status=LeaveRequest.STATUS_APPROVED,
+            reviewed_by=request.user, reviewed_at=timezone.now(), review_note="Added by administrator",
+        )
+        ActivityLog.log(request, "Leave added", employee, f"{lt.code} {target_date}")
+        messages.success(request, f"Marked {target_date:%d %b %Y} as {lt.name}.")
+    elif action == "weekly_off":
+        note = request.POST.get("note", "").strip()[:200]
+        _, created = EmployeeWeeklyOff.objects.get_or_create(
+            employee=employee, date=target_date,
+            defaults={"note": note, "created_by": request.user},
+        )
+        if created:
+            ActivityLog.log(request, "Weekly off added", employee, str(target_date))
+            messages.success(request, f"Marked {target_date:%d %b %Y} as Weekly off.")
+        else:
+            messages.info(request, f"{target_date:%d %b %Y} is already marked as Weekly off.")
+    else:
+        messages.error(request, "Invalid action.")
+    return redirect(employee)
 
 
 @staff_required
@@ -480,3 +565,203 @@ designation_crud = SimpleCrud(
     [("Name", "name"), ("Employees", lambda o: o.employees.filter(status="active").count())],
     suggestions=DESIGNATION_SUGGESTIONS,
 )
+
+
+# ---------------------------------------------------------------- HR letters & document vault
+@staff_required
+def letter_templates(request):
+    from .letters import seed_default_letter_templates
+    if request.method == "POST" and request.POST.get("seed"):
+        n = seed_default_letter_templates()
+        messages.success(request, f"Added {n} starter letter template(s)." if n else "Starter templates already exist.")
+        return redirect("employees:letter_templates")
+    return render(request, "employees/letter_templates.html", {
+        "templates": LetterTemplate.objects.all(),
+        "recent_letters": IssuedLetter.objects.select_related("employee", "template")[:15],
+    })
+
+
+@staff_required
+def letter_template_form(request, pk=None):
+    from .letters import LETTER_PLACEHOLDERS
+    obj = get_object_or_404(LetterTemplate, pk=pk) if pk else None
+    form = LetterTemplateForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        obj = form.save()
+        ActivityLog.log(request, "Letter template saved", obj.name)
+        messages.success(request, f"Saved template '{obj.name}'.")
+        return redirect("employees:letter_templates")
+    return render(request, "employees/letter_template_form.html", {
+        "form": form, "obj": obj, "placeholders": LETTER_PLACEHOLDERS,
+    })
+
+
+@staff_required
+@require_POST
+def letter_template_delete(request, pk):
+    obj = get_object_or_404(LetterTemplate, pk=pk)
+    name = obj.name
+    obj.delete()
+    ActivityLog.log(request, "Letter template deleted", name)
+    messages.success(request, f"Deleted template '{name}'.")
+    return redirect("employees:letter_templates")
+
+
+@staff_required
+def issue_letter(request, pk):
+    from .letters import LETTER_PLACEHOLDERS, render_letter_text
+    employee = get_object_or_404(
+        Employee.objects.select_related("department", "designation", "salary_profile__structure"), pk=pk
+    )
+    tpl_id = request.GET.get("template", "").strip()
+    tpl = LetterTemplate.objects.filter(pk=tpl_id).first() if tpl_id.isdigit() else None
+    initial = {}
+    if tpl:
+        initial = {
+            "template": tpl.pk,
+            "title": tpl.name,
+            "subject": render_letter_text(tpl.subject, employee),
+            "rendered_body": render_letter_text(tpl.body, employee),
+            "signatory_name": tpl.signatory_name,
+            "signatory_title": tpl.signatory_title,
+        }
+    form = IssueLetterForm(request.POST or None, initial=initial)
+    if request.method == "POST" and form.is_valid():
+        letter = form.save(commit=False)
+        letter.employee = employee
+        letter.subject = render_letter_text(letter.subject, employee)
+        letter.rendered_body = render_letter_text(letter.rendered_body, employee)
+        letter.issued_by = request.user
+        letter.save()
+        ActivityLog.log(request, "Letter issued", employee, letter.title)
+        messages.success(request, f"Issued '{letter.title}' to {employee.name}.")
+        return redirect("employees:letter_detail", pk=letter.pk)
+    return render(request, "employees/issue_letter.html", {
+        "employee": employee, "form": form, "templates": LetterTemplate.objects.all(),
+        "selected_tpl": tpl, "placeholders": LETTER_PLACEHOLDERS,
+    })
+
+
+@staff_required
+def letter_detail(request, pk):
+    letter = get_object_or_404(IssuedLetter.objects.select_related("employee", "template"), pk=pk)
+    return render(request, "employees/letter_detail.html", {"letter": letter})
+
+
+@staff_required
+def letter_pdf(request, pk):
+    from .letters import letter_pdf_response
+    letter = get_object_or_404(IssuedLetter.objects.select_related("employee"), pk=pk)
+    return letter_pdf_response(letter)
+
+
+@staff_required
+@require_POST
+def letter_email(request, pk):
+    from core.mailer import is_email_configured, send_portal_email
+    from .letters import build_letter_pdf_bytes
+
+    letter = get_object_or_404(IssuedLetter.objects.select_related("employee"), pk=pk)
+    if not is_email_configured():
+        messages.error(request, "Email is not configured. Save your Hostinger / SMTP settings in Settings.")
+        return redirect("employees:letter_detail", pk=letter.pk)
+    if not letter.employee.email:
+        messages.error(request, f"{letter.employee.name} has no email address.")
+        return redirect("employees:letter_detail", pk=letter.pk)
+    pdf_bytes = build_letter_pdf_bytes(letter)
+    send_portal_email(
+        subject=letter.subject or letter.title,
+        body=f"Hi {letter.employee.name},\n\nPlease find attached: {letter.title}.",
+        to=[letter.employee.email],
+        attachments=[(f"letter_{letter.employee.device_user_id}_{letter.pk}.pdf", pdf_bytes, "application/pdf")],
+    )
+    ActivityLog.log(request, "Letter emailed", letter.employee, letter.title)
+    messages.success(request, f"Emailed letter to {letter.employee.email}.")
+    return redirect("employees:letter_detail", pk=letter.pk)
+
+
+@staff_required
+@require_POST
+def document_upload(request, pk):
+    employee = get_object_or_404(Employee, pk=pk)
+    form = EmployeeDocumentForm(request.POST, request.FILES)
+    if form.is_valid():
+        doc = form.save(commit=False)
+        fname, raw, mime = form.cleaned_data["upload"]
+        doc.employee = employee
+        doc.file_name = fname[:160]
+        doc.file_data = raw
+        doc.content_type = mime
+        doc.uploaded_by = request.user
+        doc.save()
+        ActivityLog.log(request, "Document uploaded", employee, doc.title)
+        messages.success(request, f"Uploaded '{doc.title}'.")
+    else:
+        for errs in form.errors.values():
+            for err in errs:
+                messages.error(request, err)
+    return redirect(employee)
+
+
+@staff_required
+def document_download(request, pk):
+    from django.http import HttpResponse
+    doc = get_object_or_404(EmployeeDocument, pk=pk)
+    resp = HttpResponse(bytes(doc.file_data), content_type=doc.content_type)
+    resp["Content-Disposition"] = f'attachment; filename="{doc.file_name}"'
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@staff_required
+@require_POST
+def document_delete(request, pk):
+    doc = get_object_or_404(EmployeeDocument.objects.select_related("employee"), pk=pk)
+    emp = doc.employee
+    title = doc.title
+    doc.delete()
+    ActivityLog.log(request, "Document deleted", emp, title)
+    messages.success(request, f"Deleted '{title}'.")
+    return redirect(emp)
+
+
+# ---------------------------------------------------------------- company assets
+@staff_required
+def asset_list(request):
+    status = request.GET.get("status", "all")
+    qs = CompanyAsset.objects.select_related("assigned_to")
+    if status != "all":
+        qs = qs.filter(status=status)
+    return render(request, "employees/asset_list.html", {
+        "assets": qs, "status": status, "statuses": CompanyAsset.STATUS_CHOICES,
+    })
+
+
+@staff_required
+def asset_form(request, pk=None):
+    obj = get_object_or_404(CompanyAsset, pk=pk) if pk else None
+    form = CompanyAssetForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        asset = form.save(commit=False)
+        if asset.assigned_to and asset.status == CompanyAsset.STATUS_AVAILABLE:
+            asset.status = CompanyAsset.STATUS_ASSIGNED
+            if not asset.assigned_date:
+                asset.assigned_date = timezone.localdate()
+        elif not asset.assigned_to and asset.status == CompanyAsset.STATUS_ASSIGNED:
+            asset.status = CompanyAsset.STATUS_AVAILABLE
+        asset.save()
+        ActivityLog.log(request, "Asset saved", asset.asset_tag, asset.name)
+        messages.success(request, f"Saved asset '{asset.asset_tag} - {asset.name}'.")
+        return redirect("employees:asset_list")
+    return render(request, "employees/asset_form.html", {"form": form, "obj": obj})
+
+
+@staff_required
+@require_POST
+def asset_delete(request, pk):
+    asset = get_object_or_404(CompanyAsset, pk=pk)
+    tag = asset.asset_tag
+    asset.delete()
+    ActivityLog.log(request, "Asset deleted", tag)
+    messages.success(request, f"Deleted asset '{tag}'.")
+    return redirect("employees:asset_list")

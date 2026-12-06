@@ -70,6 +70,111 @@ class TimeFormatTests(TestCase):
         self.assertEqual(SystemSetting.get().time_format, "12")
         self.assertEqual(fmt_time(dt.time(13, 0)), "1:00 PM")
 
+    def test_theme_color_and_company_logo_in_settings(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        admin = get_user_model().objects.create_superuser("a", "", "pw123456")
+        self.client.force_login(admin)
+        form = self.client.get(reverse("settings")).context["form"]
+        data = {k: v for k, v in form.initial.items() if v is not None and not isinstance(v, bool)}
+        data.update({k: "on" for k, v in form.initial.items() if v is True})
+        data["theme_color"] = "#2563eb"
+        png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+        data["logo_upload"] = SimpleUploadedFile("logo.png", png_bytes, content_type="image/png")
+
+        resp = self.client.post(reverse("settings"), data)
+        self.assertRedirects(resp, reverse("settings"))
+        s = SystemSetting.get()
+        self.assertEqual(s.theme_color, "#2563eb")
+        self.assertEqual(s.company_logo_type, "image/png")
+
+        logo_resp = self.client.get(reverse("company_logo"))
+        self.assertEqual(logo_resp.status_code, 200)
+        self.assertEqual(logo_resp["Content-Type"], "image/png")
+        self.assertEqual(logo_resp.content, png_bytes)
+
+        dash = self.client.get(reverse("dashboard"))
+        self.assertContains(dash, "--brand:#2563eb")
+        self.assertContains(dash, reverse("company_logo"))
+
+        # Clear logo
+        data.pop("logo_upload")
+        data["clear_logo"] = "on"
+        self.client.post(reverse("settings"), data)
+        self.assertEqual(self.client.get(reverse("company_logo")).status_code, 404)
+
+    def test_staff_roles_assignment(self):
+        from .decorators import get_staff_role
+        from .models import StaffProfile
+
+        admin = get_user_model().objects.create_superuser("super1", "", "pw123456")
+        hr_user = get_user_model().objects.create_user("hr1", "", "pw123456", is_staff=True)
+        self.client.force_login(admin)
+        resp = self.client.post(reverse("staff_roles"), {
+            "user_id": hr_user.pk,
+            "role": StaffProfile.ROLE_HR,
+            "department": "",
+        })
+        self.assertRedirects(resp, reverse("staff_roles"))
+        self.assertEqual(get_staff_role(hr_user), StaffProfile.ROLE_HR)
+
+    def test_smtp_settings_preserve_password_and_test_email(self):
+        from django.core import mail
+
+        admin = get_user_model().objects.create_superuser("smtpadmin", "", "pw123456")
+        self.client.force_login(admin)
+        form = self.client.get(reverse("settings")).context["form"]
+        data = {k: v for k, v in form.initial.items() if v is not None and not isinstance(v, bool)}
+        data.update({k: "on" for k, v in form.initial.items() if v is True})
+        data["smtp_host"] = "smtp.hostinger.com"
+        data["smtp_port"] = 465
+        data["smtp_security"] = SystemSetting.SMTP_SSL
+        data["smtp_username"] = "hr@sanjivanihospital.com"
+        data["smtp_password"] = "secret-pass"
+        self.client.post(reverse("settings"), data)
+
+        s = SystemSetting.get()
+        self.assertEqual(s.smtp_host, "smtp.hostinger.com")
+        self.assertEqual(s.smtp_password, "secret-pass")
+
+        # Saving again with blank smtp_password keeps the saved password
+        data["smtp_password"] = ""
+        self.client.post(reverse("settings"), data)
+        self.assertEqual(SystemSetting.get().smtp_password, "secret-pass")
+
+        # Test email endpoint sends via outbox
+        mail.outbox.clear()
+        resp = self.client.post(reverse("settings_test_email"), {"test_to": "test@example.com"})
+        self.assertRedirects(resp, reverse("settings"))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["test@example.com"])
+
+    def test_email_master_aliases_and_default_cc_bcc(self):
+        from django.core import mail
+        from .mailer import send_portal_email
+        from .models import EmailContact
+
+        admin = get_user_model().objects.create_superuser("aliasadmin", "", "pw123456")
+        self.client.force_login(admin)
+
+        self.client.post(reverse("email_master"), {"alias": "HR", "name": "HR Desk", "email": "hr@sanjivanihospital.com"})
+        self.client.post(reverse("email_master"), {"alias": "director", "name": "Director", "email": "director@sanjivanihospital.com"})
+        self.client.post(reverse("email_master"), {"alias": "audit", "name": "Audit", "email": "audit@sanjivanihospital.com"})
+        self.assertTrue(EmailContact.objects.filter(alias="hr").exists())
+
+        s = SystemSetting.get()
+        s.default_email_to = "hr"
+        s.default_email_cc = "director"
+        s.default_email_bcc = "audit, backup@sanjivanihospital.com"
+        s.save()
+
+        mail.outbox.clear()
+        send_portal_email("Daily Attendance", "Attached", to="hr")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["hr@sanjivanihospital.com"])
+        self.assertEqual(mail.outbox[0].cc, ["director@sanjivanihospital.com"])
+        self.assertEqual(mail.outbox[0].bcc, ["audit@sanjivanihospital.com", "backup@sanjivanihospital.com"])
+
 
 class PerPageTests(TestCase):
     def setUp(self):
@@ -183,6 +288,36 @@ class DashboardCelebrationsTests(TestCase):
         by_dept = self.client.get(reverse("dashboard"), {"department": nur.pk})
         self.assertEqual(by_dept.context["total_employees"], 1)
         self.assertContains(by_dept, f"status=in_office&department={nur.pk}")
+        self.assertContains(by_dept, f'data-live-feed="{reverse("live_feed")}?department={nur.pk}"')
 
         by_type = self.client.get(reverse("dashboard"), {"employment_type": "temporary"})
         self.assertEqual(by_type.context["total_employees"], 1)
+        self.assertContains(by_type, f'data-live-feed="{reverse("live_feed")}?employment_type=temporary"')
+
+        feed_dept = self.client.get(reverse("live_feed"), {"department": nur.pk}).json()
+        self.assertEqual(feed_dept["counts"]["total"], 1)
+        feed_both = self.client.get(reverse("live_feed"), {"department": nur.pk, "employment_type": "temporary"}).json()
+        self.assertEqual(feed_both["counts"]["total"], 0)
+
+    def test_live_feed_debounces_repeat_punches(self):
+        emp = Employee.objects.create(device_user_id="301", name="Double Tapper")
+        today = timezone.localdate()
+        t_in = timezone.make_aware(dt.datetime.combine(today, dt.time(9, 0, 0)))
+        t_out1 = timezone.make_aware(dt.datetime.combine(today, dt.time(18, 0, 0)))
+        t_out2 = timezone.make_aware(dt.datetime.combine(today, dt.time(18, 0, 5)))
+        AttendanceLog.objects.create(employee=emp, device_user_id="301", source="live", punch_time=t_in)
+        p_out1 = AttendanceLog.objects.create(employee=emp, device_user_id="301", source="live", punch_time=t_out1)
+
+        feed1 = self.client.get(reverse("live_feed")).json()
+        self.assertEqual(len(feed1["punches"]), 2)
+        cursor = feed1["cursor"]
+        self.assertEqual(cursor, p_out1.pk)
+
+        # Double-tap 5 seconds later should be suppressed on incremental poll and initial load.
+        p_out2 = AttendanceLog.objects.create(employee=emp, device_user_id="301", source="live", punch_time=t_out2)
+        feed2 = self.client.get(reverse("live_feed"), {"after": cursor}).json()
+        self.assertEqual(feed2["punches"], [])
+        self.assertEqual(feed2["cursor"], p_out2.pk)
+
+        feed_full = self.client.get(reverse("live_feed")).json()
+        self.assertEqual(len(feed_full["punches"]), 2)

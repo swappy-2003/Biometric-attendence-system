@@ -69,7 +69,9 @@
     <tr>
       <td><input class="form-check-input row-check" type="checkbox" name="ids" value="{{ e.pk }}"></td>
       <td class="mono">{{ e.device_user_id }}</td>
-      <td><a class="fw-semibold" href="{{ e.get_absolute_url }}">{{ e.name }}</a>
+      <td><a class="fw-semibold d-inline-flex align-items-center gap-2 text-decoration-none" href="{{ e.get_absolute_url }}">
+        {% if e.photo_url %}<img src="{{ e.photo_url }}" alt="" class="rounded-circle flex-shrink-0" style="width:26px;height:26px;object-fit:cover">{% endif %}
+        <span>{{ e.name }}</span></a>
         {% if e.employment_type == 'temporary' %}<span class="badge bg-soft-info ms-1">Temp</span>{% endif %}
         {% if e.privilege %}<span class="badge bg-soft-warning ms-1" title="Device privilege">{{ e.get_privilege_display }}</span>{% endif %}</td>
       <td>{{ e.department|default:"—" }}</td>

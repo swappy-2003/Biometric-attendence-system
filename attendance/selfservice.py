@@ -45,7 +45,7 @@ def my_attendance(request):
 @employee_required
 def my_leaves(request):
     emp = request.employee
-    form = LeaveRequestForm(request.POST or None, employee=emp)
+    form = LeaveRequestForm(request.POST or None, employee=emp, enforce_quota=True)
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Leave request submitted.")
@@ -80,6 +80,47 @@ def my_regularizations(request):
     })
 
 
+@employee_required
+def my_payslips(request):
+    from payroll.models import PayrollRun, Payslip
+    payslips = Payslip.objects.filter(
+        employee=request.employee,
+        run__status__in=(PayrollRun.STATUS_LOCKED, PayrollRun.STATUS_PAID),
+    ).select_related("run").order_by("-run__month")
+    return render(request, "selfservice/payslips.html", {"payslips": payslips})
+
+
+@employee_required
+def my_payslip_pdf(request, pk):
+    from payroll.models import PayrollRun, Payslip
+    from payroll.payslip_pdf import payslip_pdf_response
+    payslip = get_object_or_404(
+        Payslip.objects.select_related("run", "employee", "employee__department", "employee__designation"),
+        pk=pk,
+        employee=request.employee,
+        run__status__in=(PayrollRun.STATUS_LOCKED, PayrollRun.STATUS_PAID),
+    )
+    return payslip_pdf_response(payslip)
+
+
+@employee_required
+def my_expenses(request):
+    from payroll.forms import ExpenseClaimForm
+    from payroll.models import ExpenseClaim
+    emp = request.employee
+    form = ExpenseClaimForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        claim = form.save(commit=False)
+        claim.employee = emp
+        claim.save()
+        messages.success(request, "Expense claim submitted for approval.")
+        return redirect("selfservice:expenses")
+    return render(request, "selfservice/expenses.html", {
+        "form": form,
+        "claims": ExpenseClaim.objects.filter(employee=emp),
+    })
+
+
 app_name = "selfservice"
 urlpatterns = [
     path("", home, name="home"),
@@ -87,4 +128,7 @@ urlpatterns = [
     path("leaves/", my_leaves, name="leaves"),
     path("leaves/<int:pk>/cancel/", cancel_leave, name="cancel_leave"),
     path("missed-punch/", my_regularizations, name="regularizations"),
+    path("payslips/", my_payslips, name="payslips"),
+    path("payslips/<int:pk>/pdf/", my_payslip_pdf, name="payslip_pdf"),
+    path("expenses/", my_expenses, name="expenses"),
 ]

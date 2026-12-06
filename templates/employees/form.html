@@ -7,8 +7,52 @@
 </div>
 <div class="row g-3">
 <div class="col-lg-8"><div class="card"><div class="card-body">
-<form method="post">{% csrf_token %}
-  {% include "partials/form_fields.html" %}
+<form method="post" enctype="multipart/form-data">{% csrf_token %}
+  {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+
+  <div class="mb-3 pb-3 border-bottom">
+    <label class="form-label fw-semibold" for="{{ form.photo_upload.id_for_label }}">{{ form.photo_upload.label }}</label>
+    <div class="d-flex align-items-center gap-3">
+      <div class="rounded-circle overflow-hidden d-grid flex-shrink-0 border bg-light text-secondary" style="width:52px;height:52px;place-items:center">
+        {% if employee and employee.photo_url %}
+          <img src="{{ employee.photo_url }}" alt="{{ employee.name }}" style="width:100%;height:100%;object-fit:cover">
+        {% else %}
+          <i class="bi bi-person fs-3"></i>
+        {% endif %}
+      </div>
+      <div class="flex-grow-1">{{ form.photo_upload }}</div>
+    </div>
+    {% if form.photo_upload.help_text %}<div class="form-text">{{ form.photo_upload.help_text }}</div>{% endif %}
+    {% if form.photo_upload.errors %}<div class="text-danger small mt-1">{{ form.photo_upload.errors|join:", " }}</div>{% endif %}
+    {% if employee and employee.photo_url %}
+      <div class="form-check mt-2">
+        {{ form.clear_photo }}
+        <label class="form-check-label" for="{{ form.clear_photo.id_for_label }}">{{ form.clear_photo.label }}</label>
+      </div>
+    {% endif %}
+  </div>
+
+  {% for field in form %}
+    {% if field.name != "photo_upload" and field.name != "clear_photo" %}
+      {% if field.name == "probation_end_date" %}
+        <h6 class="text-uppercase text-secondary small fw-bold mt-4 mb-3 pt-3 border-top">HR &amp; Reporting</h6>
+      {% elif field.name == "bank_name" %}
+        <h6 class="text-uppercase text-secondary small fw-bold mt-4 mb-3 pt-3 border-top">Bank &amp; Statutory IDs</h6>
+      {% elif field.name == "card_number" %}
+        <h6 class="text-uppercase text-secondary small fw-bold mt-4 mb-3 pt-3 border-top">Biometric Device Settings</h6>
+      {% endif %}
+
+      {% if field.field.widget.input_type == "checkbox" %}
+        <div class="form-check mb-3">{{ field }}<label class="form-check-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+          {% if field.errors %}<div class="text-danger small mt-1">{{ field.errors|join:", " }}</div>{% endif %}</div>
+      {% else %}
+        <div class="mb-3"><label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+          {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+          {% if field.errors %}<div class="text-danger small mt-1">{{ field.errors|join:", " }}</div>{% endif %}</div>
+      {% endif %}
+    {% endif %}
+  {% endfor %}
   <div class="mt-4"><button class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Save{% if settings_obj.push_on_employee_save %} & send to devices{% endif %}</button></div>
 </form></div></div></div>
 <div class="col-lg-4"><div class="card"><div class="card-header"><i class="bi bi-info-circle me-1"></i>How registration works</div><div class="card-body small">

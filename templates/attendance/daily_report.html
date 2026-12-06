@@ -7,7 +7,8 @@
     <a class="btn btn-light" href="?{% query_replace date=prev_day|date:'Y-m-d' %}"><i class="bi bi-chevron-left"></i></a>
     <a class="btn btn-light" href="?{% query_replace date=next_day|date:'Y-m-d' %}"><i class="bi bi-chevron-right"></i></a>
     <button class="btn btn-light" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
-    <a class="btn btn-light" href="?{% query_replace export='xlsx' %}"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a></div></div>
+    <a class="btn btn-light" href="?{% query_replace export='xlsx' %}"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+    <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#emailReportModal"><i class="bi bi-envelope me-1"></i>Email</button></div></div>
 <form class="filter-bar row g-2 align-items-end">
   <div class="col-md-2"><input type="date" class="form-control" name="date" value="{{ day|date:'Y-m-d' }}"></div>
   {% include "attendance/_report_filters.html" %}
@@ -33,4 +34,5 @@
     <td class="text-center small" title="{% for p in r.punches %}{{ p|hm }} {% endfor %}">{{ r.punches|length }}</td></tr>
   {% empty %}<tr><td colspan="12"><div class="empty-state">No employees match.</div></td></tr>{% endfor %}</tbody>
 </table></div></div>
+{% include "attendance/_email_report_modal.html" %}
 {% endblock %}

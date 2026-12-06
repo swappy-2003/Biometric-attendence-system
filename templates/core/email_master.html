@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Email master{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Email master list</h1>
+    <div class="text-secondary">Map short keywords like <code>hr</code> or <code>director</code> to full email addresses.</div></div>
+  <div class="actions"><a class="btn btn-light" href="{% url 'settings' %}">Back to settings</a></div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>How it works:</strong> Instead of typing full email addresses every time, add short keywords here (e.g. <code>hr</code> → <code>hr@sanjivanihospital.com</code>, <code>director</code> → <code>director@sanjivanihospital.com</code>).
+    You can then type <code>hr, director</code> in <strong>Email report</strong>, <strong>Scheduled reports</strong>, <strong>Default To / CC / BCC</strong>, or <strong>Test email</strong>.
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header">Saved aliases</div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead><tr><th>Keyword / Alias</th><th>Name</th><th>Email address</th><th class="text-end">Delete</th></tr></thead>
+          <tbody>
+          {% for c in contacts %}
+            <tr>
+              <td><span class="badge bg-soft-primary mono fs-6">{{ c.alias }}</span></td>
+              <td>{{ c.name|default:"—" }}</td>
+              <td class="mono small">{{ c.email }}</td>
+              <td class="text-end">
+                <form method="post" action="{% url 'email_master_delete' c.pk %}" class="d-inline" data-confirm="Delete alias '{{ c.alias }}'?" data-confirm-variant="danger">{% csrf_token %}
+                  <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+                </form>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="4"><div class="empty-state"><i class="bi bi-person-lines-fill"></i>No email aliases yet. Add one on the right (e.g. <code>hr</code>, <code>director</code>).</div></td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header">Add email alias</div>
+      <div class="card-body">
+        <form method="post">{% csrf_token %}
+          {% include "partials/form_fields.html" %}
+          <button class="btn btn-primary w-100 mt-2"><i class="bi bi-plus-lg me-1"></i>Save alias</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

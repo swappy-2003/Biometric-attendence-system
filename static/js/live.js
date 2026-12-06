@@ -21,8 +21,11 @@
     const kind = p.kind ? `<span class="punch-kind ${p.kind}">${p.kind === "in" ? "IN" : "OUT"}</span>` : "";
     const late = p.late ? `<span class="punch-late" title="Late by ${mins(p.late_minutes)}">Late +${mins(p.late_minutes)}</span>` : "";
     const name = p.url ? `<a href="${esc(p.url)}">${esc(p.name)}</a>` : `<span class="text-secondary">${esc(p.name)}</span>`;
+    const avatar = p.photo
+      ? `<div class="punch-avatar overflow-hidden p-0"><img src="${esc(p.photo)}" alt="${esc(p.name)}" style="width:100%;height:100%;object-fit:cover"></div>`
+      : `<div class="punch-avatar" style="background:hsl(${hue(p.name)} 45% 88%);color:hsl(${hue(p.name)} 50% 28%)">${esc(p.initials)}</div>`;
     div.innerHTML = `
-      <div class="punch-avatar" style="background:hsl(${hue(p.name)} 45% 88%);color:hsl(${hue(p.name)} 50% 28%)">${esc(p.initials)}</div>
+      ${avatar}
       <div class="punch-who">${name}<div class="punch-meta">#${esc(p.user_id)}${p.department ? " · " + esc(p.department) : ""}</div></div>
       <div class="punch-tags">${kind}${late}</div>
       <div class="punch-when"><div class="punch-time">${esc(p.time)}</div><div class="punch-meta">${esc(p.device)} · ${esc(p.verify)}</div></div>`;
@@ -73,8 +76,10 @@
 
   async function poll() {
     try {
-      const q = first ? `?limit=${max}` : `?after=${cursor}`;
-      const r = await fetch(url + q, { headers: { Accept: "application/json" }, credentials: "same-origin" });
+      const reqUrl = new URL(url, window.location.origin);
+      if (first) reqUrl.searchParams.set("limit", max);
+      else reqUrl.searchParams.set("after", cursor);
+      const r = await fetch(reqUrl.toString(), { headers: { Accept: "application/json" }, credentials: "same-origin" });
       if (!r.ok) throw new Error(r.status);
       const data = await r.json();
       failures = 0;

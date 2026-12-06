@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Staff roles{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Staff roles &amp; permissions</h1>
+    <div class="text-secondary">Assign HR, Payroll, or Department Manager roles to staff accounts.</div></div>
+  <div class="actions"><a class="btn btn-light" href="{% url 'settings' %}">Back to settings</a></div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>Role guide:</strong>
+    <ul class="mb-0 ps-3 mt-1">
+      <li><strong>Super Admin:</strong> Full access to all modules, backups, and role settings (all Django superusers automatically have full access).</li>
+      <li><strong>HR Manager:</strong> Manage employees, attendance, leaves, letters, and company assets.</li>
+      <li><strong>Payroll / Finance:</strong> Run monthly payroll, manage loans/advances, approve expense claims, and export bank sheets.</li>
+      <li><strong>Department Manager:</strong> Scoped to a specific department (select the department in the row) for team attendance &amp; approvals.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Username</th><th>Type</th><th>Role</th><th>Department (for Managers)</th><th class="text-end">Save</th></tr></thead>
+      <tbody>
+      {% for u in staff_users %}
+        <tr>
+          <td class="fw-semibold">{{ u.username }}{% if u.email %}<div class="small text-secondary">{{ u.email }}</div>{% endif %}</td>
+          <td class="small">{% if u.is_superuser %}<span class="badge bg-soft-primary">Superuser</span>{% else %}Staff{% endif %}</td>
+          <td colspan="3">
+            <form method="post" class="row g-2 align-items-center">{% csrf_token %}
+              <input type="hidden" name="user_id" value="{{ u.pk }}">
+              <div class="col-md-5">
+                <select name="role" class="form-select form-select-sm">
+                  {% for val, label in role_choices %}
+                    <option value="{{ val }}" {% if u.staff_profile and u.staff_profile.role == val %}selected{% endif %}>{{ label }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-md-5">
+                <select name="department" class="form-select form-select-sm">
+                  <option value="">— All / N/A —</option>
+                  {% for d in departments %}
+                    <option value="{{ d.pk }}" {% if u.staff_profile and u.staff_profile.department_id == d.pk %}selected{% endif %}>{{ d.name }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-md-2 text-end">
+                <button class="btn btn-sm btn-outline-primary">Update</button>
+              </div>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5"><div class="empty-state">No staff users found.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

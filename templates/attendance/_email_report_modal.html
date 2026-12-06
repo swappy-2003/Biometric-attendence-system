@@ -1,0 +1,45 @@
+<div class="modal fade" id="emailReportModal" tabindex="-1" aria-labelledby="emailReportTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" action="{{ request.get_full_path }}">
+      {% csrf_token %}
+      <div class="modal-header">
+        <h5 class="modal-title" id="emailReportTitle"><i class="bi bi-envelope me-1 text-primary"></i>Email Excel report</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label fw-semibold" for="emailReportTo">Recipient(s) — email or keyword</label>
+        <textarea class="form-control" id="emailReportTo" name="email_to" rows="2" placeholder="hr, director, or full@email.com" required>{{ default_email_to }}</textarea>
+        <div class="form-text">Type Email Master keywords (like <code>hr</code>, <code>director</code>) or full emails separated by commas. Default CC &amp; BCC from Settings apply automatically.</div>
+        {% if email_contacts %}
+          <div class="mt-2 d-flex flex-wrap gap-1 align-items-center">
+            <span class="small text-secondary me-1">Quick add:</span>
+            {% for c in email_contacts %}
+              <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 email-alias-chip" data-alias="{{ c.alias }}" title="{{ c.email }}">+ {{ c.alias }}</button>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary"><i class="bi bi-send me-1"></i>Send email</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const box = document.getElementById("emailReportTo");
+  if (!box) return;
+  document.querySelectorAll(".email-alias-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const alias = btn.dataset.alias;
+      const parts = box.value.split(",").map((s) => s.trim()).filter(Boolean);
+      if (!parts.some((p) => p.toLowerCase() === alias.toLowerCase())) {
+        parts.push(alias);
+        box.value = parts.join(", ");
+      }
+      box.focus();
+    });
+  });
+});
+</script>

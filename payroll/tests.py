@@ -1,0 +1,270 @@
+import datetime as dt
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from attendance.models import AttendanceLog, Shift
+from employees.models import Department, Employee
+
+from .engine import seed_default_components
+from .models import EmployeeSalary, PayrollRun, Payslip, SalaryComponent, SalaryStructure, SalaryStructureItem
+
+
+class PayrollEngineAndViewsTests(TestCase):
+    def setUp(self):
+        self.admin = get_user_model().objects.create_superuser("admin", "", "pw123456")
+        self.client.force_login(self.admin)
+        seed_default_components()
+        self.dept = Department.objects.create(name="Engineering")
+        self.shift = Shift.objects.create(name="Day", start_time=dt.time(9, 0), end_time=dt.time(18, 0), weekly_offs="6")
+        self.emp = Employee.objects.create(
+            device_user_id="901", name="Rohan Mehta", department=self.dept, shift=self.shift,
+            join_date=dt.date(2026, 1, 1), bank_name="HDFC Bank", bank_account_number="50100012345",
+            bank_ifsc="HDFC0000123",
+        )
+        self.struct = SalaryStructure.objects.create(
+            name="Standard Staff", overtime_hourly_rate=Decimal("100.00"), late_penalty_after=0,
+        )
+        for comp in SalaryComponent.objects.all():
+            SalaryStructureItem.objects.create(structure=self.struct, component=comp, amount=comp.default_amount)
+        EmployeeSalary.objects.create(
+            employee=self.emp, structure=self.struct, basic_override=Decimal("20000.00"),
+        )
+
+    def test_payroll_run_calculation_adjust_lock_paid_and_exports(self):
+        # Create 10 hours (18:00 -> 20:00 = 2h OT on one day) in Nov 2026 (30 days)
+        day = dt.date(2026, 11, 2)  # Monday
+        AttendanceLog.objects.create(
+            employee=self.emp, device_user_id="901", source="manual",
+            punch_time=timezone.make_aware(dt.datetime.combine(day, dt.time(9, 0))),
+        )
+        AttendanceLog.objects.create(
+            employee=self.emp, device_user_id="901", source="manual",
+            punch_time=timezone.make_aware(dt.datetime.combine(day, dt.time(20, 0))),
+        )
+
+        resp = self.client.post(reverse("payroll:run_list"), {"month": "2026-11"})
+        run = PayrollRun.objects.get(month=dt.date(2026, 11, 1))
+        self.assertRedirects(resp, reverse("payroll:run_detail", args=[run.pk]))
+
+        ps = Payslip.objects.get(run=run, employee=self.emp)
+        # 5 Sundays in Nov 2026 (1, 8, 15, 22, 29) + 1 present day = 6 payable days out of 30 (factor = 0.2)
+        self.assertEqual(ps.payable_days, Decimal("6.0"))
+        self.assertEqual(ps.lop_days, Decimal("24.0"))
+        # Overtime: 120 minutes @ 100/hr = 200.00
+        self.assertEqual(ps.overtime_pay, Decimal("200.00"))
+        # BASIC = 20000 * 0.2 = 4000; HRA = 40% of 4000 = 1600; CONV = 1600 * 0.2 = 320; OT = 200 => Gross = 6120
+        self.assertEqual(ps.gross_earnings, Decimal("6120.00"))
+        # PF = 12% of 4000 = 480; PT = 200 => Deductions = 680 => Net = 5440
+        self.assertEqual(ps.total_deductions, Decimal("680.00"))
+        self.assertEqual(ps.net_pay, Decimal("5440.00"))
+
+        # Adjust bonus +500
+        adj_resp = self.client.post(reverse("payroll:payslip_adjust", args=[ps.pk]), {
+            "bonus": "500.00", "other_deduction": "0.00", "remarks": "Spot award",
+        })
+        self.assertRedirects(adj_resp, reverse("payroll:run_detail", args=[run.pk]))
+        ps.refresh_from_db()
+        self.assertEqual(ps.net_pay, Decimal("5940.00"))
+
+        # Lock payroll
+        self.client.post(reverse("payroll:run_action", args=[run.pk]), {"action": "lock"})
+        run.refresh_from_db()
+        self.assertEqual(run.status, PayrollRun.STATUS_LOCKED)
+        # Adjusting after lock is blocked
+        self.client.post(reverse("payroll:payslip_adjust", args=[ps.pk]), {
+            "bonus": "9999.00", "other_deduction": "0.00", "remarks": "Should fail",
+        })
+        ps.refresh_from_db()
+        self.assertEqual(ps.bonus, Decimal("500.00"))
+
+        # Mark as paid
+        self.client.post(reverse("payroll:run_action", args=[run.pk]), {"action": "mark_paid"})
+        run.refresh_from_db()
+        self.assertEqual(run.status, PayrollRun.STATUS_PAID)
+
+        # Exports
+        reg_xlsx = self.client.get(reverse("payroll:run_detail", args=[run.pk]), {"export": "xlsx"})
+        self.assertEqual(reg_xlsx.status_code, 200)
+        self.assertIn("spreadsheetml", reg_xlsx["Content-Type"])
+
+        bank_xlsx = self.client.get(reverse("payroll:run_detail", args=[run.pk]), {"export": "bank_xlsx"})
+        self.assertEqual(bank_xlsx.status_code, 200)
+        self.assertIn("spreadsheetml", bank_xlsx["Content-Type"])
+
+    def test_payslip_detail_pdf_zip_and_selfservice_isolation(self):
+        import io
+        import zipfile
+
+        run = PayrollRun.objects.create(month=dt.date(2026, 10, 1))
+        from .engine import generate_payroll_for_run
+        generate_payroll_for_run(run)
+        ps = Payslip.objects.get(run=run, employee=self.emp)
+
+        # Admin preview, PDF, and ZIP
+        preview = self.client.get(reverse("payroll:payslip_detail", args=[ps.pk]))
+        self.assertEqual(preview.status_code, 200)
+        self.assertContains(preview, self.emp.name)
+
+        pdf_resp = self.client.get(reverse("payroll:payslip_pdf", args=[ps.pk]))
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
+        self.assertTrue(pdf_resp.content.startswith(b"%PDF-1.4"))
+
+        zip_resp = self.client.get(reverse("payroll:run_payslips_zip", args=[run.pk]))
+        self.assertEqual(zip_resp.status_code, 200)
+        self.assertEqual(zip_resp["Content-Type"], "application/zip")
+        with zipfile.ZipFile(io.BytesIO(zip_resp.content)) as zf:
+            names = zf.namelist()
+            self.assertEqual(len(names), 1)
+            self.assertTrue(names[0].endswith(".pdf"))
+
+        # Self-service user linked to self.emp
+        emp_user = get_user_model().objects.create_user("rohan", "", "pw123456")
+        self.emp.user = emp_user
+        self.emp.save(update_fields=["user"])
+        self.client.force_login(emp_user)
+
+        # Draft payslip must NOT be visible or downloadable in self-service
+        self.assertNotContains(self.client.get(reverse("selfservice:payslips")), "October 2026")
+        self.assertEqual(self.client.get(reverse("selfservice:payslip_pdf", args=[ps.pk])).status_code, 404)
+
+        # Lock run -> now visible and downloadable
+        run.status = PayrollRun.STATUS_LOCKED
+        run.save(update_fields=["status"])
+        self.assertContains(self.client.get(reverse("selfservice:payslips")), "October 2026")
+        me_pdf = self.client.get(reverse("selfservice:payslip_pdf", args=[ps.pk]))
+        self.assertEqual(me_pdf.status_code, 200)
+        self.assertTrue(me_pdf.content.startswith(b"%PDF-1.4"))
+
+        # Another employee cannot access self.emp's payslip
+        other = Employee.objects.create(device_user_id="902", name="Other")
+        other_user = get_user_model().objects.create_user("other", "", "pw123456")
+        other.user = other_user
+        other.save(update_fields=["user"])
+        self.client.force_login(other_user)
+        self.assertEqual(self.client.get(reverse("selfservice:payslip_pdf", args=[ps.pk])).status_code, 404)
+
+    def test_loan_emi_and_expense_reimbursement_in_payroll(self):
+        from .models import EmployeeLoan, ExpenseClaim
+
+        # Create an active loan: 3000 total, 1500/mo EMI starting Oct 2026
+        self.client.post(reverse("payroll:loan_list"), {
+            "employee": self.emp.pk,
+            "title": "Festival Advance",
+            "total_amount": "3000.00",
+            "monthly_emi": "1500.00",
+            "start_month": "2026-10-01",
+            "notes": "",
+        })
+        loan = EmployeeLoan.objects.get(employee=self.emp, title="Festival Advance")
+
+        # Employee submits an expense claim and admin approves it
+        emp_user = get_user_model().objects.create_user("emp901", "", "pw123456")
+        self.emp.user = emp_user
+        self.emp.save(update_fields=["user"])
+        self.client.force_login(emp_user)
+        self.client.post(reverse("selfservice:expenses"), {
+            "title": "Client Travel",
+            "category": "travel",
+            "amount": "1200.00",
+            "expense_date": "2026-10-10",
+            "description": "Cab fare",
+        })
+        claim = ExpenseClaim.objects.get(employee=self.emp, title="Client Travel")
+
+        self.client.force_login(self.admin)
+        self.client.post(reverse("payroll:expense_review", args=[claim.pk]), {"decision": "approve"})
+        claim.refresh_from_db()
+        self.assertEqual(claim.status, ExpenseClaim.STATUS_APPROVED)
+
+        # Generate Oct 2026 payroll -> includes +1200 REIMB and -1500 LOAN
+        self.client.post(reverse("payroll:run_list"), {"month": "2026-10"})
+        run = PayrollRun.objects.get(month=dt.date(2026, 10, 1))
+        ps = Payslip.objects.get(run=run, employee=self.emp)
+        codes = {x["code"]: Decimal(x["amount"]) for x in ps.line_items}
+        self.assertEqual(codes["REIMB"], Decimal("1200.00"))
+        self.assertEqual(codes["LOAN"], Decimal("1500.00"))
+
+        # Lock run -> loan remaining becomes 1500.00 and claim becomes Paid
+        self.client.post(reverse("payroll:run_action", args=[run.pk]), {"action": "lock"})
+        loan.refresh_from_db()
+        claim.refresh_from_db()
+        self.assertEqual(loan.remaining_amount, Decimal("1500.00"))
+        self.assertEqual(loan.status, EmployeeLoan.STATUS_ACTIVE)
+        self.assertEqual(claim.status, ExpenseClaim.STATUS_PAID)
+        self.assertEqual(claim.paid_in_run_id, run.pk)
+
+    def test_hospital_payslip_preset_and_pdf_with_logo_and_signature(self):
+        import struct
+        import zlib
+        from attendance.models import LeaveType
+        from core.models import SystemSetting
+
+        # Valid 1x1 RGB PNG bytes
+        def make_1x1_png():
+            ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+            idat = zlib.compress(b"\x00\xff\x00\x00")
+            def chunk(t, d):
+                return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+            return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")
+
+        png = make_1x1_png()
+        s = SystemSetting.get()
+        s.company_name = "Swami Vivekanand Medical Mission"
+        s.company_subtitle = "Sanjivani Hospital, Virar"
+        s.signatory_title = "Account Officer"
+        s.company_logo = png
+        s.company_logo_type = "image/png"
+        s.company_signature = png
+        s.company_signature_type = "image/png"
+        s.save()
+
+        self.client.post(reverse("payroll:component_list"), {"seed": "hospital"})
+        for code in ("CL", "SL", "PL", "ML"):
+            self.assertTrue(LeaveType.objects.filter(code=code).exists())
+        for code in ("DA", "SP_DA", "MED_ALLOW", "TEA_ALLOW", "WASH_ALLOW", "LIC", "SOCIETY", "LWF"):
+            self.assertTrue(SalaryComponent.objects.filter(code=code).exists())
+
+        run = PayrollRun.objects.create(month=dt.date(2026, 9, 1))
+        from .engine import generate_payroll_for_run
+        generate_payroll_for_run(run)
+        ps = Payslip.objects.get(run=run, employee=self.emp)
+
+        pdf_resp = self.client.get(reverse("payroll:payslip_pdf", args=[ps.pk]))
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertTrue(pdf_resp.content.startswith(b"%PDF-1.4"))
+        self.assertIn(b"/ImLogo", pdf_resp.content)
+        self.assertIn(b"/ImSign", pdf_resp.content)
+
+        detail_resp = self.client.get(reverse("payroll:payslip_detail", args=[ps.pk]))
+        self.assertContains(detail_resp, "Sanjivani Hospital, Virar")
+        self.assertContains(detail_resp, "Account Officer")
+        self.assertContains(detail_resp, "PAY ROUNDED RS.")
+
+        # Email individual payslip PDF and bulk email run
+        from django.core import mail
+        self.emp.email = "rohan@sanjivanihospital.com"
+        self.emp.save(update_fields=["email"])
+        mail.outbox.clear()
+        self.client.post(reverse("payroll:payslip_email", args=[ps.pk]))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["rohan@sanjivanihospital.com"])
+        self.assertTrue(mail.outbox[0].attachments[0][0].endswith(".pdf"))
+
+        mail.outbox.clear()
+        self.client.post(reverse("payroll:run_email_payslips", args=[run.pk]))
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_sample_payslip_preview_and_pdf(self):
+        html_resp = self.client.get(reverse("payroll:sample_payslip"))
+        self.assertEqual(html_resp.status_code, 200)
+        self.assertContains(html_resp, "PAY ROUNDED RS.")
+
+        pdf_resp = self.client.get(reverse("payroll:sample_payslip"), {"format": "pdf"})
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
+        self.assertTrue(pdf_resp.content.startswith(b"%PDF-1.4"))

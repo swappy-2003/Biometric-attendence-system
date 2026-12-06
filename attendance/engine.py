@@ -15,7 +15,7 @@ from django.utils import timezone
 from core.models import SystemSetting
 from core.timefmt import fmt_time
 
-from .models import AttendanceLog, Holiday, LeaveRequest, Shift
+from .models import AttendanceLog, EmployeeWeeklyOff, Holiday, LeaveRequest, Shift
 
 STATUS_LABELS = {
     "P": "Present",
@@ -56,6 +56,9 @@ class DayRecord:
     off_day: str = ""
     holiday_name: str = ""
     leave_code: str = ""
+    leave_type_name: str = ""
+    leave_reason: str = ""
+    leave_is_paid: bool = True
     in_progress: bool = False   # one punch, shift not over yet ("in office")
     out_missing: bool = False   # one punch and the shift is over
     short_hours: bool = False   # in + out, but worked less than the shift's full-day minutes
@@ -148,13 +151,20 @@ def compute_attendance(employees, start, end, today=None, now=None):
     ids = [e.pk for e in employees]
 
     holidays = dict(Holiday.objects.filter(date__range=(start, end)).values_list("date", "name"))
+    custom_offs = defaultdict(set)
+    for emp_id, d in EmployeeWeeklyOff.objects.filter(
+        employee_id__in=ids, date__range=(start, end)
+    ).values_list("employee_id", "date"):
+        custom_offs[emp_id].add(d)
     leaves = defaultdict(dict)
     for lr in LeaveRequest.objects.filter(
         employee_id__in=ids, status=LeaveRequest.STATUS_APPROVED, start_date__lte=end, end_date__gte=start
     ).select_related("leave_type"):
         for d in lr.dates():
             if start <= d <= end:
-                leaves[lr.employee_id][d] = lr.leave_type.code
+                leaves[lr.employee_id][d] = (
+                    lr.leave_type.code, lr.leave_type.name, (lr.reason or "").strip(), lr.leave_type.is_paid
+                )
 
     first_seen = dict(
         AttendanceLog.objects.filter(employee_id__in=ids).values("employee_id")
@@ -203,9 +213,14 @@ def compute_attendance(employees, start, end, today=None, now=None):
         for d in daterange(start, end):
             detected = day_shift[emp.pk].get(d)
             shift = detected or shifts[emp.pk]
+            leave_code, leave_type_name, leave_reason, leave_is_paid = leaves[emp.pk].get(d, ("", "", "", True))
             rec = _compute_day(
                 d, shift, shift.weekly_off_set, punches[emp.pk].get(d, []), holidays.get(d, ""),
-                leaves[emp.pk].get(d, ""), today, first_date, now,
+                leave_code, today, first_date, now,
+                custom_wo=(d in custom_offs[emp.pk]),
+                leave_type_name=leave_type_name,
+                leave_reason=leave_reason,
+                leave_is_paid=leave_is_paid,
             )
             rec.shift_auto = detected is not None
             days[d] = rec
@@ -254,9 +269,14 @@ def detect_shift_sessions(times, shifts):
     return sessions
 
 
-def _compute_day(d, shift, offs, punches, holiday, leave_code, today, first_date, now):
-    rec = DayRecord(date=d, punches=punches, holiday_name=holiday, leave_code=leave_code, shift_name=shift.name)
-    off = "H" if holiday else ("WO" if d.weekday() in offs else "")
+def _compute_day(d, shift, offs, punches, holiday, leave_code, today, first_date, now,
+                 custom_wo=False, leave_type_name="", leave_reason="", leave_is_paid=True):
+    rec = DayRecord(
+        date=d, punches=punches, holiday_name=holiday, leave_code=leave_code,
+        leave_type_name=leave_type_name, leave_reason=leave_reason, leave_is_paid=leave_is_paid,
+        shift_name=shift.name,
+    )
+    off = "H" if holiday else ("WO" if (d.weekday() in offs or custom_wo) else "")
     rec.expected_in, rec.expected_out = shift.expected_window(d)
 
     if punches:

@@ -146,3 +146,16 @@ document.addEventListener("submit", function (e) {
     }, 0);
   }
 });
+
+if (window.bootstrap && window.bootstrap.Tooltip) {
+  document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (el) {
+    new bootstrap.Tooltip(el);
+  });
+}
+
+document.querySelectorAll("[data-back-btn]").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    if (window.history.length > 1) window.history.back();
+    else if (btn.dataset.fallback) window.location.href = btn.dataset.fallback;
+  });
+});

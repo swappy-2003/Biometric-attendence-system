@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}My payslips{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">My payslips</h1>
+    <div class="text-secondary">Download your monthly salary slips.</div></div>
+</div>
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Month</th><th>Status</th><th class="text-end">Payable days</th><th class="text-end">Gross</th><th class="text-end">Deductions</th><th class="text-end">Net pay</th><th class="text-end">Download</th></tr></thead>
+      <tbody>
+      {% for p in payslips %}
+        <tr>
+          <td class="fw-semibold">{{ p.run.month|date:"F Y" }}</td>
+          <td><span class="badge {% if p.run.status == 'paid' %}bg-soft-success{% else %}bg-soft-primary{% endif %}">{{ p.run.get_status_display }}</span></td>
+          <td class="text-end">{{ p.payable_days }} / {{ p.total_days }}</td>
+          <td class="text-end">{{ p.gross_earnings|floatformat:2|intcomma }}</td>
+          <td class="text-end text-danger">{{ p.total_deductions|floatformat:2|intcomma }}</td>
+          <td class="text-end fw-bold">{{ p.net_pay|floatformat:2|intcomma }}</td>
+          <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'selfservice:payslip_pdf' p.pk %}"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7"><div class="empty-state"><i class="bi bi-file-earmark-text"></i>No published payslips yet.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

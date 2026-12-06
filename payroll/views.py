@@ -1,0 +1,542 @@
+import calendar
+import datetime as dt
+import io
+import zipfile
+from decimal import Decimal
+
+from django.contrib import messages
+from django.db import transaction
+from django.db.models import Sum
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from attendance.engine import compute_attendance
+from core.decorators import staff_required
+from core.excel import xlsx_response
+from core.mailer import is_email_configured, send_portal_email
+from core.models import ActivityLog
+from employees.models import Employee
+
+from .engine import (calculate_payslip_data, generate_payroll_for_run,
+                     seed_default_components, seed_hospital_payslip_preset)
+from .forms import (EmployeeLoanForm, EmployeeSalaryForm, ExpenseClaimForm,
+                    PayslipAdjustForm, SalaryComponentForm, SalaryStructureForm)
+from .models import (EmployeeLoan, EmployeeSalary, ExpenseClaim, PayrollRun, Payslip,
+                     SalaryComponent, SalaryStructure, SalaryStructureItem)
+from .payslip_pdf import amount_in_words, build_payslip_pdf_bytes, payslip_pdf_response, rounded_rupees
+
+
+def _parse_month_str(raw):
+    try:
+        y, m = (raw or "").split("-")
+        return dt.date(int(y), int(m), 1)
+    except (ValueError, TypeError):
+        return timezone.localdate().replace(day=1)
+
+
+# ---------------------------------------------------------------- payroll runs
+@staff_required
+def run_list(request):
+    if request.method == "POST":
+        month = _parse_month_str(request.POST.get("month"))
+        run, created = PayrollRun.objects.get_or_create(
+            month=month,
+            defaults={"created_by": request.user, "notes": request.POST.get("notes", "").strip()},
+        )
+        if created:
+            count = generate_payroll_for_run(run)
+            ActivityLog.log(request, "Payroll run created", f"{month:%B %Y}", f"{count} payslip(s)")
+            messages.success(request, f"Created payroll for {month:%B %Y} ({count} employee(s)).")
+        else:
+            messages.info(request, f"Payroll for {month:%B %Y} already exists.")
+        return redirect("payroll:run_detail", pk=run.pk)
+
+    runs = PayrollRun.objects.annotate(
+        total_net=Sum("payslips__net_pay"),
+        total_gross=Sum("payslips__gross_earnings"),
+    )
+    return render(request, "payroll/run_list.html", {
+        "runs": runs,
+        "default_month": timezone.localdate().strftime("%Y-%m"),
+        "assigned_count": EmployeeSalary.objects.filter(employee__status=Employee.STATUS_ACTIVE).count(),
+    })
+
+
+@staff_required
+def run_detail(request, pk):
+    run = get_object_or_404(PayrollRun, pk=pk)
+    payslips = list(run.payslips.select_related("employee", "employee__department"))
+
+    export = request.GET.get("export")
+    if export == "xlsx":
+        headers = [
+            "Employee ID", "Name", "Department", "Total Days", "Present", "Paid Leave",
+            "Off / Holiday", "LOP Days", "Payable Days", "OT (min)", "OT Pay",
+            "Bonus", "Gross Earnings", "Deductions", "Other Ded.", "Net Pay", "Remarks",
+        ]
+        rows = [
+            [
+                p.employee.device_user_id, p.employee.name,
+                p.employee.department.name if p.employee.department_id else "",
+                p.total_days, float(p.present_days), float(p.paid_leave_days),
+                float(p.off_days), float(p.lop_days), float(p.payable_days),
+                p.overtime_minutes, float(p.overtime_pay), float(p.bonus),
+                float(p.gross_earnings), float(p.total_deductions), float(p.other_deduction),
+                float(p.net_pay), p.remarks,
+            ]
+            for p in payslips
+        ]
+        return xlsx_response(
+            f"payroll_{run.month:%Y_%m}", f"Payroll {run.month:%b %Y}", headers, rows,
+            title=f"Payroll Register - {run.month:%B %Y} ({run.get_status_display()})",
+            col_widths={2: 24, 3: 18, 17: 26},
+        )
+    if export == "bank_xlsx":
+        headers = ["Employee ID", "Account Holder", "Bank Name", "Account Number", "IFSC / Routing", "Net Pay"]
+        rows = [
+            [
+                p.employee.device_user_id, p.employee.name, p.employee.bank_name,
+                p.employee.bank_account_number, p.employee.bank_ifsc, float(p.net_pay),
+            ]
+            for p in payslips
+        ]
+        return xlsx_response(
+            f"bank_transfer_{run.month:%Y_%m}", "Bank Transfer", headers, rows,
+            title=f"Bank Transfer Sheet - {run.month:%B %Y}",
+            col_widths={2: 24, 3: 20, 4: 22, 5: 16},
+        )
+
+    totals = {
+        "count": len(payslips),
+        "gross": sum((p.gross_earnings for p in payslips), Decimal("0.00")),
+        "deductions": sum((p.total_deductions for p in payslips), Decimal("0.00")),
+        "net": sum((p.net_pay for p in payslips), Decimal("0.00")),
+    }
+    return render(request, "payroll/run_detail.html", {
+        "run": run, "payslips": payslips, "totals": totals,
+    })
+
+
+@staff_required
+@require_POST
+def run_action(request, pk):
+    run = get_object_or_404(PayrollRun, pk=pk)
+    action = request.POST.get("action")
+    if action == "recalculate":
+        if not run.is_editable:
+            messages.error(request, "Locked or paid payroll cannot be recalculated.")
+        else:
+            count = generate_payroll_for_run(run)
+            ActivityLog.log(request, "Payroll recalculated", f"{run.month:%B %Y}", f"{count} payslip(s)")
+            messages.success(request, f"Recalculated {count} payslip(s) from attendance.")
+    elif action == "lock":
+        if run.status == PayrollRun.STATUS_DRAFT:
+            with transaction.atomic():
+                first = run.month.replace(day=1)
+                for p in run.payslips.select_related("employee"):
+                    for loan in EmployeeLoan.objects.filter(
+                        employee=p.employee, status=EmployeeLoan.STATUS_ACTIVE,
+                        start_month__lte=first, remaining_amount__gt=0,
+                    ):
+                        emi = min(loan.monthly_emi, loan.remaining_amount)
+                        loan.remaining_amount = max(Decimal("0.00"), loan.remaining_amount - emi)
+                        if loan.remaining_amount <= 0:
+                            loan.status = EmployeeLoan.STATUS_CLOSED
+                        loan.save(update_fields=["remaining_amount", "status"])
+                    ExpenseClaim.objects.filter(
+                        employee=p.employee, status=ExpenseClaim.STATUS_APPROVED
+                    ).update(status=ExpenseClaim.STATUS_PAID, paid_in_run=run)
+                run.status = PayrollRun.STATUS_LOCKED
+                run.locked_by = request.user
+                run.locked_at = timezone.now()
+                run.save(update_fields=["status", "locked_by", "locked_at"])
+            ActivityLog.log(request, "Payroll locked", f"{run.month:%B %Y}")
+            messages.success(request, f"Payroll for {run.month:%B %Y} is now locked.")
+    elif action == "mark_paid":
+        if run.status == PayrollRun.STATUS_LOCKED:
+            run.status = PayrollRun.STATUS_PAID
+            run.paid_at = timezone.now()
+            run.save(update_fields=["status", "paid_at"])
+            ActivityLog.log(request, "Payroll marked paid", f"{run.month:%B %Y}")
+            messages.success(request, f"Payroll for {run.month:%B %Y} marked as paid.")
+    return redirect("payroll:run_detail", pk=run.pk)
+
+
+@staff_required
+def payslip_adjust(request, pk):
+    payslip = get_object_or_404(Payslip.objects.select_related("run", "employee"), pk=pk)
+    if not payslip.run.is_editable:
+        messages.error(request, "Cannot adjust a locked or paid payslip.")
+        return redirect("payroll:run_detail", pk=payslip.run_id)
+    form = PayslipAdjustForm(request.POST or None, instance=payslip)
+    if request.method == "POST" and form.is_valid():
+        updated = form.save(commit=False)
+        assignment = getattr(payslip.employee, "salary_profile", None)
+        if assignment:
+            first = payslip.run.month.replace(day=1)
+            last_day = calendar.monthrange(first.year, first.month)[1]
+            last = first.replace(day=last_day)
+            att = compute_attendance([payslip.employee], first, last, today=last)[payslip.employee_id]
+            recs = [att[first + dt.timedelta(days=i)] for i in range(last_day)]
+            data = calculate_payslip_data(
+                assignment, recs, last_day,
+                bonus=updated.bonus, other_deduction=updated.other_deduction, run_month=first,
+            )
+            for k, v in data.items():
+                setattr(updated, k, v)
+        updated.save()
+        ActivityLog.log(request, "Payslip adjusted", payslip.employee, f"{payslip.run.month:%b %Y}")
+        messages.success(request, f"Updated payslip for {payslip.employee.name}.")
+        return redirect("payroll:run_detail", pk=payslip.run_id)
+    return render(request, "payroll/payslip_adjust.html", {"payslip": payslip, "form": form})
+
+
+@staff_required
+def payslip_detail(request, pk):
+    payslip = get_object_or_404(
+        Payslip.objects.select_related("run", "employee", "employee__department", "employee__designation"), pk=pk
+    )
+    items = payslip.line_items or []
+    earnings = [x for x in items if x.get("kind") == "earning"]
+    deductions = [x for x in items if x.get("kind") == "deduction"]
+    by_code = {x.get("code"): x.get("amount", "0.00") for x in items}
+    lb = payslip.leave_breakdown or {}
+    net_rounded = rounded_rupees(payslip.net_pay)
+    return render(request, "payroll/payslip_detail.html", {
+        "payslip": payslip,
+        "earnings": earnings,
+        "deductions": deductions,
+        "basic_amt": by_code.get("BASIC", "0.00"),
+        "da_amt": by_code.get("DA", "0.00"),
+        "cl_days": lb.get("CL", 0),
+        "sl_days": lb.get("SL", 0),
+        "pl_days": lb.get("PL", 0),
+        "ml_days": lb.get("ML", 0),
+        "ot_hours": f"{payslip.overtime_minutes / 60:.2f}",
+        "net_rounded": net_rounded,
+        "net_in_words": amount_in_words(net_rounded),
+    })
+
+
+@staff_required
+def payslip_pdf(request, pk):
+    payslip = get_object_or_404(
+        Payslip.objects.select_related("run", "employee", "employee__department", "employee__designation"), pk=pk
+    )
+    return payslip_pdf_response(payslip)
+
+
+def _sample_payslip_obj():
+    from types import SimpleNamespace
+    month = timezone.localdate().replace(day=1)
+    emp = SimpleNamespace(
+        device_user_id="000",
+        name="Elena Vance (Sample)",
+        department=SimpleNamespace(name="Nursing"),
+        department_id=1,
+        designation=SimpleNamespace(name="Incharge Sister"),
+        designation_id=1,
+        join_date=dt.date(2020, 4, 1),
+        bank_name="Sample Bank",
+        bank_account_number="XXXX00001234",
+        bank_ifsc="SAMP0000001",
+        tax_id="XXXXX0000X",
+        uan_number="000000000000",
+    )
+    run = SimpleNamespace(month=month, get_status_display=lambda: "Sample Preview")
+    line_items = [
+        {"code": "BASIC", "name": "BASIC", "kind": "earning", "amount": "22320.00"},
+        {"code": "DA", "name": "D.A.", "kind": "earning", "amount": "1020.00"},
+        {"code": "SP_DA", "name": "SP. DA", "kind": "earning", "amount": "4017.60"},
+        {"code": "MED_ALLOW", "name": "MEDICAL ALLOW", "kind": "earning", "amount": "650.00"},
+        {"code": "TEA_ALLOW", "name": "TEA ALLOW", "kind": "earning", "amount": "550.00"},
+        {"code": "EXTRA_WORK", "name": "EXTRA WORK SAL", "kind": "earning", "amount": "0.00"},
+        {"code": "SP_ALLOW", "name": "SPECIAL ALLOW", "kind": "earning", "amount": "0.00"},
+        {"code": "HRA", "name": "HOUSE RENT", "kind": "earning", "amount": "7660.13"},
+        {"code": "EXTRA_ALLOW", "name": "EXTRA ALLOW", "kind": "earning", "amount": "500.00"},
+        {"code": "WASH_ALLOW", "name": "WASHING ALLOW", "kind": "earning", "amount": "300.00"},
+        {"code": "NIGHTS", "name": "NIGHTS", "kind": "earning", "amount": "0.00"},
+        {"code": "TRAVEL_ALLOW", "name": "TRAVELLING ALL", "kind": "earning", "amount": "650.00"},
+        {"code": "DIFF", "name": "DIFFERENCE", "kind": "earning", "amount": "0.27"},
+        {"code": "ADVANCE", "name": "ADVANCE", "kind": "deduction", "amount": "0.00"},
+        {"code": "PF", "name": "PROV. FUND", "kind": "deduction", "amount": "3283.00"},
+        {"code": "LIC", "name": "LIC PREMIUM", "kind": "deduction", "amount": "0.00"},
+        {"code": "PT", "name": "PROF. TAX", "kind": "deduction", "amount": "200.00"},
+        {"code": "SOCIETY", "name": "SOCIETY CONTRI.", "kind": "deduction", "amount": "1000.00"},
+        {"code": "LOAN_DED", "name": "LOAN DEDUCT.", "kind": "deduction", "amount": "0.00"},
+        {"code": "LWF", "name": "LABOUR WELFARE", "kind": "deduction", "amount": "0.00"},
+    ]
+    return SimpleNamespace(
+        pk="sample",
+        run_id=None,
+        run=run,
+        employee=emp,
+        total_days=30,
+        present_days=Decimal("25.0"),
+        paid_leave_days=Decimal("1.0"),
+        absent_days=Decimal("0.0"),
+        leave_encashed_days=Decimal("0.0"),
+        lop_days=Decimal("0.0"),
+        off_days=Decimal("4.0"),
+        payable_days=Decimal("29.0"),
+        late_count=0,
+        overtime_minutes=0,
+        leave_breakdown={"CL": 1.0, "SL": 0.0, "PL": 0.0, "ML": 0.0},
+        gross_earnings=Decimal("37668.00"),
+        total_deductions=Decimal("4483.00"),
+        net_pay=Decimal("33185.00"),
+        line_items=line_items,
+        remarks="Sample preview for accounts team verification.",
+    )
+
+
+@staff_required
+def sample_payslip(request):
+    if request.GET.get("format") == "pdf":
+        return payslip_pdf_response(_sample_payslip_obj())
+    payslip = _sample_payslip_obj()
+    items = payslip.line_items
+    earnings = [x for x in items if x.get("kind") == "earning"]
+    deductions = [x for x in items if x.get("kind") == "deduction"]
+    by_code = {x.get("code"): x.get("amount", "0.00") for x in items}
+    lb = payslip.leave_breakdown
+    net_rounded = rounded_rupees(payslip.net_pay)
+    return render(request, "payroll/payslip_detail.html", {
+        "payslip": payslip,
+        "is_sample": True,
+        "earnings": earnings,
+        "deductions": deductions,
+        "basic_amt": by_code.get("BASIC", "0.00"),
+        "da_amt": by_code.get("DA", "0.00"),
+        "cl_days": lb.get("CL", 0),
+        "sl_days": lb.get("SL", 0),
+        "pl_days": lb.get("PL", 0),
+        "ml_days": lb.get("ML", 0),
+        "ot_hours": "0.00",
+        "net_rounded": net_rounded,
+        "net_in_words": amount_in_words(net_rounded),
+    })
+
+
+@staff_required
+def run_bulk_payslips_zip(request, pk):
+    run = get_object_or_404(PayrollRun, pk=pk)
+    payslips = list(run.payslips.select_related("employee", "employee__department", "employee__designation"))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for p in payslips:
+            fname = f"payslip_{p.employee.device_user_id}_{run.month:%Y_%m}.pdf"
+            zf.writestr(fname, build_payslip_pdf_bytes(p))
+    resp = HttpResponse(buf.getvalue(), content_type="application/zip")
+    resp["Content-Disposition"] = f'attachment; filename="payslips_{run.month:%Y_%m}.zip"'
+    return resp
+
+
+@staff_required
+@require_POST
+def payslip_email(request, pk):
+    payslip = get_object_or_404(
+        Payslip.objects.select_related("run", "employee", "employee__department", "employee__designation"), pk=pk
+    )
+    if not is_email_configured():
+        messages.error(request, "Email is not configured. Save your Hostinger / SMTP settings in Settings.")
+        return redirect("payroll:payslip_detail", pk=payslip.pk)
+    to = request.POST.get("to", "").strip() or payslip.employee.email
+    if not to:
+        messages.error(request, f"{payslip.employee.name} has no email address.")
+        return redirect("payroll:payslip_detail", pk=payslip.pk)
+    fname = f"payslip_{payslip.employee.device_user_id}_{payslip.run.month:%Y_%m}.pdf"
+    try:
+        send_portal_email(
+            subject=f"Payslip for {payslip.run.month:%B %Y}",
+            body=f"Hi {payslip.employee.name},\n\nPlease find attached your payslip for {payslip.run.month:%B %Y}.",
+            to=to,
+            attachments=[(fname, build_payslip_pdf_bytes(payslip), "application/pdf")],
+        )
+        ActivityLog.log(request, "Payslip emailed", payslip.employee, to)
+        messages.success(request, f"Emailed payslip to {to}.")
+    except Exception as exc:
+        messages.error(request, f"Could not send email: {exc}")
+    return redirect("payroll:payslip_detail", pk=payslip.pk)
+
+
+@staff_required
+@require_POST
+def run_email_payslips(request, pk):
+    run = get_object_or_404(PayrollRun, pk=pk)
+    if not is_email_configured():
+        messages.error(request, "Email is not configured. Save your Hostinger / SMTP settings in Settings.")
+        return redirect("payroll:run_detail", pk=run.pk)
+    payslips = list(run.payslips.select_related("employee", "employee__department", "employee__designation"))
+    sent, skipped = 0, 0
+    for p in payslips:
+        if not p.employee.email:
+            skipped += 1
+            continue
+        pdf_bytes = build_payslip_pdf_bytes(p)
+        fname = f"payslip_{p.employee.device_user_id}_{run.month:%Y_%m}.pdf"
+        send_portal_email(
+            subject=f"Payslip for {run.month:%B %Y}",
+            body=f"Hi {p.employee.name},\n\nPlease find attached your payslip for {run.month:%B %Y}.",
+            to=[p.employee.email],
+            attachments=[(fname, pdf_bytes, "application/pdf")],
+        )
+        sent += 1
+    ActivityLog.log(request, "Payslips emailed", f"{run.month:%B %Y}", f"{sent} sent, {skipped} skipped")
+    messages.success(request, f"Emailed {sent} payslip(s)" + (f" ({skipped} skipped without email)" if skipped else "."))
+    return redirect("payroll:run_detail", pk=run.pk)
+
+
+# ---------------------------------------------------------------- employee salaries
+@staff_required
+def salary_list(request):
+    assignments = EmployeeSalary.objects.select_related("employee", "employee__department", "structure")
+    assigned_ids = set(assignments.values_list("employee_id", flat=True))
+    unassigned = Employee.objects.filter(status=Employee.STATUS_ACTIVE).exclude(pk__in=assigned_ids).order_by("name")
+    return render(request, "payroll/salary_list.html", {
+        "assignments": assignments, "unassigned": unassigned,
+    })
+
+
+@staff_required
+def salary_assign(request, pk=None):
+    instance = get_object_or_404(EmployeeSalary, pk=pk) if pk else None
+    initial = {}
+    if not instance and request.GET.get("employee"):
+        initial["employee"] = request.GET["employee"]
+    form = EmployeeSalaryForm(request.POST or None, instance=instance, initial=initial)
+    if request.method == "POST" and form.is_valid():
+        obj = form.save()
+        ActivityLog.log(request, "Employee salary updated", obj.employee, obj.structure.name)
+        messages.success(request, f"Saved salary assignment for {obj.employee.name}.")
+        return redirect("payroll:salary_list")
+    return render(request, "payroll/salary_form.html", {"form": form, "obj": instance})
+
+
+# ---------------------------------------------------------------- structures & components
+@staff_required
+def structure_list(request):
+    structures = SalaryStructure.objects.prefetch_related("items__component")
+    return render(request, "payroll/structure_list.html", {"structures": structures})
+
+
+@staff_required
+def structure_form(request, pk=None):
+    obj = get_object_or_404(SalaryStructure, pk=pk) if pk else None
+    components = list(SalaryComponent.objects.filter(is_active=True))
+    existing = {it.component_id: it.amount for it in obj.items.all()} if obj else {}
+    form = SalaryStructureForm(request.POST or None, instance=obj)
+
+    if request.method == "POST" and form.is_valid():
+        obj = form.save()
+        obj.items.all().delete()
+        for comp in components:
+            if request.POST.get(f"use_{comp.pk}"):
+                raw_amt = request.POST.get(f"amt_{comp.pk}", "").strip()
+                try:
+                    amt = Decimal(raw_amt) if raw_amt else comp.default_amount
+                except Exception:
+                    amt = comp.default_amount
+                SalaryStructureItem.objects.create(structure=obj, component=comp, amount=amt)
+        ActivityLog.log(request, "Salary structure saved", obj.name)
+        messages.success(request, f"Saved salary structure '{obj.name}'.")
+        return redirect("payroll:structure_list")
+
+    comp_rows = [
+        {
+            "comp": c,
+            "checked": (c.pk in existing) if obj else True,
+            "amount": existing[c.pk] if c.pk in existing else c.default_amount,
+        }
+        for c in components
+    ]
+    return render(request, "payroll/structure_form.html", {
+        "form": form, "obj": obj, "comp_rows": comp_rows,
+    })
+
+
+@staff_required
+def component_list(request):
+    if request.method == "POST":
+        if request.POST.get("seed") == "hospital":
+            n = seed_hospital_payslip_preset()
+            messages.success(request, f"Added {n} hospital payslip component(s) and CL/SL/PL/ML leave types.")
+            return redirect("payroll:component_list")
+        if request.POST.get("seed"):
+            n = seed_default_components()
+            messages.success(request, f"Added {n} standard pay component(s)." if n else "Standard components already exist.")
+            return redirect("payroll:component_list")
+    return render(request, "payroll/component_list.html", {
+        "components": SalaryComponent.objects.all(),
+    })
+
+
+@staff_required
+def component_form(request, pk=None):
+    obj = get_object_or_404(SalaryComponent, pk=pk) if pk else None
+    form = SalaryComponentForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        obj = form.save()
+        ActivityLog.log(request, "Pay component saved", obj.code)
+        messages.success(request, f"Saved pay component '{obj.name}'.")
+        return redirect("payroll:component_list")
+    return render(request, "payroll/component_form.html", {"form": form, "obj": obj})
+
+
+# ---------------------------------------------------------------- loans & expenses
+@staff_required
+def loan_list(request):
+    form = EmployeeLoanForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        loan = form.save(commit=False)
+        loan.remaining_amount = loan.total_amount
+        loan.created_by = request.user
+        loan.save()
+        ActivityLog.log(request, "Loan / advance added", loan.employee, f"{loan.title} ({loan.total_amount})")
+        messages.success(request, f"Recorded '{loan.title}' for {loan.employee.name}.")
+        return redirect("payroll:loan_list")
+    return render(request, "payroll/loan_list.html", {
+        "form": form,
+        "loans": EmployeeLoan.objects.select_related("employee"),
+    })
+
+
+@staff_required
+@require_POST
+def loan_toggle(request, pk):
+    loan = get_object_or_404(EmployeeLoan, pk=pk)
+    if loan.status == EmployeeLoan.STATUS_ACTIVE:
+        loan.status = EmployeeLoan.STATUS_PAUSED
+    elif loan.status == EmployeeLoan.STATUS_PAUSED:
+        loan.status = EmployeeLoan.STATUS_ACTIVE
+    loan.save(update_fields=["status"])
+    messages.success(request, f"{loan.title} is now {loan.get_status_display().lower()}.")
+    return redirect("payroll:loan_list")
+
+
+@staff_required
+def expense_list(request):
+    status = request.GET.get("status", "pending")
+    qs = ExpenseClaim.objects.select_related("employee", "reviewed_by", "paid_in_run")
+    if status != "all":
+        qs = qs.filter(status=status)
+    return render(request, "payroll/expense_list.html", {
+        "claims": qs[:100], "status": status, "statuses": ExpenseClaim.STATUS_CHOICES,
+    })
+
+
+@staff_required
+@require_POST
+def expense_review(request, pk):
+    claim = get_object_or_404(ExpenseClaim, pk=pk)
+    decision = request.POST.get("decision")
+    if claim.status == ExpenseClaim.STATUS_PENDING and decision in ("approve", "reject"):
+        claim.status = ExpenseClaim.STATUS_APPROVED if decision == "approve" else ExpenseClaim.STATUS_REJECTED
+        claim.reviewed_by = request.user
+        claim.reviewed_at = timezone.now()
+        claim.save(update_fields=["status", "reviewed_by", "reviewed_at"])
+        ActivityLog.log(request, f"Expense {claim.status}", claim.employee, f"{claim.title} ({claim.amount})")
+        messages.success(request, f"Expense claim {claim.get_status_display().lower()}.")
+    return redirect("payroll:expense_list")

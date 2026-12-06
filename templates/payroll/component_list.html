@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Pay components{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Pay components</h1>
+    <div class="text-secondary">Earnings and deductions used in salary structures.</div></div>
+  <div class="actions">
+    <form method="post" class="d-inline">{% csrf_token %}
+      <input type="hidden" name="seed" value="1">
+      <button class="btn btn-light"><i class="bi bi-magic me-1"></i>Add standard (5)</button>
+    </form>
+    <form method="post" class="d-inline">{% csrf_token %}
+      <input type="hidden" name="seed" value="hospital">
+      <button class="btn btn-light"><i class="bi bi-hospital me-1"></i>Load full payslip preset (20 + CL/SL/PL/ML)</button>
+    </form>
+    <a class="btn btn-outline-primary" href="{% url 'payroll:sample_payslip' %}"><i class="bi bi-eye me-1"></i>Sample payslip</a>
+    <a class="btn btn-primary" href="{% url 'payroll:component_create' %}"><i class="bi bi-plus-lg me-1"></i>New component</a>
+  </div>
+</div>
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Code</th><th>Name</th><th>Kind</th><th>Calculation</th><th class="text-end">Default</th><th>Pro-rata</th><th class="text-end">Edit</th></tr></thead>
+      <tbody>
+      {% for c in components %}
+        <tr>
+          <td class="mono fw-semibold">{{ c.code }}</td>
+          <td>{{ c.name }}</td>
+          <td><span class="badge bg-soft-{% if c.kind == 'earning' %}success{% else %}danger{% endif %}">{{ c.get_kind_display }}</span></td>
+          <td class="small">{{ c.get_calc_type_display }}</td>
+          <td class="text-end">{{ c.default_amount }}</td>
+          <td class="small">{% if c.is_pro_rata %}Yes{% else %}No{% endif %}</td>
+          <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'payroll:component_edit' c.pk %}">Edit</a></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7"><div class="empty-state">No pay components yet. Click <strong>Add standard components</strong> above to start quickly.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

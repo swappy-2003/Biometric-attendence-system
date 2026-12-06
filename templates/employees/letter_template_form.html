@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}{% if obj %}Edit {{ obj.name }}{% else %}New letter template{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1 class="page-title">{% if obj %}Edit {{ obj.name }}{% else %}New letter template{% endif %}</h1>
+  <div class="actions"><a class="btn btn-light" href="{% url 'employees:letter_templates' %}">Back</a></div>
+</div>
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-body">
+        <form method="post">{% csrf_token %}
+          {% include "partials/form_fields.html" %}
+          <button class="btn btn-primary mt-2"><i class="bi bi-check-lg me-1"></i>Save template</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header">Available placeholders</div>
+      <ul class="list-group list-group-flush small">
+        {% for token, desc in placeholders %}
+          <li class="list-group-item d-flex justify-content-between align-items-center">
+            <code>{{ token }}</code><span class="text-secondary">{{ desc }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}

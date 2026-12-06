@@ -7,13 +7,16 @@
   <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
   <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  {% if theme %}
+  <style>:root{--brand:{{ theme.brand }};--brand-dark:{{ theme.brand_dark }};--brand-darker:{{ theme.brand_darker }};--brand-soft:{{ theme.brand_soft }};--sidebar-bg:{{ theme.sidebar_bg }};--bs-primary:{{ theme.brand }};--bs-primary-rgb:{{ theme.brand_rgb }};--bs-link-color:{{ theme.brand_dark }};--bs-link-hover-color:{{ theme.brand_darker }};}</style>
+  {% endif %}
   {% block head %}{% endblock %}
 </head>
 <body{% if desktop_window %} data-desktop-window{% endif %}>
 {% with url=request.resolver_match.url_name ns=request.resolver_match.namespace %}
 {% if user.is_staff %}
 <aside class="app-sidebar">
-  <a class="brand" href="{% url 'dashboard' %}"><span class="logo"><i class="bi bi-fingerprint"></i></span>
+  <a class="brand" href="{% url 'dashboard' %}"><span class="logo">{% if company_logo_url %}<img src="{{ company_logo_url }}" alt="{{ company_name }}">{% else %}<i class="bi bi-fingerprint"></i>{% endif %}</span>
     <span>BioAttend<small class="d-block fw-normal text-white-50" style="font-size:.72rem">{{ company_name }}</small></span></a>
   <div class="nav-section">Overview</div>
   <a class="nav-link {% if url == 'dashboard' %}active{% endif %}" href="{% url 'dashboard' %}"><i class="bi bi-speedometer2"></i>Dashboard</a>
@@ -22,6 +25,8 @@
   <a class="nav-link {% if ns == 'employees' %}active{% endif %}" href="{% url 'employees:list' %}"><i class="bi bi-people"></i>Employees</a>
   <a class="nav-link {% if url == 'department_list' or url == 'department_create' or url == 'department_edit' %}active{% endif %}" href="{% url 'department_list' %}"><i class="bi bi-diagram-3"></i>Departments</a>
   <a class="nav-link {% if url == 'designation_list' or url == 'designation_create' or url == 'designation_edit' %}active{% endif %}" href="{% url 'designation_list' %}"><i class="bi bi-person-badge"></i>Designations</a>
+  <a class="nav-link {% if 'letter' in url %}active{% endif %}" href="{% url 'employees:letter_templates' %}"><i class="bi bi-file-earmark-richtext"></i>Letters &amp; templates</a>
+  <a class="nav-link {% if 'asset' in url %}active{% endif %}" href="{% url 'employees:asset_list' %}"><i class="bi bi-laptop"></i>Assets</a>
   <div class="nav-section">Devices</div>
   <a class="nav-link {% if ns == 'devices' and url != 'sync_center' and url != 'jobs' and url != 'job_detail' %}active{% endif %}" href="{% url 'devices:list' %}"><i class="bi bi-hdd-network"></i>Devices
     {% if nav_counts.offline_devices %}<span class="badge text-bg-danger">{{ nav_counts.offline_devices }}</span>{% endif %}</a>
@@ -34,6 +39,14 @@
   <a class="nav-link {% if url == 'daily' %}active{% endif %}" href="{% url 'attendance:daily' %}"><i class="bi bi-calendar-day"></i>Daily report</a>
   <a class="nav-link {% if url == 'monthly' %}active{% endif %}" href="{% url 'attendance:monthly' %}"><i class="bi bi-calendar3"></i>Monthly register</a>
   <a class="nav-link {% if url == 'exceptions' %}active{% endif %}" href="{% url 'attendance:exceptions' %}"><i class="bi bi-exclamation-diamond"></i>Late / exceptions</a>
+  <a class="nav-link {% if url == 'scheduled_reports' %}active{% endif %}" href="{% url 'attendance:scheduled_reports' %}"><i class="bi bi-envelope-paper"></i>Scheduled reports</a>
+  <div class="nav-section">Payroll</div>
+  <a class="nav-link {% if ns == 'payroll' and url == 'run_list' or ns == 'payroll' and url == 'run_detail' or ns == 'payroll' and url == 'payslip_adjust' %}active{% endif %}" href="{% url 'payroll:run_list' %}"><i class="bi bi-cash-stack"></i>Payroll runs</a>
+  <a class="nav-link {% if ns == 'payroll' and url == 'salary_list' or ns == 'payroll' and url == 'salary_assign' or ns == 'payroll' and url == 'salary_edit' %}active{% endif %}" href="{% url 'payroll:salary_list' %}"><i class="bi bi-wallet2"></i>Employee salaries</a>
+  <a class="nav-link {% if ns == 'payroll' and url == 'structure_list' or ns == 'payroll' and url == 'structure_create' or ns == 'payroll' and url == 'structure_edit' %}active{% endif %}" href="{% url 'payroll:structure_list' %}"><i class="bi bi-diagram-2"></i>Salary structures</a>
+  <a class="nav-link {% if ns == 'payroll' and url == 'component_list' or ns == 'payroll' and url == 'component_create' or ns == 'payroll' and url == 'component_edit' %}active{% endif %}" href="{% url 'payroll:component_list' %}"><i class="bi bi-sliders"></i>Pay components</a>
+  <a class="nav-link {% if ns == 'payroll' and url == 'loan_list' %}active{% endif %}" href="{% url 'payroll:loan_list' %}"><i class="bi bi-cash-coin"></i>Loans &amp; advances</a>
+  <a class="nav-link {% if ns == 'payroll' and url == 'expense_list' %}active{% endif %}" href="{% url 'payroll:expense_list' %}"><i class="bi bi-receipt"></i>Expense claims</a>
   <a class="nav-link {% if url == 'leaves' or url == 'leave_create' %}active{% endif %}" href="{% url 'attendance:leaves' %}"><i class="bi bi-airplane"></i>Leave requests
     {% if nav_counts.leaves %}<span class="badge text-bg-warning">{{ nav_counts.leaves }}</span>{% endif %}</a>
   <a class="nav-link {% if url == 'regularizations' %}active{% endif %}" href="{% url 'attendance:regularizations' %}"><i class="bi bi-pencil-square"></i>Missed punch requests
@@ -43,6 +56,8 @@
   <a class="nav-link {% if url == 'holiday_list' or url == 'holiday_create' or url == 'holiday_edit' %}active{% endif %}" href="{% url 'holiday_list' %}"><i class="bi bi-calendar-heart"></i>Holidays</a>
   <a class="nav-link {% if url == 'leavetype_list' or url == 'leavetype_create' or url == 'leavetype_edit' %}active{% endif %}" href="{% url 'leavetype_list' %}"><i class="bi bi-tags"></i>Leave types</a>
   <a class="nav-link {% if url == 'settings' %}active{% endif %}" href="{% url 'settings' %}"><i class="bi bi-gear"></i>Settings</a>
+  <a class="nav-link {% if url == 'email_master' %}active{% endif %}" href="{% url 'email_master' %}"><i class="bi bi-person-lines-fill"></i>Email master</a>
+  {% if user.is_superuser %}<a class="nav-link {% if url == 'staff_roles' %}active{% endif %}" href="{% url 'staff_roles' %}"><i class="bi bi-shield-check"></i>Staff roles</a>{% endif %}
   <a class="nav-link {% if url == 'activity_log' %}active{% endif %}" href="{% url 'activity_log' %}"><i class="bi bi-journal-text"></i>Activity log</a>
   {% if user.is_superuser %}<a class="nav-link {% if ns == 'backups' %}active{% endif %}" href="{% url 'backups:index' %}"><i class="bi bi-cloud-arrow-up"></i>Backups</a>{% endif %}
   <div class="py-3"></div>
@@ -65,13 +80,15 @@
 </script>
 {% elif user.is_authenticated %}
 <aside class="app-sidebar">
-  <a class="brand" href="{% url 'selfservice:home' %}"><span class="logo"><i class="bi bi-fingerprint"></i></span>
+  <a class="brand" href="{% url 'selfservice:home' %}"><span class="logo">{% if company_logo_url %}<img src="{{ company_logo_url }}" alt="{{ company_name }}">{% else %}<i class="bi bi-fingerprint"></i>{% endif %}</span>
     <span>BioAttend<small class="d-block fw-normal text-white-50" style="font-size:.72rem">{{ company_name }}</small></span></a>
   <div class="nav-section">My workspace</div>
   <a class="nav-link {% if url == 'home' %}active{% endif %}" href="{% url 'selfservice:home' %}"><i class="bi bi-house"></i>Home</a>
   <a class="nav-link {% if url == 'attendance' %}active{% endif %}" href="{% url 'selfservice:attendance' %}"><i class="bi bi-calendar3"></i>My attendance</a>
   <a class="nav-link {% if url == 'leaves' %}active{% endif %}" href="{% url 'selfservice:leaves' %}"><i class="bi bi-airplane"></i>My leave</a>
   <a class="nav-link {% if url == 'regularizations' %}active{% endif %}" href="{% url 'selfservice:regularizations' %}"><i class="bi bi-pencil-square"></i>Missed punch</a>
+  <a class="nav-link {% if url == 'payslips' %}active{% endif %}" href="{% url 'selfservice:payslips' %}"><i class="bi bi-file-earmark-text"></i>My payslips</a>
+  <a class="nav-link {% if url == 'expenses' %}active{% endif %}" href="{% url 'selfservice:expenses' %}"><i class="bi bi-receipt"></i>My expenses</a>
 </aside>
 <script>
 /* Keep the sidebar where it was: runs before first paint, so there is no jump. */
@@ -94,6 +111,11 @@
 <div class="app-main">
   <header class="app-topbar">
     <button class="btn btn-sm btn-light d-lg-none" data-toggle-sidebar><i class="bi bi-list"></i></button>
+    {% if not desktop_window %}
+    <button type="button" class="btn btn-sm btn-light" data-back-btn
+            data-fallback="{% if user.is_staff %}{% url 'dashboard' %}{% else %}{% url 'selfservice:home' %}{% endif %}"
+            title="Back" aria-label="Back"><i class="bi bi-arrow-left"></i></button>
+    {% endif %}
     {% if desktop_window %}
     <div class="btn-group btn-group-sm app-nav" role="group" aria-label="Page navigation">
       <button type="button" class="btn btn-light" data-nav="back" title="Back (Alt+←)" aria-label="Back"><i class="bi bi-arrow-left"></i></button>

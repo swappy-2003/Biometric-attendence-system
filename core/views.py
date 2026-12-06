@@ -4,8 +4,8 @@ from collections import Counter
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count, Max
-from django.http import JsonResponse
-from django.shortcuts import redirect, render
+from django.http import Http404, HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
 from attendance.engine import compute_attendance
@@ -14,10 +14,10 @@ from devices.models import Device, DeviceJob
 from employees.models import Department, Employee, RemovedDeviceUser
 from employees.services import removed_names
 
-from .decorators import staff_required
+from .decorators import staff_required, superuser_required
 from .pagination import paginate
-from .forms import SystemSettingForm
-from .models import ActivityLog, SystemSetting
+from .forms import EmailContactForm, SystemSettingForm
+from .models import ActivityLog, EmailContact, StaffProfile, SystemSetting
 from .timefmt import fmt_time
 
 
@@ -93,20 +93,26 @@ def _upcoming_celebrations(employees, today, window_days=30):
     return birthdays, anniversaries
 
 
-@staff_required
-def dashboard(request):
-    today = timezone.localdate()
+def _filtered_active_employees(request):
+    """Return (queryset, filter_dept, filter_emp_type) for active employees matching GET filters."""
     filter_dept = request.GET.get("department", "").strip()
     filter_emp_type = request.GET.get("employment_type", "").strip()
-    employees_qs = Employee.objects.filter(status="active").select_related("shift", "department")
+    qs = Employee.objects.filter(status="active").select_related("shift", "department")
     if filter_dept.isdigit():
-        employees_qs = employees_qs.filter(department_id=int(filter_dept))
+        qs = qs.filter(department_id=int(filter_dept))
     else:
         filter_dept = ""
     if filter_emp_type in (Employee.TYPE_PERMANENT, Employee.TYPE_TEMPORARY):
-        employees_qs = employees_qs.filter(employment_type=filter_emp_type)
+        qs = qs.filter(employment_type=filter_emp_type)
     else:
         filter_emp_type = ""
+    return qs, filter_dept, filter_emp_type
+
+
+@staff_required
+def dashboard(request):
+    today = timezone.localdate()
+    employees_qs, filter_dept, filter_emp_type = _filtered_active_employees(request)
     employees = list(employees_qs)
     week_start = today - dt.timedelta(days=6)
     data = compute_attendance(employees, week_start, today, today=today)
@@ -176,13 +182,33 @@ def _initials(name):
     return ((parts[0][0] + (parts[-1][0] if len(parts) > 1 else "")) if parts else "?").upper()
 
 
+def _debounce_live_rows(rows, min_minutes):
+    """Collapse repeat punches for the same person within `min_minutes` (chronological order)."""
+    if not rows or not min_minutes:
+        return rows
+    gap = dt.timedelta(minutes=min_minutes)
+    last_seen = {}
+    kept = []
+    for r in rows:
+        key = ("emp", r.employee_id) if r.employee_id else ("uid", r.device_user_id)
+        prev = last_seen.get(key)
+        if prev is None or (r.punch_time - prev) >= gap:
+            kept.append(r)
+            last_seen[key] = r.punch_time
+    return kept
+
+
 @staff_required
 def live_feed(request):
     """New punches since `after` (an AttendanceLog id) + today's counters + device live status."""
     today = timezone.localdate()
+    employees_qs, filter_dept, filter_emp_type = _filtered_active_employees(request)
+    employees = list(employees_qs)
     day_start = timezone.make_aware(dt.datetime.combine(today, dt.time.min))
     todays = AttendanceLog.objects.filter(punch_time__gte=day_start).select_related(
         "employee", "employee__department", "employee__shift", "device")
+    if filter_dept or filter_emp_type:
+        todays = todays.filter(employee_id__in=[e.pk for e in employees])
     try:
         after = max(int(request.GET.get("after") or 0), 0)
     except ValueError:
@@ -190,14 +216,20 @@ def live_feed(request):
     raw_limit = request.GET.get("limit", "")
     limit = min(max(int(raw_limit), 1), 50) if raw_limit.isdigit() else 15
     newest_id = AttendanceLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
+    debounce_minutes = SystemSetting.get().duplicate_punch_minutes
     if after:
-        rows = list(todays.filter(pk__gt=after).order_by("pk")[:50])
-        cursor = rows[-1].pk if len(rows) == 50 else newest_id
+        if not todays.filter(pk__gt=after).exists():
+            rows = []
+            cursor = newest_id
+        else:
+            kept = _debounce_live_rows(list(todays.order_by("punch_time", "pk")), debounce_minutes)
+            rows = [r for r in kept if r.pk > after][:50]
+            cursor = rows[-1].pk if len(rows) == 50 else newest_id
     else:
-        rows = list(todays.order_by("-punch_time", "-pk")[:limit])[::-1]
+        kept = _debounce_live_rows(list(todays.order_by("punch_time", "pk")), debounce_minutes)
+        rows = kept[-limit:]
         cursor = newest_id
 
-    employees = list(Employee.objects.filter(status="active").select_related("shift"))
     involved = {r.employee for r in rows if r.employee_id}
     data = compute_attendance(employees + [e for e in involved if not e.is_active], today, today, today=today)
     removed = removed_names() if any(not r.employee_id for r in rows) else {}
@@ -215,6 +247,7 @@ def live_feed(request):
         if r.employee_id:
             e = r.employee
             item.update(name=e.name, initials=_initials(e.name), url=e.get_absolute_url(),
+                        photo=e.photo_url,
                         department=e.department.name if e.department_id else "")
             rec = data.get(e.pk, {}).get(today)
             if rec is not None and rec.first_in is not None:
@@ -240,13 +273,133 @@ def live_feed(request):
 @staff_required
 def settings_view(request):
     obj = SystemSetting.get()
-    form = SystemSettingForm(request.POST or None, instance=obj)
+    form = SystemSettingForm(request.POST or None, request.FILES or None, instance=obj)
     if request.method == "POST" and form.is_valid():
-        form.save()
+        obj = form.save(commit=False)
+        if form.cleaned_data.get("clear_logo"):
+            obj.company_logo = None
+            obj.company_logo_type = ""
+            obj.company_logo_updated_at = timezone.now()
+        elif form.cleaned_data.get("logo_upload"):
+            raw_bytes, mime = form.cleaned_data["logo_upload"]
+            obj.company_logo = raw_bytes
+            obj.company_logo_type = mime
+            obj.company_logo_updated_at = timezone.now()
+        if form.cleaned_data.get("clear_signature"):
+            obj.company_signature = None
+            obj.company_signature_type = ""
+            obj.company_signature_updated_at = timezone.now()
+        elif form.cleaned_data.get("signature_upload"):
+            raw_bytes, mime = form.cleaned_data["signature_upload"]
+            obj.company_signature = raw_bytes
+            obj.company_signature_type = mime
+            obj.company_signature_updated_at = timezone.now()
+        obj.save()
         ActivityLog.log(request, "Settings updated")
         messages.success(request, "Settings saved.")
         return redirect("settings")
-    return render(request, "core/settings.html", {"form": form, "obj": obj})
+    return render(request, "core/settings.html", {"form": form, "obj": obj, "theme_presets": SystemSettingForm.THEME_PRESETS})
+
+
+@staff_required
+def settings_test_email(request):
+    if request.method != "POST":
+        return redirect("settings")
+    to = request.POST.get("test_to", "").strip()
+    if not to:
+        messages.error(request, "Enter a recipient email address for the test email.")
+        return redirect("settings")
+    from .mailer import is_email_configured, send_portal_email
+    if not is_email_configured():
+        messages.error(request, "Save your SMTP host, email username, and password first.")
+        return redirect("settings")
+    try:
+        s = SystemSetting.get()
+        send_portal_email(
+            subject=f"Test email from {s.company_name}",
+            body=f"Your Hostinger / SMTP email configuration on {s.company_name} is working properly.",
+            to=to,
+        )
+        messages.success(request, f"Test email sent to {to}.")
+    except Exception as exc:
+        messages.error(request, f"Could not send test email: {exc}")
+    return redirect("settings")
+
+
+def company_logo(request):
+    """Serve the uploaded company logo stored on SystemSetting."""
+    s = SystemSetting.get()
+    if not s.company_logo or not s.company_logo_type:
+        raise Http404("No company logo uploaded.")
+    resp = HttpResponse(bytes(s.company_logo), content_type=s.company_logo_type)
+    resp["Cache-Control"] = "public, max-age=3600"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+def company_signature(request):
+    """Serve the uploaded authorized signature / stamp stored on SystemSetting."""
+    s = SystemSetting.get()
+    if not s.company_signature or not s.company_signature_type:
+        raise Http404("No signature uploaded.")
+    resp = HttpResponse(bytes(s.company_signature), content_type=s.company_signature_type)
+    resp["Cache-Control"] = "public, max-age=3600"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@superuser_required
+def staff_roles(request):
+    from django.contrib.auth import get_user_model
+    from employees.models import Department
+
+    User = get_user_model()
+    staff_users = list(User.objects.filter(is_staff=True).select_related("staff_profile", "staff_profile__department").order_by("username"))
+    if request.method == "POST":
+        uid = request.POST.get("user_id", "").strip()
+        role = request.POST.get("role", "").strip()
+        dept_id = request.POST.get("department", "").strip()
+        target = get_object_or_404(User, pk=uid, is_staff=True)
+        if role in dict(StaffProfile.ROLE_CHOICES):
+            dept = Department.objects.filter(pk=dept_id).first() if dept_id.isdigit() else None
+            prof, _ = StaffProfile.objects.get_or_create(user=target)
+            prof.role = role
+            prof.department = dept if role == StaffProfile.ROLE_MANAGER else None
+            prof.save()
+            ActivityLog.log(request, "Staff role updated", target.username, prof.get_role_display())
+            messages.success(request, f"Updated role for {target.username} to {prof.get_role_display()}.")
+        return redirect("staff_roles")
+
+    return render(request, "core/staff_roles.html", {
+        "staff_users": staff_users,
+        "role_choices": StaffProfile.ROLE_CHOICES,
+        "departments": Department.objects.all(),
+    })
+
+
+@staff_required
+def email_master(request):
+    form = EmailContactForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        c = form.save()
+        ActivityLog.log(request, "Email alias added", c.alias, c.email)
+        messages.success(request, f"Added Email Master alias '{c.alias}' → {c.email}.")
+        return redirect("email_master")
+    return render(request, "core/email_master.html", {
+        "form": form,
+        "contacts": EmailContact.objects.all(),
+    })
+
+
+@staff_required
+def email_master_delete(request, pk):
+    if request.method == "POST":
+        c = get_object_or_404(EmailContact, pk=pk)
+        alias = c.alias
+        c.delete()
+        ActivityLog.log(request, "Email alias deleted", alias)
+        messages.success(request, f"Deleted alias '{alias}'.")
+    return redirect("email_master")
 
 
 @staff_required

@@ -9,6 +9,7 @@
   <div class="actions">
     <a class="btn btn-light" href="?{% query_replace export='csv' page=None %}"><i class="bi bi-filetype-csv me-1"></i>CSV</a>
     <a class="btn btn-light" href="?{% query_replace export='xlsx' page=None %}"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+    <button type="button" class="btn btn-light" data-bs-toggle="modal" data-bs-target="#emailReportModal"><i class="bi bi-envelope me-1"></i>Email</button>
     <a class="btn btn-primary" href="{% url 'attendance:manual_punch' %}?next={{ request.get_full_path|urlencode }}"><i class="bi bi-plus-lg me-1"></i>Manual punch</a>
   </div>
 </div>
@@ -26,6 +27,8 @@
     <div class="col-md-2"><label class="form-label small mb-0">Employee</label><input class="form-control" name="q" value="{{ q }}" placeholder="Name or ID"></div>
     <div class="col-6 col-md-2"><label class="form-label small mb-0">Department</label><select class="form-select" name="department"><option value="">All</option>
       {% for d in departments %}<option value="{{ d.pk }}" {% if request.GET.department == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-0">Type</label><select class="form-select" name="employment_type"><option value="">All</option>
+      {% for val, label in employment_types %}<option value="{{ val }}" {% if request.GET.employment_type == val %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
     <div class="col-6 col-md-2"><label class="form-label small mb-0">Designation</label><select class="form-select" name="designation"><option value="">All</option>
       {% for d in designations %}<option value="{{ d.pk }}" {% if request.GET.designation == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
     <div class="col-6 col-md-2"><label class="form-label small mb-0">Shift</label><select class="form-select" name="shift"><option value="">All</option>
@@ -97,4 +100,5 @@
   </tbody>
 </table></div></div>
 {% include "partials/pagination.html" %}
+{% include "attendance/_email_report_modal.html" %}
 {% endblock %}

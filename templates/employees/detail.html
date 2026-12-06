@@ -3,8 +3,17 @@
 {% block title %}{{ employee.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1 class="page-title">{{ employee.name }} {% status_badge employee.status %}</h1>
-    <div class="text-secondary">ID <span class="mono">{{ employee.device_user_id }}</span> · {{ employee.department|default:"No department" }} · {{ employee.designation|default:"" }}</div></div>
+  <div class="d-flex align-items-center gap-3">
+    <div class="rounded-circle overflow-hidden d-grid flex-shrink-0 border bg-light text-secondary" style="width:54px;height:54px;place-items:center">
+      {% if employee.photo_url %}
+        <img src="{{ employee.photo_url }}" alt="{{ employee.name }}" style="width:100%;height:100%;object-fit:cover">
+      {% else %}
+        <i class="bi bi-person fs-3"></i>
+      {% endif %}
+    </div>
+    <div><h1 class="page-title">{{ employee.name }} {% status_badge employee.status %}</h1>
+      <div class="text-secondary">ID <span class="mono">{{ employee.device_user_id }}</span> · {{ employee.department|default:"No department" }} · {{ employee.designation|default:"" }}</div></div>
+  </div>
   <div class="actions">
     <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#enrollModal" {% if not employee.is_active %}disabled{% endif %}><i class="bi bi-fingerprint me-1"></i>Register fingerprint</button>
     <a class="btn btn-light" href="{% url 'attendance:employee_card' employee.pk %}"><i class="bi bi-calendar3 me-1"></i>Attendance card</a>
@@ -30,7 +39,42 @@
         <div class="item"><div class="k">Device password</div><div class="v">{% if employee.device_password %}set{% else %}—{% endif %}</div></div>
         <div class="item"><div class="k">Device privilege</div><div class="v">{{ employee.get_privilege_display }}</div></div>
         <div class="item"><div class="k">Login</div><div class="v">{% if employee.user %}{{ employee.user.username }}{% if not employee.user.is_active %} (disabled){% endif %}{% else %}—{% endif %}</div></div>
-      </div>{% if employee.notes %}<p class="small mt-3 mb-0">{{ employee.notes|linebreaksbr }}</p>{% endif %}</div></div>
+        {% if employee.reporting_manager %}<div class="item"><div class="k">Reporting manager</div><div class="v"><a href="{{ employee.reporting_manager.get_absolute_url }}">{{ employee.reporting_manager.name }}</a></div></div>{% endif %}
+        {% if employee.probation_end_date %}<div class="item"><div class="k">Probation ends</div><div class="v">{{ employee.probation_end_date|date:"d M Y" }}</div></div>{% endif %}
+        {% if employee.exit_date %}<div class="item"><div class="k">Exit date</div><div class="v text-danger">{{ employee.exit_date|date:"d M Y" }}</div></div>{% endif %}
+        {% if employee.gender %}<div class="item"><div class="k">Gender</div><div class="v">{{ employee.get_gender_display }}</div></div>{% endif %}
+        {% if employee.emergency_contact_name or employee.emergency_contact_phone %}<div class="item"><div class="k">Emergency contact</div><div class="v">{{ employee.emergency_contact_name }}{% if employee.emergency_contact_phone %} · {{ employee.emergency_contact_phone }}{% endif %}</div></div>{% endif %}
+        {% if employee.bank_name or employee.bank_account_number %}<div class="item"><div class="k">Bank account</div><div class="v">{{ employee.bank_name }}{% if employee.bank_account_number %} · <span class="mono">{{ employee.bank_account_number }}</span>{% endif %}{% if employee.bank_ifsc %} ({{ employee.bank_ifsc }}){% endif %}</div></div>{% endif %}
+        {% if employee.tax_id %}<div class="item"><div class="k">PAN / Tax ID</div><div class="v mono">{{ employee.tax_id }}</div></div>{% endif %}
+        {% if employee.uan_number %}<div class="item"><div class="k">PF / UAN</div><div class="v mono">{{ employee.uan_number }}</div></div>{% endif %}
+        {% if employee.esi_number %}<div class="item"><div class="k">ESI number</div><div class="v mono">{{ employee.esi_number }}</div></div>{% endif %}
+      </div>
+      {% if employee.address %}<p class="small text-secondary mt-3 mb-0"><strong>Address:</strong> {{ employee.address|linebreaksbr }}</p>{% endif %}
+      {% if employee.notes %}<p class="small mt-2 mb-0">{{ employee.notes|linebreaksbr }}</p>{% endif %}</div></div>
+
+    <div class="card mb-3">
+      <div class="card-header d-flex align-items-center">
+        <i class="bi bi-airplane me-1"></i>Leave balances ({{ today.year }})
+        <a class="ms-auto small" href="{% url 'attendance:leave_create' %}?employee={{ employee.pk }}">+ Add leave</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Type</th><th class="text-end">Used</th><th class="text-end">Quota</th><th class="text-end">Left</th></tr></thead>
+          <tbody>
+            {% for b in leave_balances %}
+              <tr>
+                <td class="small">{{ b.type.name }} <span class="badge {% if b.type.is_paid %}bg-soft-success{% else %}bg-soft-warning{% endif %}">{% if b.type.is_paid %}Paid{% else %}LOP{% endif %}</span></td>
+                <td class="text-end small">{{ b.used }}</td>
+                <td class="text-end small text-secondary">{% if b.quota %}{{ b.quota }}{% else %}∞{% endif %}</td>
+                <td class="text-end small fw-semibold">{% if b.left is not None %}{{ b.left }}{% else %}—{% endif %}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="4" class="text-secondary small">No leave types configured.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
 
     <div class="card mb-3"><div class="card-header d-flex align-items-center"><i class="bi bi-fingerprint me-1"></i>Fingerprints in portal<span class="badge bg-soft-success ms-auto">{{ fingerprints|length }}</span></div>
       <ul class="list-group list-group-flush">
@@ -64,7 +108,35 @@
       <div class="table-responsive" style="max-height:380px"><table class="table table-sm align-middle mb-0">
         <thead><tr><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Worked</th><th>Late</th><th>OT</th></tr></thead>
         <tbody>{% for r in month_days %}<tr><td class="text-nowrap">{{ r.date|date:"D d M" }}</td>
-          <td><span class="st st-{{ r.status }} {% if r.is_late %}st-late{% endif %}">{{ r.code|default:"–" }}</span> <span class="small text-secondary">{{ r.label }}</span></td>
+          <td>
+            {% if r.status == "L" %}
+              <span class="d-inline-flex align-items-center gap-1 leave-reason-tip"
+                    tabindex="0"
+                    data-bs-toggle="tooltip"
+                    data-bs-placement="top"
+                    data-bs-custom-class="leave-cloud-tooltip"
+                    data-bs-title="{% if r.leave_reason %}{{ r.leave_type_name }}: {{ r.leave_reason }}{% else %}{{ r.leave_type_name|default:'Leave' }} — No reason provided{% endif %}">
+                <span class="st st-{{ r.status }}">{{ r.code|default:"–" }}</span>
+                <span class="small text-secondary">{{ r.label }}</span>
+                <i class="bi bi-chat-left-text small text-info"></i>
+              </span>
+            {% else %}
+              <span class="st st-{{ r.status }} {% if r.is_late %}st-late{% endif %}">{{ r.code|default:"–" }}</span>
+              <span class="small text-secondary">{{ r.label }}</span>
+              {% if r.status == "A" %}
+                <button type="button"
+                        class="btn btn-sm btn-link text-primary p-0 ms-1 align-baseline mark-day-btn"
+                        data-bs-toggle="modal"
+                        data-bs-target="#markDayModal"
+                        data-date="{{ r.date|date:'Y-m-d' }}"
+                        data-date-label="{{ r.date|date:'D d M Y' }}"
+                        title="Mark as Leave or Weekly Off"
+                        aria-label="Mark {{ r.date|date:'D d M Y' }} as Leave or Weekly Off">
+                  <i class="bi bi-plus-circle"></i>
+                </button>
+              {% endif %}
+            {% endif %}
+          </td>
           <td>{{ r.first_in|hm }}</td><td>{{ r.last_out|hm }}</td><td>{{ r.worked }}</td>
           <td class="text-warning-emphasis">{% if r.is_late %}{{ r.late_minutes|minutes }}{% endif %}</td><td>{{ r.overtime }}</td></tr>{% endfor %}</tbody></table></div></div>
 
@@ -73,11 +145,77 @@
       <tbody>{% for l in recent_logs %}<tr><td>{{ l.punch_time|dtimes:"D d M Y," }}</td><td>{{ l.device.name|default:"—" }}</td><td>{{ l.verify_label }}</td><td>{{ l.get_source_display }}</td></tr>
       {% empty %}<tr><td colspan="4" class="text-secondary">No punches.</td></tr>{% endfor %}</tbody></table></div></div>
 
+    <div class="row g-3 mb-3">
+      <div class="col-md-6">
+        <div class="card h-100">
+          <div class="card-header d-flex align-items-center">
+            <i class="bi bi-file-earmark-text me-1"></i>Issued letters
+            <a class="ms-auto small" href="{% url 'employees:issue_letter' employee.pk %}">+ Issue letter</a>
+          </div>
+          <ul class="list-group list-group-flush">
+            {% for l in issued_letters %}
+              <li class="list-group-item small d-flex align-items-center gap-2">
+                <div><a class="fw-semibold" href="{% url 'employees:letter_detail' l.pk %}">{{ l.title }}</a>
+                  <div class="text-secondary">{{ l.issued_date|date:"d M Y" }}</div></div>
+                <a class="btn btn-sm btn-light ms-auto" href="{% url 'employees:letter_pdf' l.pk %}" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
+              </li>
+            {% empty %}
+              <li class="list-group-item small text-secondary">No letters issued yet.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+      <div class="col-md-6">
+        <div class="card h-100">
+          <div class="card-header d-flex align-items-center"><i class="bi bi-folder2-open me-1"></i>Document vault</div>
+          <ul class="list-group list-group-flush">
+            {% for d in documents %}
+              <li class="list-group-item small d-flex align-items-center gap-2">
+                <div><div class="fw-semibold">{{ d.title }}</div>
+                  <div class="text-secondary">{{ d.get_doc_type_display }} · {{ d.uploaded_at|date:"d M Y" }}</div></div>
+                <div class="ms-auto text-nowrap">
+                  <a class="btn btn-sm btn-light" href="{% url 'employees:document_download' d.pk %}" title="Download"><i class="bi bi-download"></i></a>
+                  <form method="post" action="{% url 'employees:document_delete' d.pk %}" class="d-inline" data-confirm="Delete document '{{ d.title }}'?" data-confirm-variant="danger">{% csrf_token %}
+                    <button class="btn btn-sm btn-outline-danger" title="Delete"><i class="bi bi-trash"></i></button>
+                  </form>
+                </div>
+              </li>
+            {% empty %}
+              <li class="list-group-item small text-secondary">No documents uploaded yet.</li>
+            {% endfor %}
+          </ul>
+          <div class="card-body border-top">
+            <form method="post" action="{% url 'employees:document_upload' employee.pk %}" enctype="multipart/form-data" class="row g-2">{% csrf_token %}
+              <div class="col-7"><input type="text" name="title" class="form-control form-control-sm" placeholder="Document title (e.g. PAN)" required></div>
+              <div class="col-5">
+                <select name="doc_type" class="form-select form-select-sm">
+                  <option value="id">ID Proof</option><option value="tax">Tax / PAN</option>
+                  <option value="education">Education</option><option value="contract">Contract</option><option value="other">Other</option>
+                </select>
+              </div>
+              <div class="col-8"><input type="file" name="upload" class="form-control form-control-sm" accept="application/pdf,image/png,image/jpeg,image/webp,image/gif" required></div>
+              <div class="col-4"><button class="btn btn-sm btn-outline-primary w-100">Upload</button></div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    {% if assets %}
+    <div class="card mb-3"><div class="card-header d-flex align-items-center"><i class="bi bi-laptop me-1"></i>Assigned assets
+      <a class="ms-auto small" href="{% url 'employees:asset_list' %}">Manage →</a></div>
+      <ul class="list-group list-group-flush">
+        {% for a in assets %}<li class="list-group-item small d-flex gap-2"><span class="mono fw-semibold">{{ a.asset_tag }}</span>{{ a.name }}
+          <span class="ms-auto text-secondary">{{ a.get_category_display }}</span></li>{% endfor %}
+      </ul></div>
+    {% endif %}
+
     {% if jobs %}<div class="card"><div class="card-header">Device jobs for this employee</div><ul class="list-group list-group-flush">
       {% for j in jobs %}<li class="list-group-item small d-flex gap-2"><a href="{{ j.get_absolute_url }}">#{{ j.pk }}</a>{{ j.get_job_type_display }}
         <span class="text-secondary">{{ j.created_at|dtime:"d M" }}</span><span class="ms-auto">{% status_badge j.status %}</span></li>{% endfor %}</ul></div>{% endif %}
   </div>
 </div>
 {% include "employees/_enroll_modal.html" %}
+{% include "employees/_mark_day_modal.html" %}
 {% endblock %}
 {% block scripts %}{% include "employees/_enroll_script.html" %}{% endblock %}

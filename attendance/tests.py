@@ -378,3 +378,127 @@ class AutoShiftTests(TestCase):
         self.evening.save()
         punch(self.emp, self.d, 13, 50)
         self.assertNotEqual(self.day().shift_name, "Evening")
+
+
+class ScheduledReportAndFilterTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from employees.models import Department
+        self.admin = get_user_model().objects.create_superuser("admin", "", "pw123456")
+        self.client.force_login(self.admin)
+        self.dept = Department.objects.create(name="Production")
+        self.perm = Employee.objects.create(
+            device_user_id="801", name="Perm Worker", department=self.dept, employment_type="permanent"
+        )
+        self.temp = Employee.objects.create(
+            device_user_id="802", name="Temp Worker", department=self.dept, employment_type="temporary"
+        )
+
+    def test_employment_type_filter_across_reports(self):
+        for url_name in ("attendance:list", "attendance:daily", "attendance:monthly"):
+            resp = self.client.get(reverse(url_name), {"employment_type": "temporary"})
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, "Temp Worker")
+            self.assertNotContains(resp, "Perm Worker")
+
+            xlsx_resp = self.client.get(reverse(url_name), {"employment_type": "temporary", "export": "xlsx"})
+            self.assertEqual(xlsx_resp.status_code, 200)
+            self.assertIn("spreadsheetml", xlsx_resp["Content-Type"])
+
+    def test_scheduled_report_create_run_download_and_due_check(self):
+        from .models import GeneratedReport, ScheduledReport
+        from .reports import run_due_scheduled_reports
+
+        resp = self.client.post(reverse("attendance:scheduled_reports"), {
+            "name": "Daily Production Summary",
+            "scope": ScheduledReport.SCOPE_DEPARTMENT,
+            "frequency": ScheduledReport.FREQ_DAILY,
+            "run_time": "09:00",
+            "department": self.dept.pk,
+            "employment_type": "permanent",
+            "recipients": "",
+            "is_active": "on",
+        })
+        self.assertRedirects(resp, reverse("attendance:scheduled_reports"))
+        sched = ScheduledReport.objects.get(name="Daily Production Summary")
+
+        # Run via UI button
+        run_resp = self.client.post(reverse("attendance:scheduled_report_run", args=[sched.pk]))
+        self.assertRedirects(run_resp, reverse("attendance:scheduled_reports"))
+        gen = GeneratedReport.objects.get(schedule=sched)
+        self.assertTrue(gen.file_name.endswith(".xlsx"))
+
+        dl_resp = self.client.get(reverse("attendance:generated_report_download", args=[gen.pk]))
+        self.assertEqual(dl_resp.status_code, 200)
+        self.assertIn("spreadsheetml", dl_resp["Content-Type"])
+
+        # Already ran today -> run_due_scheduled_reports should not duplicate
+        now_after = timezone.make_aware(dt.datetime.combine(timezone.localdate(), dt.time(10, 0)))
+        self.assertEqual(run_due_scheduled_reports(now=now_after), [])
+
+        # Employee-wise weekly schedule should run on Monday after run_time
+        emp_sched = ScheduledReport.objects.create(
+            name="Weekly Staff", scope=ScheduledReport.SCOPE_EMPLOYEE,
+            frequency=ScheduledReport.FREQ_WEEKLY, run_time=dt.time(8, 0), is_active=True,
+        )
+        monday = dt.date(2026, 12, 7)
+        ran = run_due_scheduled_reports(now=timezone.make_aware(dt.datetime.combine(monday, dt.time(8, 30))))
+        self.assertEqual(len(ran), 1)
+        self.assertEqual(ran[0].schedule_id, emp_sched.pk)
+
+    def test_employee_card_csv_xlsx_pdf_exports(self):
+        url = reverse("attendance:employee_card", args=[self.perm.pk])
+        csv_resp = self.client.get(url, {"export": "csv"})
+        self.assertEqual(csv_resp.status_code, 200)
+        self.assertIn("text/csv", csv_resp["Content-Type"])
+
+        xlsx_resp = self.client.get(url, {"export": "xlsx"})
+        self.assertEqual(xlsx_resp.status_code, 200)
+        self.assertIn("spreadsheetml", xlsx_resp["Content-Type"])
+
+        pdf_resp = self.client.get(url, {"export": "pdf"})
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
+        self.assertTrue(pdf_resp.content.startswith(b"%PDF-1.4"))
+
+    def test_leave_balances_cross_year_and_quota_enforcement(self):
+        from .forms import LeaveRequestForm
+        from .views import leave_balances
+
+        lt = LeaveType.objects.create(name="Sick Leave", code="SL", annual_quota=2, is_paid=False)
+        # Cross-year leave: Dec 31, 2026 to Jan 2, 2027 (1 day in 2026, 2 days in 2027)
+        LeaveRequest.objects.create(
+            employee=self.perm, leave_type=lt,
+            start_date=dt.date(2026, 12, 31), end_date=dt.date(2027, 1, 2),
+            status=LeaveRequest.STATUS_APPROVED,
+        )
+        bal_2026 = next(b for b in leave_balances(self.perm, 2026) if b["type"].pk == lt.pk)
+        bal_2027 = next(b for b in leave_balances(self.perm, 2027) if b["type"].pk == lt.pk)
+        self.assertEqual((bal_2026["used"], bal_2026["left"]), (1, 1))
+        self.assertEqual((bal_2027["used"], bal_2027["left"]), (2, 0))
+
+        # DayRecord reflects is_paid=False
+        rec = compute_attendance([self.perm], dt.date(2026, 12, 31), dt.date(2026, 12, 31))[self.perm.pk][dt.date(2026, 12, 31)]
+        self.assertEqual((rec.status, rec.leave_is_paid), ("L", False))
+
+        # Requesting 2 more days in 2026 (only 1 left) fails when enforce_quota=True
+        form = LeaveRequestForm({
+            "leave_type": lt.pk,
+            "start_date": "2026-11-10",
+            "end_date": "2026-11-11",
+            "reason": "Fever",
+        }, employee=self.perm, enforce_quota=True)
+        self.assertFalse(form.is_valid())
+
+    def test_email_daily_report_to_multiple_recipients(self):
+        from django.core import mail
+
+        mail.outbox.clear()
+        resp = self.client.post(reverse("attendance:daily"), {
+            "email_to": "hr@example.com, director@example.com",
+        })
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["hr@example.com", "director@example.com"])
+        self.assertEqual(len(mail.outbox[0].attachments), 1)
+        self.assertTrue(mail.outbox[0].attachments[0][0].endswith(".xlsx"))

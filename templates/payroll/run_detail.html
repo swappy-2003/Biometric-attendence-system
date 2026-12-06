@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Payroll · {{ run.month|date:"F Y" }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Payroll · {{ run.month|date:"F Y" }}
+      {% if run.status == 'paid' %}<span class="badge bg-soft-success fs-6">Paid</span>
+      {% elif run.status == 'locked' %}<span class="badge bg-soft-primary fs-6">Locked</span>
+      {% else %}<span class="badge bg-soft-warning fs-6">Draft</span>{% endif %}
+    </h1>
+    <div class="text-secondary">{{ totals.count }} employee{{ totals.count|pluralize }}</div>
+  </div>
+  <div class="actions">
+    <a class="btn btn-light" href="?export=xlsx"><i class="bi bi-file-earmark-excel me-1"></i>Payroll Excel</a>
+    <a class="btn btn-light" href="?export=bank_xlsx"><i class="bi bi-bank me-1"></i>Bank Transfer Excel</a>
+    <a class="btn btn-light" href="{% url 'payroll:run_payslips_zip' run.pk %}"><i class="bi bi-file-earmark-zip me-1"></i>All PDFs (.zip)</a>
+    <form method="post" action="{% url 'payroll:run_email_payslips' run.pk %}" class="d-inline" data-confirm="Email PDF payslips to all employees with an email address?">{% csrf_token %}
+      <button class="btn btn-light"><i class="bi bi-envelope me-1"></i>Email payslips</button>
+    </form>
+    {% if run.status == 'draft' %}
+      <form method="post" action="{% url 'payroll:run_action' run.pk %}" class="d-inline">{% csrf_token %}
+        <input type="hidden" name="action" value="recalculate">
+        <button class="btn btn-outline-primary"><i class="bi bi-arrow-repeat me-1"></i>Recalculate</button>
+      </form>
+      <form method="post" action="{% url 'payroll:run_action' run.pk %}" class="d-inline" data-confirm="Lock payroll for {{ run.month|date:'F Y' }}? Locked payslips cannot be edited.">{% csrf_token %}
+        <input type="hidden" name="action" value="lock">
+        <button class="btn btn-primary"><i class="bi bi-lock me-1"></i>Lock payroll</button>
+      </form>
+    {% elif run.status == 'locked' %}
+      <form method="post" action="{% url 'payroll:run_action' run.pk %}" class="d-inline" data-confirm="Mark {{ run.month|date:'F Y' }} payroll as paid?">{% csrf_token %}
+        <input type="hidden" name="action" value="mark_paid">
+        <button class="btn btn-success"><i class="bi bi-check2-circle me-1"></i>Mark as paid</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-3"><div class="card stat-card"><div class="icon bg-soft-secondary"><i class="bi bi-people"></i></div>
+    <div><div class="value">{{ totals.count }}</div><div class="label">Employees</div></div></div></div>
+  <div class="col-6 col-md-3"><div class="card stat-card"><div class="icon bg-soft-info"><i class="bi bi-cash"></i></div>
+    <div><div class="value">{{ totals.gross|floatformat:0|intcomma }}</div><div class="label">Total gross</div></div></div></div>
+  <div class="col-6 col-md-3"><div class="card stat-card"><div class="icon bg-soft-danger"><i class="bi bi-dash-circle"></i></div>
+    <div><div class="value">{{ totals.deductions|floatformat:0|intcomma }}</div><div class="label">Total deductions</div></div></div></div>
+  <div class="col-6 col-md-3"><div class="card stat-card"><div class="icon bg-soft-success"><i class="bi bi-wallet2"></i></div>
+    <div><div class="value">{{ totals.net|floatformat:0|intcomma }}</div><div class="label">Net payable</div></div></div></div>
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-sm table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Employee</th><th>Department</th><th class="text-end">Payable</th><th class="text-end">LOP</th>
+          <th class="text-end">OT Pay</th><th class="text-end">Bonus</th><th class="text-end">Gross</th>
+          <th class="text-end">Deductions</th><th class="text-end">Net pay</th>
+          <th class="text-end">Payslip</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for p in payslips %}
+        <tr>
+          <td><a class="fw-semibold" href="{{ p.employee.get_absolute_url }}">{{ p.employee.name }}</a>
+            <div class="small text-secondary mono">#{{ p.employee.device_user_id }}</div></td>
+          <td class="small">{{ p.employee.department|default:"—" }}</td>
+          <td class="text-end text-nowrap">{{ p.payable_days }} / {{ p.total_days }}</td>
+          <td class="text-end {% if p.lop_days %}text-danger{% endif %}">{{ p.lop_days }}</td>
+          <td class="text-end">{{ p.overtime_pay|floatformat:2|intcomma }}</td>
+          <td class="text-end">{{ p.bonus|floatformat:2|intcomma }}</td>
+          <td class="text-end">{{ p.gross_earnings|floatformat:2|intcomma }}</td>
+          <td class="text-end text-danger">{{ p.total_deductions|floatformat:2|intcomma }}</td>
+          <td class="text-end fw-bold">{{ p.net_pay|floatformat:2|intcomma }}</td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-light" href="{% url 'payroll:payslip_detail' p.pk %}" title="View payslip"><i class="bi bi-eye"></i></a>
+            <a class="btn btn-sm btn-light" href="{% url 'payroll:payslip_pdf' p.pk %}" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
+            {% if run.is_editable %}
+              <a class="btn btn-sm btn-outline-primary" href="{% url 'payroll:payslip_adjust' p.pk %}">Adjust</a>
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="10"><div class="empty-state">No employees with salary assignments. <a href="{% url 'payroll:salary_list' %}">Assign salaries</a> first, then click Recalculate.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
