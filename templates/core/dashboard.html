@@ -61,9 +61,44 @@
 <div class="row g-3">
   <div class="col-xl-8">
     <div class="card mb-3">
-      <div class="card-header d-flex">Attendance – last 7 days</div>
+      <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <span>{{ trend_title }}</span>
+        <form method="get" class="d-flex flex-wrap align-items-center gap-2 no-print" id="trendRangeForm">
+          {% if filter_dept %}<input type="hidden" name="department" value="{{ filter_dept }}">{% endif %}
+          {% if filter_emp_type %}<input type="hidden" name="employment_type" value="{{ filter_emp_type }}">{% endif %}
+          <select name="days" id="trendDaysSelect" class="form-select form-select-sm w-auto" aria-label="Attendance chart range">
+            <option value="7" {% if trend_mode == '7' %}selected{% endif %}>Last 7 days</option>
+            <option value="14" {% if trend_mode == '14' %}selected{% endif %}>Last 14 days</option>
+            <option value="30" {% if trend_mode == '30' %}selected{% endif %}>Last 30 days</option>
+            <option value="60" {% if trend_mode == '60' %}selected{% endif %}>Last 60 days</option>
+            <option value="custom" {% if trend_mode == 'custom' %}selected{% endif %}>Custom range…</option>
+          </select>
+          <div id="trendCustomInputs" class="d-flex align-items-center gap-1 {% if trend_mode != 'custom' %}d-none{% endif %}">
+            <input type="date" name="from" value="{{ trend_from }}" class="form-control form-control-sm" aria-label="From date">
+            <span class="small text-secondary">to</span>
+            <input type="date" name="to" value="{{ trend_to }}" class="form-control form-control-sm" aria-label="To date">
+            <button class="btn btn-sm btn-outline-primary">Apply</button>
+          </div>
+        </form>
+      </div>
       <div class="card-body"><canvas id="trend" height="110"></canvas></div>
     </div>
+    <script>
+    (function () {
+      var sel = document.getElementById("trendDaysSelect");
+      var box = document.getElementById("trendCustomInputs");
+      var form = document.getElementById("trendRangeForm");
+      if (!sel || !box || !form) return;
+      sel.addEventListener("change", function () {
+        if (sel.value === "custom") {
+          box.classList.remove("d-none");
+        } else {
+          box.classList.add("d-none");
+          form.submit();
+        }
+      });
+    })();
+    </script>
     <div class="card mb-3" data-live-feed="{% url 'live_feed' %}{% if filter_dept or filter_emp_type %}?{% if filter_dept %}department={{ filter_dept }}{% endif %}{% if filter_dept and filter_emp_type %}&amp;{% endif %}{% if filter_emp_type %}employment_type={{ filter_emp_type }}{% endif %}{% endif %}" data-max="12" data-toasts="1">
       <div class="card-header d-flex align-items-center gap-2 flex-wrap">
         <span>Live punches</span>

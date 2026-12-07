@@ -40,10 +40,22 @@ body { background: #f4f6f2; color: var(--ink); font-size: .925rem; }
 .app-sidebar .nav-link:hover { background: rgba(255,255,255,.05); color: #fff; }
 .app-sidebar .nav-link.active { background: rgba(var(--bs-primary-rgb), .18); color: #fff; border-left-color: var(--brand); }
 .app-sidebar .nav-link .badge { margin-left: auto; }
-.app-main { margin-left: var(--sidebar-w); min-height: 100vh; display: flex; flex-direction: column; }
+.app-main { margin-left: var(--sidebar-w); min-height: 100vh; display: flex; flex-direction: column; transition: margin-left .18s ease; }
 .app-topbar { background: #fff; border-bottom: 1px solid #e3e8df; padding: .6rem 1.5rem; display: flex;
   align-items: center; gap: 1rem; position: sticky; top: 0; z-index: 1020; }
 .app-content { padding: 1.5rem; flex: 1; }
+@media (min-width: 992px) {
+  .app-sidebar { transition: width .18s ease, transform .2s; }
+  body.sidebar-collapsed .app-sidebar { width: 64px; }
+  body.sidebar-collapsed .app-main { margin-left: 64px; }
+  body.sidebar-collapsed .app-sidebar:not(:hover) .brand { justify-content: center; padding: 1.1rem .5rem; }
+  body.sidebar-collapsed .app-sidebar:not(:hover) .brand > span:not(.logo),
+  body.sidebar-collapsed .app-sidebar:not(:hover) .nav-section,
+  body.sidebar-collapsed .app-sidebar:not(:hover) .nav-link .badge { display: none; }
+  body.sidebar-collapsed .app-sidebar:not(:hover) .nav-link { font-size: 0; justify-content: center; padding: .55rem 0; }
+  body.sidebar-collapsed .app-sidebar:not(:hover) .nav-link i { font-size: 1.15rem; }
+  body.sidebar-collapsed .app-sidebar:hover { width: var(--sidebar-w); box-shadow: 8px 0 28px rgba(0,0,0,.22); }
+}
 @media (max-width: 991.98px) {
   .app-sidebar { transform: translateX(-100%); }
   body.sidebar-open .app-sidebar { transform: none; }

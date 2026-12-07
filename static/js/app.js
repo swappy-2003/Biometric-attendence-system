@@ -92,9 +92,20 @@ if (document.body.hasAttribute("data-desktop-window")) {
   });
 }
 
+document.querySelectorAll(".app-sidebar .nav-link").forEach(function (a) {
+  if (!a.title) a.title = a.textContent.replace(/\s+/g, " ").trim();
+});
+
 document.addEventListener("click", function (e) {
   const t = e.target.closest("[data-toggle-sidebar]");
-  if (t) { document.body.classList.toggle("sidebar-open"); }
+  if (t) {
+    if (window.innerWidth < 992) {
+      document.body.classList.toggle("sidebar-open");
+    } else {
+      const collapsed = document.body.classList.toggle("sidebar-collapsed");
+      try { localStorage.setItem("sidebarCollapsed", collapsed ? "1" : "0"); } catch (err) {}
+    }
+  }
   const c = e.target.closest("a[data-confirm], button[data-confirm]");
   if (!c) return;
   if (c.dataset.confirmed) { delete c.dataset.confirmed; return; }  // second, confirmed click

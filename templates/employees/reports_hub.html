@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Reports Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Reports Hub</h1>
+    <div class="text-secondary">One-click Excel exports for headcount, milestones, compliance expiries, and payroll cost.</div></div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>How it works:</strong> All reports automatically follow your active <strong>Branch</strong> filter in the top bar. Click <strong>Export Excel</strong> on any card to download a ready-to-share spreadsheet.
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header d-flex align-items-center">
+        <span class="fw-semibold"><i class="bi bi-people me-1"></i>Headcount by Branch &amp; Department</span>
+        <a class="btn btn-sm btn-outline-success ms-auto" href="?export=headcount"><i class="bi bi-file-earmark-excel me-1"></i>Export Excel</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Branch</th><th>Department</th><th class="text-end">Active staff</th></tr></thead>
+          <tbody>
+          {% for r in headcount_rows %}
+            <tr><td class="small">{{ r.location__name|default:"Unassigned" }}</td><td class="small">{{ r.department__name|default:"Unassigned" }}</td><td class="text-end fw-semibold">{{ r.total }}</td></tr>
+          {% empty %}
+            <tr><td colspan="3" class="small text-secondary p-3">No active employees.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header d-flex align-items-center">
+        <span class="fw-semibold"><i class="bi bi-gift me-1"></i>Probation Due &amp; Celebrations (30–60d)</span>
+        <a class="btn btn-sm btn-outline-success ms-auto" href="?export=celebrations"><i class="bi bi-file-earmark-excel me-1"></i>Export Excel</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Employee</th><th>Milestone</th><th>Date</th></tr></thead>
+          <tbody>
+          {% for e in probation_due %}
+            <tr><td class="small"><a href="{{ e.get_absolute_url }}">{{ e.name }}</a></td><td class="small">Probation end</td><td class="small">{{ e.probation_end_date|date:"d M Y" }}</td></tr>
+          {% endfor %}
+          {% for c in celebrations %}
+            <tr><td class="small"><a href="{{ c.employee.get_absolute_url }}">{{ c.employee.name }}</a></td><td class="small">{{ c.kind }}</td><td class="small">{{ c.date|date:"d M Y" }}</td></tr>
+          {% endfor %}
+          {% if not probation_due and not celebrations %}
+            <tr><td colspan="3" class="small text-secondary p-3">No upcoming milestones in the next 30–60 days.</td></tr>
+          {% endif %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header d-flex align-items-center">
+        <span class="fw-semibold"><i class="bi bi-shield-exclamation me-1"></i>Expiring Insurance &amp; Licences (60d)</span>
+        <a class="btn btn-sm btn-outline-success ms-auto" href="?export=expiring"><i class="bi bi-file-earmark-excel me-1"></i>Export Excel</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Item</th><th>Employee</th><th>Expiry</th></tr></thead>
+          <tbody>
+          {% for p in exp_ins %}
+            <tr><td class="small">Insurance · {{ p.policy_number }}</td><td class="small">{{ p.employee.name|default:"Company" }}</td><td class="small text-danger">{{ p.expiry_date|date:"d M Y" }}</td></tr>
+          {% endfor %}
+          {% for lv in exp_lv %}
+            <tr><td class="small">{{ lv.get_record_type_display }} · {{ lv.identifier }}</td><td class="small">{{ lv.employee.name|default:"—" }}</td><td class="small text-danger">{{ lv.expiry_date|date:"d M Y" }}</td></tr>
+          {% endfor %}
+          {% if not exp_ins and not exp_lv %}
+            <tr><td colspan="3" class="small text-secondary p-3">No policies or licences expiring in the next 60 days.</td></tr>
+          {% endif %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header d-flex align-items-center">
+        <span class="fw-semibold"><i class="bi bi-cash-stack me-1"></i>Department Payroll Cost{% if latest_run %} ({{ latest_run.month|date:"M Y" }}){% endif %}</span>
+        <a class="btn btn-sm btn-outline-success ms-auto" href="?export=payroll_cost"><i class="bi bi-file-earmark-excel me-1"></i>Export Excel</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Department</th><th class="text-end">Staff</th><th class="text-end">Gross</th><th class="text-end">Net pay</th></tr></thead>
+          <tbody>
+          {% for r in payroll_dept_rows %}
+            <tr><td class="small">{{ r.employee__department__name|default:"Unassigned" }}</td><td class="text-end small">{{ r.headcount }}</td><td class="text-end small">₹{{ r.gross|floatformat:0|intcomma }}</td><td class="text-end small fw-semibold">₹{{ r.net|floatformat:0|intcomma }}</td></tr>
+          {% empty %}
+            <tr><td colspan="4" class="small text-secondary p-3">No payroll runs calculated yet.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

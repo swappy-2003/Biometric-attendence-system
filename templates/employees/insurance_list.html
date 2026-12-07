@@ -1,10 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Insurance policies{% endblock %}
+{% load humanize %}
+{% block title %}Insurance management{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1 class="page-title">Insurance policies</h1>
-    <div class="text-secondary">Track employee health, life, accidental, vehicle, and group liability policies.</div></div>
+  <div><h1 class="page-title">Insurance management</h1>
+    <div class="text-secondary">Policies, employee cover, dependents, nominees, premiums, renewals, and claims.</div></div>
   <div class="actions">
+    <a class="btn btn-outline-primary" href="{% url 'employees:enrollment_create' %}"><i class="bi bi-person-plus me-1"></i>Enroll employee</a>
+    <a class="btn btn-outline-primary" href="{% url 'employees:claim_create' %}"><i class="bi bi-file-earmark-medical me-1"></i>Add claim</a>
     <a class="btn btn-primary" href="{% url 'employees:insurance_create' %}"><i class="bi bi-plus-lg me-1"></i>Add policy</a>
   </div>
 </div>
@@ -12,15 +15,190 @@
 <div class="alert alert-info small d-flex gap-2 mb-3">
   <i class="bi bi-info-circle-fill mt-1"></i>
   <div>
-    <strong>How it works:</strong> Add individual staff policies (health, life, accidental) or leave <strong>Employee</strong> blank for company-wide / group coverage. Policies expiring within <strong>30 days</strong> or overdue are highlighted automatically and appear in the top-bar <strong>Notifications</strong> bell.
+    <strong>How it works:</strong> Create <strong>Policies</strong> (individual or group), <strong>Enroll</strong> employees with dependents, nominees &amp; monthly premium share, track <strong>Claims</strong>, monitor <strong>Renewals</strong> (30-day alerts appear in Notifications), and configure employee self-service permissions under <strong>Settings</strong>.
   </div>
 </div>
 
+<ul class="nav nav-tabs mb-3">
+  <li class="nav-item"><a class="nav-link {% if tab == 'dashboard' %}active{% endif %}" href="?tab=dashboard">Dashboard</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'policies' %}active{% endif %}" href="?tab=policies">Policies</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'enrollments' %}active{% endif %}" href="?tab=enrollments">Enrollments</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'claims' %}active{% endif %}" href="?tab=claims">Claims</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'premiums' %}active{% endif %}" href="?tab=premiums">Premiums &amp; payments</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'renewals' %}active{% endif %}" href="?tab=renewals">Renewals{% if stats.renewal_count %} <span class="badge text-bg-warning">{{ stats.renewal_count }}</span>{% endif %}</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'reports' %}active{% endif %}" href="?tab=reports">Reports</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'settings' %}active{% endif %}" href="?tab=settings">Settings</a></li>
+</ul>
+
+{% if tab == 'dashboard' %}
+<div class="row g-3 mb-3">
+  <div class="col-md-3"><div class="card stat-card"><div class="icon bg-soft-primary"><i class="bi bi-shield-plus"></i></div><div><div class="value">{{ stats.policy_count }}</div><div class="label">Active policies</div></div></div></div>
+  <div class="col-md-3"><div class="card stat-card"><div class="icon bg-soft-success"><i class="bi bi-people"></i></div><div><div class="value">{{ stats.enrollment_count }}</div><div class="label">Active enrollments</div></div></div></div>
+  <div class="col-md-3"><div class="card stat-card"><div class="icon bg-soft-warning"><i class="bi bi-file-earmark-medical"></i></div><div><div class="value">{{ stats.open_claims }}</div><div class="label">Open claims</div></div></div></div>
+  <div class="col-md-3"><div class="card stat-card"><div class="icon bg-soft-danger"><i class="bi bi-clock-history"></i></div><div><div class="value">{{ stats.renewal_count }}</div><div class="label">Renewals due (30d)</div></div></div></div>
+</div>
+<div class="card">
+  <div class="card-body small">
+    <strong>Annual policy premium total:</strong> ₹{{ stats.total_premium|floatformat:2|intcomma }} &nbsp;·&nbsp;
+    <strong>Monthly employee deduction ({{ ins_settings.payroll_deduction_name }}):</strong> ₹{{ stats.monthly_emp_deduction|floatformat:2|intcomma }}
+  </div>
+</div>
+
+{% elif tab == 'enrollments' %}
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Employee</th><th>Policy</th><th>Member ID</th><th>Dependents &amp; Nominees</th><th class="text-end">Monthly Deduction</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+      {% for en in enrollments %}
+        <tr>
+          <td><a class="fw-semibold" href="{{ en.employee.get_absolute_url }}">{{ en.employee.name }}</a></td>
+          <td class="small">{{ en.policy.policy_number }} ({{ en.policy.provider }})</td>
+          <td class="small mono">{{ en.member_id|default:"—" }}</td>
+          <td class="small">
+            {% if en.dependents %}<div><strong>Dep:</strong> {{ en.dependents|truncatechars:60 }}</div>{% endif %}
+            {% if en.nominees %}<div><strong>Nom:</strong> {{ en.nominees|truncatechars:60 }}</div>{% endif %}
+            {% if not en.dependents and not en.nominees %}—{% endif %}
+          </td>
+          <td class="text-end mono small">₹{{ en.employee_premium_monthly|floatformat:2 }}</td>
+          <td>{% if en.status == 'active' %}<span class="badge bg-soft-success">Active</span>{% else %}<span class="badge bg-soft-secondary">Cancelled</span>{% endif %}</td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:enrollment_edit' en.pk %}">Edit</a>
+            <form method="post" action="{% url 'employees:enrollment_delete' en.pk %}" class="d-inline" data-confirm="Delete enrollment for '{{ en.employee.name }}'?" data-confirm-variant="danger">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7"><div class="empty-state"><i class="bi bi-people"></i>No enrollments yet.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% elif tab == 'claims' %}
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Employee</th><th>Policy</th><th>Hospital / Reason</th><th>Date</th><th class="text-end">Claimed</th><th class="text-end">Approved</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+      {% for c in claims %}
+        <tr>
+          <td><a class="fw-semibold" href="{{ c.employee.get_absolute_url }}">{{ c.employee.name }}</a></td>
+          <td class="small mono">{{ c.policy.policy_number }}</td>
+          <td class="small">{{ c.reason }}</td>
+          <td class="small">{{ c.claim_date|date:"d M Y" }}</td>
+          <td class="text-end mono small">₹{{ c.claim_amount|floatformat:2|intcomma }}</td>
+          <td class="text-end mono small">₹{{ c.approved_amount|floatformat:2|intcomma }}</td>
+          <td>
+            {% if c.status == 'settled' or c.status == 'approved' %}<span class="badge bg-soft-success">{{ c.get_status_display }}</span>
+            {% elif c.status == 'rejected' %}<span class="badge bg-soft-danger">{{ c.get_status_display }}</span>
+            {% else %}<span class="badge bg-soft-warning">{{ c.get_status_display }}</span>{% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:claim_edit' c.pk %}">Update</a>
+            <form method="post" action="{% url 'employees:claim_delete' c.pk %}" class="d-inline" data-confirm="Delete claim for '{{ c.employee.name }}'?" data-confirm-variant="danger">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="8"><div class="empty-state"><i class="bi bi-file-earmark-medical"></i>No insurance claims submitted yet.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% elif tab == 'premiums' %}
+<div class="card">
+  <div class="card-header">Monthly employee premium deductions ({{ ins_settings.payroll_deduction_name }})</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Employee</th><th>Policy</th><th>Member ID</th><th class="text-end">Monthly Deduction</th></tr></thead>
+      <tbody>
+      {% for en in enrollments %}
+        {% if en.status == 'active' and en.employee_premium_monthly > 0 %}
+        <tr>
+          <td class="fw-semibold">{{ en.employee.name }}</td>
+          <td class="small">{{ en.policy.policy_number }} ({{ en.policy.provider }})</td>
+          <td class="small mono">{{ en.member_id|default:"—" }}</td>
+          <td class="text-end mono fw-semibold">₹{{ en.employee_premium_monthly|floatformat:2|intcomma }}</td>
+        </tr>
+        {% endif %}
+      {% empty %}
+        <tr><td colspan="4"><div class="empty-state">No active employee premium deductions configured.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% elif tab == 'renewals' %}
+<div class="card">
+  <div class="card-header">Policies expiring within 30 days or overdue</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Policy #</th><th>Provider</th><th>Employee</th><th>Expiry</th><th class="text-end">Action</th></tr></thead>
+      <tbody>
+      {% for p in renewals %}
+        <tr>
+          <td class="mono fw-semibold">{{ p.policy_number }}</td>
+          <td class="small">{{ p.provider }}</td>
+          <td class="small">{{ p.employee.name|default:"Company / Group" }}</td>
+          <td class="small text-danger fw-semibold">{{ p.expiry_date|date:"d M Y" }}</td>
+          <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'employees:insurance_edit' p.pk %}">Renew / Edit</a></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5"><div class="empty-state"><i class="bi bi-check-circle"></i>All active policies are up to date.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% elif tab == 'reports' %}
+<div class="card">
+  <div class="card-body d-flex align-items-center justify-content-between">
+    <div>
+      <h5 class="mb-1">Insurance Policies &amp; Coverage Report</h5>
+      <div class="small text-secondary">Export all active/expired policies, coverage amounts, premiums, and expiry dates to Excel.</div>
+    </div>
+    <a class="btn btn-success" href="?tab=reports&export=xlsx"><i class="bi bi-file-earmark-excel me-1"></i>Export Excel</a>
+  </div>
+</div>
+
+{% elif tab == 'settings' %}
+<div class="card" style="max-width:700px">
+  <div class="card-body">
+    <form method="post" action="?tab=settings">{% csrf_token %}
+      {% for field in settings_form %}
+        {% if field.field.widget.input_type == 'checkbox' %}
+          <div class="form-check form-switch mb-3">
+            {{ field }}
+            <label class="form-check-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {% if field.help_text %}<div class="form-text mt-0">{{ field.help_text }}</div>{% endif %}
+          </div>
+        {% else %}
+          <div class="mb-3">
+            <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+          </div>
+        {% endif %}
+      {% endfor %}
+      <button class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Save settings</button>
+    </form>
+  </div>
+</div>
+
+{% else %}
 <div class="d-flex flex-wrap gap-1 mb-3">
-  <a class="btn btn-sm {% if status == 'all' %}btn-primary{% else %}btn-light{% endif %}" href="?status=all">All</a>
-  <a class="btn btn-sm {% if status == 'expiring' %}btn-warning{% else %}btn-light{% endif %}" href="?status=expiring">Expiring / Overdue (30d)</a>
+  <a class="btn btn-sm {% if status == 'all' %}btn-primary{% else %}btn-light{% endif %}" href="?tab=policies&status=all">All</a>
+  <a class="btn btn-sm {% if status == 'expiring' %}btn-warning{% else %}btn-light{% endif %}" href="?tab=policies&status=expiring">Expiring / Overdue (30d)</a>
   {% for k, label in statuses %}
-    <a class="btn btn-sm {% if status == k %}btn-primary{% else %}btn-light{% endif %}" href="?status={{ k }}">{{ label }}</a>
+    <a class="btn btn-sm {% if status == k %}btn-primary{% else %}btn-light{% endif %}" href="?tab=policies&status={{ k }}">{{ label }}</a>
   {% endfor %}
 </div>
 
@@ -59,4 +237,5 @@
     </table>
   </div>
 </div>
+{% endif %}
 {% endblock %}

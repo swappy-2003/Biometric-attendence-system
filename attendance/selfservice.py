@@ -127,6 +127,81 @@ def my_expenses(request):
     })
 
 
+@employee_required
+def my_records(request):
+    from employees.forms import SelfServiceClaimForm
+    from employees.models import InsuranceClaim, InsuranceEnrollment, InsurancePolicy, InsuranceSettings
+    emp = request.employee
+    ins_cfg = InsuranceSettings.get()
+    enrollments = list(emp.insurance_enrollments.select_related("policy"))
+    policies = InsurancePolicy.objects.filter(
+        Q(employee=emp)
+        | Q(id__in=[en.policy_id for en in enrollments])
+        | Q(employee__isnull=True, status=InsurancePolicy.STATUS_ACTIVE)
+    ).distinct()
+    claim_form = SelfServiceClaimForm(
+        request.POST if request.POST.get("action") == "submit_claim" else None,
+        employee=emp,
+    )
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "submit_claim" and ins_cfg.employees_submit_claims:
+            if claim_form.is_valid():
+                cl = claim_form.save(commit=False)
+                cl.employee = emp
+                cl.save()
+                messages.success(request, "Insurance claim submitted.")
+                return redirect("selfservice:records")
+        elif action == "update_enrollment":
+            en = get_object_or_404(InsuranceEnrollment, pk=request.POST.get("enrollment_id"), employee=emp)
+            if ins_cfg.employees_manage_dependents:
+                en.dependents = request.POST.get("dependents", "").strip()
+            if ins_cfg.employees_manage_nominees:
+                en.nominees = request.POST.get("nominees", "").strip()
+            en.save()
+            messages.success(request, "Updated insurance enrollment details.")
+            return redirect("selfservice:records")
+
+    return render(request, "selfservice/records.html", {
+        "employee": emp,
+        "letters": emp.issued_letters.select_related("template"),
+        "goals": emp.goals.all(),
+        "reviews": emp.reviews.select_related("reviewer"),
+        "assets": emp.assets.all(),
+        "policies": policies,
+        "enrollments": enrollments,
+        "claims": emp.insurance_claims.select_related("policy"),
+        "ins_cfg": ins_cfg,
+        "claim_form": claim_form,
+    })
+
+
+@employee_required
+def my_letter_pdf(request, pk):
+    from employees.letters import letter_pdf_response
+    from employees.models import IssuedLetter
+    letter = get_object_or_404(IssuedLetter.objects.select_related("employee"), pk=pk, employee=request.employee)
+    return letter_pdf_response(letter)
+
+
+@employee_required
+def my_helpdesk(request):
+    from employees.forms import SelfServiceTicketForm
+    from employees.models import HelpdeskTicket
+    emp = request.employee
+    form = SelfServiceTicketForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        t = form.save(commit=False)
+        t.employee = emp
+        t.save()
+        messages.success(request, f"Submitted helpdesk ticket #{t.pk}.")
+        return redirect("selfservice:helpdesk")
+    return render(request, "selfservice/helpdesk.html", {
+        "form": form,
+        "tickets": HelpdeskTicket.objects.filter(employee=emp),
+    })
+
+
 app_name = "selfservice"
 urlpatterns = [
     path("", home, name="home"),
@@ -137,4 +212,7 @@ urlpatterns = [
     path("payslips/", my_payslips, name="payslips"),
     path("payslips/<int:pk>/pdf/", my_payslip_pdf, name="payslip_pdf"),
     path("expenses/", my_expenses, name="expenses"),
+    path("records/", my_records, name="records"),
+    path("letters/<int:pk>/pdf/", my_letter_pdf, name="letter_pdf"),
+    path("helpdesk/", my_helpdesk, name="helpdesk"),
 ]

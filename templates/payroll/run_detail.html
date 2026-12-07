@@ -36,6 +36,13 @@
   </div>
 </div>
 
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>Accounts guide:</strong> While in <strong>Draft</strong>, click any employee's <strong>Adjust</strong> button to add manual bonus/deductions, or click <strong>Recalculate</strong> after updating attendance/leaves. Click <strong>Lock payroll</strong> when finalized (this deducts loan EMIs and marks approved expense claims as Paid), then export <strong>Bank Transfer Excel</strong> or <strong>Email payslips</strong>.
+  </div>
+</div>
+
 <div class="row g-3 mb-3">
   <div class="col-6 col-md-3"><div class="card stat-card"><div class="icon bg-soft-secondary"><i class="bi bi-people"></i></div>
     <div><div class="value">{{ totals.count }}</div><div class="label">Employees</div></div></div></div>
@@ -74,6 +81,10 @@
           <td class="text-end text-nowrap">
             <a class="btn btn-sm btn-light" href="{% url 'payroll:payslip_detail' p.pk %}" title="View payslip"><i class="bi bi-eye"></i></a>
             <a class="btn btn-sm btn-light" href="{% url 'payroll:payslip_pdf' p.pk %}" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
+            <form method="post" action="{% url 'payroll:payslip_email' p.pk %}" class="d-inline" data-confirm="Email payslip PDF to {{ p.employee.email|default:'employee' }}?">{% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button class="btn btn-sm btn-light" {% if not p.employee.email %}disabled title="Employee has no email address"{% else %}title="Email PDF to {{ p.employee.email }}"{% endif %}><i class="bi bi-envelope"></i></button>
+            </form>
             {% if run.is_editable %}
               <a class="btn btn-sm btn-outline-primary" href="{% url 'payroll:payslip_adjust' p.pk %}">Adjust</a>
             {% endif %}

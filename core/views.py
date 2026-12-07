@@ -117,8 +117,39 @@ def dashboard(request):
     today = timezone.localdate()
     employees_qs, filter_dept, filter_emp_type = _filtered_active_employees(request)
     employees = list(employees_qs)
-    week_start = today - dt.timedelta(days=6)
-    data = compute_attendance(employees, week_start, today, today=today)
+
+    raw_days = (request.GET.get("days") or "7").strip()
+    raw_from = (request.GET.get("from") or "").strip()
+    raw_to = (request.GET.get("to") or "").strip()
+    trend_mode = "7"
+    trend_end = today
+    trend_start = today - dt.timedelta(days=6)
+    if raw_days == "custom" and raw_from and raw_to:
+        try:
+            d_from = dt.date.fromisoformat(raw_from)
+            d_to = dt.date.fromisoformat(raw_to)
+            if d_from <= d_to:
+                if (d_to - d_from).days > 89:
+                    d_from = d_to - dt.timedelta(days=89)
+                trend_start, trend_end = d_from, d_to
+                trend_mode = "custom"
+        except ValueError:
+            pass
+    elif raw_days.isdigit():
+        n_days = max(2, min(90, int(raw_days)))
+        trend_start = today - dt.timedelta(days=n_days - 1)
+        trend_end = today
+        trend_mode = str(n_days)
+
+    num_days = (trend_end - trend_start).days + 1
+    if trend_mode == "custom":
+        trend_title = f"Attendance – {trend_start:%d %b} to {trend_end:%d %b}"
+    else:
+        trend_title = f"Attendance – last {num_days} days"
+
+    compute_start = min(trend_start, today)
+    compute_end = max(trend_end, today)
+    data = compute_attendance(employees, compute_start, compute_end, today=today)
 
     today_counts = _today_counts(employees, data, today)
     dept_rows = {}
@@ -134,11 +165,12 @@ def dashboard(request):
         row[key] += 1
 
     trend = []
-    for i in range(7):
-        d = week_start + dt.timedelta(days=i)
+    for i in range(num_days):
+        d = trend_start + dt.timedelta(days=i)
         present = sum(1 for e in employees if data[e.pk][d].has_punch)
         late = sum(1 for e in employees if data[e.pk][d].is_late)
-        trend.append({"label": d.strftime("%a %d"), "present": present, "late": late})
+        label = d.strftime("%d %b") if num_days > 14 else d.strftime("%a %d")
+        trend.append({"label": label, "present": present, "late": late})
 
     late_list.sort(key=lambda x: -x[1].late_minutes)
     upcoming_birthdays, upcoming_anniversaries = _upcoming_celebrations(employees, today)
@@ -158,6 +190,10 @@ def dashboard(request):
         "counts": today_counts,
         "dept_rows": sorted(dept_rows.items()),
         "trend": trend,
+        "trend_title": trend_title,
+        "trend_mode": trend_mode,
+        "trend_from": trend_start.isoformat(),
+        "trend_to": trend_end.isoformat(),
         "late_list": late_list[:8],
         "devices": devices,
         "pending_leaves": LeaveRequest.objects.filter(status="pending").select_related("employee", "leave_type")[:5],
@@ -452,8 +488,8 @@ def switch_branch(request):
 def global_search(request):
     from django.db.models import Q
     from django.urls import reverse
-    from employees.models import (Announcement, Candidate, CompanyAsset, Department, InsurancePolicy, JobOpening,
-                                 LicenceVehicle, Meeting, PerformanceGoal)
+    from employees.models import (Announcement, Candidate, CompanyAsset, Department, HelpdeskTicket, InsurancePolicy,
+                                 JobOpening, LicenceVehicle, Meeting, PerformanceGoal)
 
     q = (request.GET.get("q") or "").strip()
     results = []
@@ -473,6 +509,8 @@ def global_search(request):
         ("Performance", "People", reverse("employees:performance_list"), "bi-trophy"),
         ("Meetings", "People", reverse("employees:meetings_list"), "bi-calendar-event"),
         ("Engagement & announcements", "People", reverse("employees:engagement_list"), "bi-megaphone"),
+        ("HR & IT Helpdesk", "People", reverse("employees:helpdesk_list"), "bi-life-preserver"),
+        ("Reports Hub", "Overview", reverse("employees:reports_hub"), "bi-bar-chart-line"),
         ("Attendance", "Attendance", reverse("attendance:list"), "bi-person-check"),
         ("Daily report", "Attendance", reverse("attendance:daily"), "bi-calendar-day"),
         ("Monthly register", "Attendance", reverse("attendance:monthly"), "bi-calendar3"),
@@ -517,6 +555,8 @@ def global_search(request):
             results.append({"title": m.title, "subtitle": f"Meeting · {m.get_status_display()}", "url": reverse("employees:meeting_edit", args=[m.pk]), "icon": "bi-calendar-event"})
         for a in Announcement.objects.filter(title__icontains=q)[:4]:
             results.append({"title": a.title, "subtitle": "Announcement", "url": reverse("employees:announcement_edit", args=[a.pk]), "icon": "bi-megaphone"})
+        for t in HelpdeskTicket.objects.filter(title__icontains=q)[:4]:
+            results.append({"title": f"#{t.pk} {t.title}", "subtitle": f"Helpdesk · {t.get_status_display()}", "url": reverse("employees:helpdesk_edit", args=[t.pk]), "icon": "bi-life-preserver"})
 
     return JsonResponse({"results": results[:15]})
 

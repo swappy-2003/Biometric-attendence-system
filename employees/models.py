@@ -729,3 +729,143 @@ class Announcement(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class HelpdeskTicket(models.Model):
+    """Internal HR / IT / Payroll / Facilities support ticket."""
+
+    CAT_CHOICES = [
+        ("hr", "HR & Policies"),
+        ("it", "IT & Devices"),
+        ("payroll", "Payroll & Payslips"),
+        ("facilities", "Facilities / ID Card"),
+        ("other", "Other"),
+    ]
+    PRIORITY_LOW = "low"
+    PRIORITY_MED = "medium"
+    PRIORITY_HIGH = "high"
+    PRIORITY_CHOICES = [
+        (PRIORITY_LOW, "Low"),
+        (PRIORITY_MED, "Medium"),
+        (PRIORITY_HIGH, "High"),
+    ]
+    STATUS_OPEN = "open"
+    STATUS_PROGRESS = "in_progress"
+    STATUS_RESOLVED = "resolved"
+    STATUS_CLOSED = "closed"
+    STATUS_CHOICES = [
+        (STATUS_OPEN, "Open"),
+        (STATUS_PROGRESS, "In progress"),
+        (STATUS_RESOLVED, "Resolved"),
+        (STATUS_CLOSED, "Closed"),
+    ]
+
+    employee = models.ForeignKey(
+        Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="tickets",
+        help_text="Leave blank for general internal request.",
+    )
+    title = models.CharField(max_length=160, help_text="Short summary of the request or issue.")
+    category = models.CharField(max_length=20, choices=CAT_CHOICES, default="hr")
+    priority = models.CharField(max_length=10, choices=PRIORITY_CHOICES, default=PRIORITY_MED)
+    description = models.TextField(blank=True)
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default=STATUS_OPEN, db_index=True)
+    resolution_notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"#{self.pk} {self.title}"
+
+
+class InsuranceSettings(models.Model):
+    """Singleton (pk=1) holding portal-wide Insurance management settings."""
+
+    employees_view_documents = models.BooleanField(
+        "Employees can view documents of policies they are enrolled in", default=True,
+    )
+    employees_manage_dependents = models.BooleanField(
+        "Employees can add and edit their own dependents", default=False,
+        help_text="HR still decides eligibility.",
+    )
+    employees_manage_nominees = models.BooleanField(
+        "Employees can add and edit their own nominees", default=False,
+    )
+    employees_submit_claims = models.BooleanField(
+        "Employees can submit their own claims", default=True,
+    )
+    allow_expired_enrollment = models.BooleanField(
+        "Allow enrollment on expired policies", default=False,
+    )
+    payroll_deduction_name = models.CharField(
+        "Payroll deduction name", max_length=80, blank=True, default="Insurance premium",
+        help_text='Shown on payslips for premium deductions (default "Insurance premium").',
+    )
+
+    @classmethod
+    def get(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+
+class InsuranceEnrollment(models.Model):
+    """Employee enrollment under an InsurancePolicy with dependents, nominees & monthly premium."""
+
+    STATUS_ACTIVE = "active"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_CHOICES = [(STATUS_ACTIVE, "Active"), (STATUS_CANCELLED, "Cancelled")]
+
+    policy = models.ForeignKey(InsurancePolicy, on_delete=models.CASCADE, related_name="enrollments")
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="insurance_enrollments")
+    member_id = models.CharField("Member / Card ID", max_length=60, blank=True)
+    enrolled_date = models.DateField(default=timezone.localdate)
+    employee_premium_monthly = models.DecimalField(
+        "Monthly employee premium", max_digits=10, decimal_places=2, default=0,
+        help_text="Optional monthly deduction share for payroll.",
+    )
+    dependents = models.TextField(blank=True, help_text="Names & relationships (e.g. Spouse - Priya, Son - Aarav).")
+    nominees = models.TextField(blank=True, help_text="Nominee name, relationship, and % share.")
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default=STATUS_ACTIVE, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-enrolled_date", "-id"]
+        unique_together = [("policy", "employee")]
+
+    def __str__(self):
+        return f"{self.employee.name} → {self.policy.policy_number}"
+
+
+class InsuranceClaim(models.Model):
+    """Insurance reimbursement / cashless claim submitted by HR or employee."""
+
+    STATUS_SUBMITTED = "submitted"
+    STATUS_REVIEW = "in_review"
+    STATUS_APPROVED = "approved"
+    STATUS_SETTLED = "settled"
+    STATUS_REJECTED = "rejected"
+    STATUS_CHOICES = [
+        (STATUS_SUBMITTED, "Submitted"),
+        (STATUS_REVIEW, "In review"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_SETTLED, "Settled / Paid"),
+        (STATUS_REJECTED, "Rejected"),
+    ]
+
+    policy = models.ForeignKey(InsurancePolicy, on_delete=models.CASCADE, related_name="claims")
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="insurance_claims")
+    claim_date = models.DateField(default=timezone.localdate)
+    claim_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    approved_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    reason = models.CharField("Hospital / reason", max_length=200)
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default=STATUS_SUBMITTED, db_index=True)
+    notes = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-claim_date", "-id"]
+
+    def __str__(self):
+        return f"{self.employee.name} - ₹{self.claim_amount}"

@@ -372,3 +372,15 @@ class DashboardCelebrationsTests(TestCase):
         self.assertTrue(u.is_staff)
         self.assertFalse(u.is_superuser)
         self.assertEqual(u.staff_profile.role, StaffProfile.ROLE_PAYROLL)
+
+    def test_dashboard_multiple_days_and_custom_range(self):
+        r14 = self.client.get(reverse("dashboard") + "?days=14")
+        self.assertContains(r14, "Attendance – last 14 days")
+        r30 = self.client.get(reverse("dashboard") + "?days=30")
+        self.assertContains(r30, "Attendance – last 30 days")
+        today = timezone.localdate()
+        d_from = (today - dt.timedelta(days=9)).isoformat()
+        d_to = today.isoformat()
+        rc = self.client.get(reverse("dashboard") + f"?days=custom&from={d_from}&to={d_to}")
+        self.assertEqual(rc.status_code, 200)
+        self.assertContains(rc, "to")

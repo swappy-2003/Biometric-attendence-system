@@ -59,7 +59,7 @@ def app_context(request):
         from django.utils import timezone
         from attendance.models import LeaveRequest, RegularizationRequest
         from devices.models import Device, DeviceJob
-        from employees.models import BackgroundCheck, Candidate, InsurancePolicy, LicenceVehicle, Location, Meeting, PerformanceReview
+        from employees.models import BackgroundCheck, Candidate, HelpdeskTicket, InsurancePolicy, LicenceVehicle, Location, Meeting, PerformanceReview
         from payroll.models import ExpenseClaim
         from .models import EmailContact
 
@@ -75,6 +75,7 @@ def app_context(request):
         active_candidates = Candidate.objects.filter(stage__in=[Candidate.STAGE_INTERVIEW, Candidate.STAGE_OFFERED]).count()
         draft_reviews = PerformanceReview.objects.filter(status=PerformanceReview.STATUS_DRAFT).count()
         upcoming_meetings = Meeting.objects.filter(status=Meeting.STATUS_SCHEDULED, scheduled_at__gte=timezone.now()).count()
+        open_tickets = HelpdeskTicket.objects.filter(status__in=[HelpdeskTicket.STATUS_OPEN, HelpdeskTicket.STATUS_PROGRESS]).count()
 
         ctx["nav_counts"] = {
             "leaves": pending_leaves,
@@ -104,6 +105,8 @@ def app_context(request):
             notifs.append({"title": "Draft performance reviews", "count": draft_reviews, "url": reverse("employees:performance_list"), "icon": "bi-trophy", "variant": "info"})
         if upcoming_meetings:
             notifs.append({"title": "Upcoming scheduled meetings", "count": upcoming_meetings, "url": f"{reverse('employees:meetings_list')}?status=scheduled", "icon": "bi-calendar-event", "variant": "primary"})
+        if open_tickets:
+            notifs.append({"title": "Open helpdesk tickets", "count": open_tickets, "url": f"{reverse('employees:helpdesk_list')}?status=open", "icon": "bi-life-preserver", "variant": "warning"})
         ctx["notifications"] = notifs
         ctx["notification_count"] = sum(n["count"] for n in notifs)
 

@@ -801,3 +801,103 @@ class BulkImportAndUpdateTests(TestCase):
         self.client.post(reverse("employees:announcement_delete", args=[a.pk]))
         self.assertFalse(Meeting.objects.filter(pk=m.pk).exists())
         self.assertFalse(Announcement.objects.filter(pk=a.pk).exists())
+
+    def test_offboarding_onboarding_reports_helpdesk_and_selfservice(self):
+        from django.contrib.auth import get_user_model
+        from payroll.models import EmployeeLoan
+        from .models import CompanyAsset, HelpdeskTicket, IssuedLetter
+
+        User = get_user_model()
+        emp_user = User.objects.create_user("staff_emp", "", "Pass12345", is_staff=False)
+        emp = Employee.objects.create(
+            device_user_id="780", name="Exit Staff",
+            status=Employee.STATUS_INACTIVE, bank_account_number="123456", tax_id="ABCDE1234F",
+        )
+        CompanyAsset.objects.create(asset_tag="ID-780", name="Badge", assigned_to=emp, status=CompanyAsset.STATUS_ASSIGNED)
+        EmployeeLoan.objects.create(employee=emp, title="Advance", total_amount=5000, monthly_emi=1000, remaining_amount=3000, start_month=timezone.localdate().replace(day=1))
+
+        # Detail shows Onboarding checklist & Offboarding F&F clearance flags
+        detail = self.client.get(reverse("employees:detail", args=[emp.pk]))
+        self.assertContains(detail, "Offboarding &amp; F&amp;F Clearance")
+        self.assertContains(detail, "ID-780")
+        self.assertContains(detail, "Onboarding checklist")
+
+        # Reports Hub + Excel export
+        rep = self.client.get(reverse("employees:reports_hub"))
+        self.assertContains(rep, "Headcount by Branch")
+        self.assertContains(rep, "How it works:")
+        xlsx_resp = self.client.get(reverse("employees:reports_hub") + "?export=headcount")
+        self.assertEqual(xlsx_resp.status_code, 200)
+        self.assertIn("spreadsheetml", xlsx_resp["Content-Type"])
+
+        # Helpdesk CRUD (staff)
+        emp_active = Employee.objects.create(device_user_id="781", name="Active Requester", user=emp_user, status=Employee.STATUS_ACTIVE)
+        CompanyAsset.objects.create(asset_tag="LAP-781", name="Laptop", assigned_to=emp_active, status=CompanyAsset.STATUS_ASSIGNED)
+        letter = IssuedLetter.objects.create(employee=emp_active, title="Offer Letter", rendered_body="Welcome")
+        self.client.post(reverse("employees:helpdesk_create"), {
+            "employee": emp_active.pk, "title": "ID Card Replacement", "category": "facilities", "priority": "high", "status": "open",
+        })
+        HelpdeskTicket.objects.get(title="ID Card Replacement")
+        self.assertContains(self.client.get(reverse("employees:helpdesk_list")), "ID Card Replacement")
+        self.assertContains(self.client.get(reverse("global_search") + "?q=ID Card"), "ID Card Replacement")
+
+        # Employee self-service records, letter PDF, and helpdesk
+        self.client.force_login(emp_user)
+        rec_resp = self.client.get(reverse("selfservice:records"))
+        self.assertContains(rec_resp, "Offer Letter")
+        self.assertContains(rec_resp, "LAP-781")
+        pdf_resp = self.client.get(reverse("selfservice:letter_pdf", args=[letter.pk]))
+        self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
+        self.client.post(reverse("selfservice:helpdesk"), {
+            "title": "Payslip Query", "category": "payroll", "priority": "medium", "description": "Need May copy",
+        })
+        hd_resp = self.client.get(reverse("selfservice:helpdesk"))
+        self.assertContains(hd_resp, "Payslip Query")
+
+    def test_insurance_hub_enrollments_claims_and_settings(self):
+        import datetime as dt
+        from django.contrib.auth import get_user_model
+        from .models import InsuranceClaim, InsuranceEnrollment, InsurancePolicy, InsuranceSettings
+
+        User = get_user_model()
+        emp_user = User.objects.create_user("ins_emp", "", "Pass12345", is_staff=False)
+        emp = Employee.objects.create(device_user_id="790", name="Insured Staff", user=emp_user, status=Employee.STATUS_ACTIVE)
+        pol = InsurancePolicy.objects.create(
+            policy_number="GRP-2026-1", provider="HDFC ERGO", policy_type="health",
+            expiry_date=timezone.localdate() + dt.timedelta(days=120), status=InsurancePolicy.STATUS_ACTIVE,
+        )
+
+        # Save Insurance Settings
+        self.client.post(reverse("employees:insurance_list") + "?tab=settings", {
+            "employees_view_documents": "on",
+            "employees_manage_dependents": "on",
+            "employees_manage_nominees": "on",
+            "employees_submit_claims": "on",
+            "payroll_deduction_name": "Health Cover",
+        })
+        cfg = InsuranceSettings.get()
+        self.assertTrue(cfg.employees_manage_dependents)
+        self.assertEqual(cfg.payroll_deduction_name, "Health Cover")
+
+        # Enroll employee & add claim
+        self.client.post(reverse("employees:enrollment_create"), {
+            "policy": pol.pk, "employee": emp.pk, "member_id": "MEM-790",
+            "enrolled_date": timezone.localdate().isoformat(), "employee_premium_monthly": "450.00",
+            "dependents": "Spouse", "nominees": "Spouse 100%", "status": InsuranceEnrollment.STATUS_ACTIVE,
+        })
+        self.assertTrue(InsuranceEnrollment.objects.filter(policy=pol, employee=emp).exists())
+
+        for t in ("dashboard", "policies", "enrollments", "claims", "premiums", "renewals", "reports", "settings"):
+            resp = self.client.get(reverse("employees:insurance_list") + f"?tab={t}")
+            self.assertEqual(resp.status_code, 200)
+
+        xlsx = self.client.get(reverse("employees:insurance_list") + "?tab=reports&export=xlsx")
+        self.assertIn("spreadsheetml", xlsx["Content-Type"])
+
+        # Self-service claim submission
+        self.client.force_login(emp_user)
+        self.client.post(reverse("selfservice:records"), {
+            "action": "submit_claim", "policy": pol.pk,
+            "claim_date": timezone.localdate().isoformat(), "claim_amount": "15000.00", "reason": "Hospitalization",
+        })
+        self.assertTrue(InsuranceClaim.objects.filter(employee=emp, reason="Hospitalization").exists())

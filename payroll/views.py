@@ -9,11 +9,12 @@ from django.db import transaction
 from django.db.models import Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from attendance.engine import compute_attendance
-from core.decorators import staff_required
+from core.decorators import safe_next, staff_required
 from core.excel import xlsx_response
 from core.mailer import is_email_configured, send_portal_email
 from core.models import ActivityLog
@@ -340,13 +341,14 @@ def payslip_email(request, pk):
     payslip = get_object_or_404(
         Payslip.objects.select_related("run", "employee", "employee__department", "employee__designation"), pk=pk
     )
+    back = safe_next(request, request.POST.get("next"), reverse("payroll:payslip_detail", args=[payslip.pk]))
     if not is_email_configured():
         messages.error(request, "Email is not configured. Save your Hostinger / SMTP settings in Settings.")
-        return redirect("payroll:payslip_detail", pk=payslip.pk)
+        return redirect(back)
     to = request.POST.get("to", "").strip() or payslip.employee.email
     if not to:
         messages.error(request, f"{payslip.employee.name} has no email address.")
-        return redirect("payroll:payslip_detail", pk=payslip.pk)
+        return redirect(back)
     fname = f"payslip_{payslip.employee.device_user_id}_{payslip.run.month:%Y_%m}.pdf"
     try:
         send_portal_email(
@@ -359,7 +361,7 @@ def payslip_email(request, pk):
         messages.success(request, f"Emailed payslip to {to}.")
     except Exception as exc:
         messages.error(request, f"Could not send email: {exc}")
-    return redirect("payroll:payslip_detail", pk=payslip.pk)
+    return redirect(back)
 
 
 @staff_required

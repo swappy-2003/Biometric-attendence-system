@@ -7,27 +7,153 @@
 {% if theme %}
 <style>:root{--brand:{{ theme.brand }};--brand-dark:{{ theme.brand_dark }};--brand-darker:{{ theme.brand_darker }};--brand-soft:{{ theme.brand_soft }};--sidebar-bg:{{ theme.sidebar_bg }};--bs-primary:{{ theme.brand }};--bs-primary-rgb:{{ theme.brand_rgb }};--bs-link-color:{{ theme.brand_dark }};--bs-link-hover-color:{{ theme.brand_darker }};}</style>
 {% endif %}
+<style>
+  .auth-split{min-height:100vh;display:flex;background:#f8fafc}
+  .auth-hero{
+    flex:1.15;position:relative;overflow:hidden;color:#fff;padding:3rem 3.5rem;
+    display:flex;flex-direction:column;justify-content:space-between;
+    background:
+      radial-gradient(circle at 85% 15%, rgba(255,255,255,.12) 0%, transparent 42%),
+      radial-gradient(circle at 15% 85%, rgba(var(--bs-primary-rgb, 79,154,44),.38) 0%, transparent 50%),
+      linear-gradient(135deg, var(--sidebar-bg, #141a13) 0%, #162235 55%, var(--brand-darker, #274e16) 100%);
+  }
+  .auth-tile{
+    background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);
+    backdrop-filter:blur(8px);border-radius:1rem;padding:1rem 1.1rem;min-width:118px;
+    transition:transform .15s ease, background .15s ease;
+  }
+  .auth-tile:hover{transform:translateY(-2px);background:rgba(255,255,255,.13)}
+  .auth-tile-icon{
+    width:36px;height:36px;border-radius:.65rem;display:grid;place-items:center;
+    font-size:1.1rem;margin-bottom:.6rem;color:#fff;
+  }
+  .auth-panel{
+    flex:1;display:flex;align-items:center;justify-content:center;padding:2rem 1.5rem;
+  }
+  .auth-card{
+    width:100%;max-width:410px;background:#fff;border-radius:1.15rem;overflow:hidden;
+    border:1px solid rgba(15,23,42,.08);
+    box-shadow:0 20px 45px -15px rgba(15,23,42,.12);
+  }
+  .auth-card-bar{height:4px;background:linear-gradient(90deg, var(--brand, #4f9a2c), var(--brand-dark, #3d7a22), #0ea5e9)}
+  .auth-input-group .input-group-text{background:#f8fafc;border-color:#e2e8f0;color:#64748b}
+  .auth-input-group .form-control{border-color:#e2e8f0;padding:.62rem .8rem}
+  .auth-input-group .form-control:focus{box-shadow:none;border-color:var(--brand, #4f9a2c)}
+</style>
 </head>
 <body>
-<div class="login-wrap">
-  <div class="login-card p-3">
-    <div class="text-center mb-4">
-      <div class="d-inline-grid rounded-4 text-white mb-2 overflow-hidden" style="width:64px;height:64px;place-items:center;background:var(--brand);font-size:2rem">{% if company_logo_url %}<img src="{{ company_logo_url }}" alt="{{ company_name }}" style="width:100%;height:100%;object-fit:contain;background:#fff;padding:5px">{% else %}<i class="bi bi-fingerprint"></i>{% endif %}</div>
-      <h1 class="h4 fw-bold mb-0">BioAttend</h1>
-      <div class="text-secondary">{{ company_name|default:"Biometric attendance management" }}</div>
+<div class="auth-split">
+  <section class="auth-hero d-none d-lg-flex">
+    <div class="d-flex align-items-center gap-3">
+      <div class="d-grid rounded-3 overflow-hidden shadow-sm" style="width:46px;height:46px;place-items:center;background:#fff;color:var(--brand);font-size:1.5rem">
+        {% if company_logo_url %}<img src="{{ company_logo_url }}" alt="{{ company_name }}" style="width:100%;height:100%;object-fit:contain;padding:4px">{% else %}<i class="bi bi-fingerprint"></i>{% endif %}
+      </div>
+      <div>
+        <div class="fw-bold fs-5 lh-sm d-flex align-items-center gap-2">
+          <span>BioAttend</span>
+          <span class="badge rounded-pill" style="background:rgba(255,255,255,.16);font-size:.68rem;font-weight:600">HRMS</span>
+        </div>
+        <div class="small text-white-50">{{ company_name|default:"Biometric attendance management" }}</div>
+      </div>
     </div>
-    <div class="card"><div class="card-body p-4">
-      {% if form.non_field_errors %}{% for e in form.non_field_errors %}<div class="alert alert-danger py-2">{% if locked %}{{ e }}{% else %}Invalid username or password.{% endif %}</div>{% endfor %}{% elif form.errors %}<div class="alert alert-danger py-2">Invalid username or password.</div>{% endif %}
-      <form method="post">{% csrf_token %}
-        <div class="mb-3"><label class="form-label">Username</label>
-          <input name="username" class="form-control" autofocus required value="{{ form.username.value|default:'' }}"></div>
-        <div class="mb-3"><label class="form-label">Password</label>
-          <input type="password" name="password" class="form-control" required></div>
-        <input type="hidden" name="next" value="{{ next }}">
-        <button class="btn btn-primary w-100" type="submit"><i class="bi bi-box-arrow-in-right me-1"></i>Sign in</button>
-      </form>
-    </div></div>
-    <p class="text-center text-secondary small mt-3">Employees: sign in with the account given by HR.</p>
-  </div>
+
+    <div class="my-auto py-4" style="max-width:500px">
+      <h1 class="display-6 fw-bold mb-3" style="letter-spacing:-.02em;line-height:1.15">
+        Where great teams check in &amp; grow.
+      </h1>
+      <p class="text-white-50 fs-6 mb-4">
+        People, biometric attendance, leave, and payroll — all in one fast, reliable workspace.
+      </p>
+      <div class="d-flex flex-wrap gap-3">
+        <div class="auth-tile">
+          <div class="auth-tile-icon" style="background:#ef4444"><i class="bi bi-people"></i></div>
+          <div class="small fw-semibold">People</div>
+        </div>
+        <div class="auth-tile">
+          <div class="auth-tile-icon" style="background:#f59e0b"><i class="bi bi-fingerprint"></i></div>
+          <div class="small fw-semibold">Attendance</div>
+        </div>
+        <div class="auth-tile">
+          <div class="auth-tile-icon" style="background:#10b981"><i class="bi bi-airplane"></i></div>
+          <div class="small fw-semibold">Leave</div>
+        </div>
+        <div class="auth-tile">
+          <div class="auth-tile-icon" style="background:#6366f1"><i class="bi bi-cash-stack"></i></div>
+          <div class="small fw-semibold">Payroll</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="small text-white-50">
+      &copy; {% now "Y" %} {{ company_name|default:"BioAttend" }}{% if company_subtitle %} &middot; {{ company_subtitle }}{% endif %}
+    </div>
+  </section>
+
+  <main class="auth-panel">
+    <div style="width:100%;max-width:410px">
+      <div class="text-center mb-4 d-lg-none">
+        <div class="d-inline-grid rounded-4 text-white mb-2 overflow-hidden shadow-sm" style="width:60px;height:60px;place-items:center;background:var(--brand);font-size:1.8rem">
+          {% if company_logo_url %}<img src="{{ company_logo_url }}" alt="{{ company_name }}" style="width:100%;height:100%;object-fit:contain;background:#fff;padding:5px">{% else %}<i class="bi bi-fingerprint"></i>{% endif %}
+        </div>
+        <h2 class="h4 fw-bold mb-0">BioAttend</h2>
+        <div class="text-secondary small">{{ company_name|default:"Biometric attendance management" }}</div>
+      </div>
+
+      <div class="auth-card">
+        <div class="auth-card-bar"></div>
+        <div class="p-4 p-sm-4">
+          <h2 class="h4 fw-bold mb-1">Welcome back</h2>
+          <p class="text-secondary small mb-4">Sign in to your account</p>
+
+          {% if form.non_field_errors %}
+            {% for e in form.non_field_errors %}
+              <div class="alert alert-danger py-2 small">{% if locked %}{{ e }}{% else %}Invalid username or password.{% endif %}</div>
+            {% endfor %}
+          {% elif form.errors %}
+            <div class="alert alert-danger py-2 small">Invalid username or password.</div>
+          {% endif %}
+
+          <form method="post">{% csrf_token %}
+            <div class="mb-3">
+              <label class="form-label small fw-semibold" for="id_username">Username</label>
+              <div class="input-group auth-input-group">
+                <span class="input-group-text"><i class="bi bi-person"></i></span>
+                <input id="id_username" name="username" class="form-control" placeholder="Enter your username" autofocus required value="{{ form.username.value|default:'' }}">
+              </div>
+            </div>
+            <div class="mb-4">
+              <label class="form-label small fw-semibold" for="id_password">Password</label>
+              <div class="input-group auth-input-group">
+                <span class="input-group-text"><i class="bi bi-lock"></i></span>
+                <input id="id_password" type="password" name="password" class="form-control" placeholder="Enter your password" required>
+                <button class="btn btn-outline-secondary" type="button" id="togglePwdBtn" aria-label="Show password" style="border-color:#e2e8f0">
+                  <i class="bi bi-eye" id="togglePwdIcon"></i>
+                </button>
+              </div>
+            </div>
+            <input type="hidden" name="next" value="{{ next }}">
+            <button class="btn btn-primary w-100 py-2 fw-semibold" type="submit">
+              <i class="bi bi-box-arrow-in-right me-1"></i>Sign in
+            </button>
+          </form>
+        </div>
+      </div>
+      <p class="text-center text-secondary small mt-3 mb-0">Employees: sign in with the account given by HR.</p>
+    </div>
+  </main>
 </div>
+<script>
+(function () {
+  var btn = document.getElementById("togglePwdBtn");
+  var pwd = document.getElementById("id_password");
+  var icon = document.getElementById("togglePwdIcon");
+  if (!btn || !pwd) return;
+  btn.addEventListener("click", function () {
+    var show = pwd.type === "password";
+    pwd.type = show ? "text" : "password";
+    icon.className = show ? "bi bi-eye-slash" : "bi bi-eye";
+    btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  });
+})();
+</script>
 </body></html>

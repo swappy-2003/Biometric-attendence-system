@@ -13,6 +13,7 @@
   {% block head %}{% endblock %}
 </head>
 <body{% if desktop_window %} data-desktop-window{% endif %}>
+<script>try{if(localStorage.getItem("sidebarCollapsed")==="1")document.body.classList.add("sidebar-collapsed");}catch(e){}</script>
 {% with url=request.resolver_match.url_name ns=request.resolver_match.namespace %}
 {% if user.is_staff %}
 <aside class="app-sidebar">
@@ -34,6 +35,8 @@
   <a class="nav-link {% if url == 'performance_list' or 'goal_' in url or 'review_' in url %}active{% endif %}" href="{% url 'employees:performance_list' %}"><i class="bi bi-trophy"></i>Performance</a>
   <a class="nav-link {% if url == 'meetings_list' or 'meeting_' in url %}active{% endif %}" href="{% url 'employees:meetings_list' %}"><i class="bi bi-calendar-event"></i>Meetings</a>
   <a class="nav-link {% if url == 'engagement_list' or 'announcement_' in url %}active{% endif %}" href="{% url 'employees:engagement_list' %}"><i class="bi bi-megaphone"></i>Engagement</a>
+  <a class="nav-link {% if 'helpdesk' in url %}active{% endif %}" href="{% url 'employees:helpdesk_list' %}"><i class="bi bi-life-preserver"></i>Helpdesk</a>
+  <a class="nav-link {% if url == 'reports_hub' %}active{% endif %}" href="{% url 'employees:reports_hub' %}"><i class="bi bi-bar-chart-line"></i>Reports Hub</a>
   <div class="nav-section">Devices</div>
   <a class="nav-link {% if ns == 'devices' and url != 'sync_center' and url != 'jobs' and url != 'job_detail' %}active{% endif %}" href="{% url 'devices:list' %}"><i class="bi bi-hdd-network"></i>Devices
     {% if nav_counts.offline_devices %}<span class="badge text-bg-danger">{{ nav_counts.offline_devices }}</span>{% endif %}</a>
@@ -97,6 +100,8 @@
   <a class="nav-link {% if url == 'regularizations' %}active{% endif %}" href="{% url 'selfservice:regularizations' %}"><i class="bi bi-pencil-square"></i>Missed punch</a>
   <a class="nav-link {% if url == 'payslips' %}active{% endif %}" href="{% url 'selfservice:payslips' %}"><i class="bi bi-file-earmark-text"></i>My payslips</a>
   <a class="nav-link {% if url == 'expenses' %}active{% endif %}" href="{% url 'selfservice:expenses' %}"><i class="bi bi-receipt"></i>My expenses</a>
+  <a class="nav-link {% if url == 'records' %}active{% endif %}" href="{% url 'selfservice:records' %}"><i class="bi bi-folder-check"></i>My letters &amp; assets</a>
+  <a class="nav-link {% if url == 'helpdesk' %}active{% endif %}" href="{% url 'selfservice:helpdesk' %}"><i class="bi bi-life-preserver"></i>Helpdesk</a>
 </aside>
 <script>
 /* Keep the sidebar where it was: runs before first paint, so there is no jump. */
@@ -118,7 +123,7 @@
 {% endwith %}
 <div class="app-main">
   <header class="app-topbar">
-    <button class="btn btn-sm btn-light d-lg-none" data-toggle-sidebar><i class="bi bi-list"></i></button>
+    <button class="btn btn-sm btn-light" data-toggle-sidebar title="Minimize or pin sidebar" aria-label="Toggle sidebar"><i class="bi bi-layout-sidebar-inset"></i></button>
     {% if not desktop_window %}
     <button type="button" class="btn btn-sm btn-light" data-back-btn
             data-fallback="{% if user.is_staff %}{% url 'dashboard' %}{% else %}{% url 'selfservice:home' %}{% endif %}"

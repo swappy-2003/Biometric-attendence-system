@@ -6,8 +6,9 @@ from core.images import detect_image_mime, validate_uploaded_image
 from devices.models import Device
 
 from .models import (FINGER_CHOICES, Announcement, BackgroundCheck, Candidate, CompanyAsset, Department,
-                     Designation, Employee, EmployeeDocument, InsurancePolicy, IssuedLetter, JobOpening,
-                     LetterTemplate, LicenceVehicle, Location, Meeting, PerformanceGoal, PerformanceReview)
+                     Designation, Employee, EmployeeDocument, HelpdeskTicket, InsuranceClaim, InsuranceEnrollment,
+                     InsurancePolicy, InsuranceSettings, IssuedLetter, JobOpening, LetterTemplate, LicenceVehicle,
+                     Location, Meeting, PerformanceGoal, PerformanceReview)
 
 
 class EmployeeForm(BootstrapMixin, forms.ModelForm):
@@ -338,6 +339,95 @@ class AnnouncementForm(BootstrapMixin, forms.ModelForm):
         }
 
 
+class HelpdeskTicketForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = HelpdeskTicket
+        fields = ["employee", "title", "category", "priority", "description", "status", "resolution_notes"]
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 3}),
+            "resolution_notes": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+
+
+class SelfServiceTicketForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = HelpdeskTicket
+        fields = ["title", "category", "priority", "description"]
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 3, "placeholder": "Describe your HR / IT / payroll question..."}),
+        }
+
+
+class InsuranceSettingsForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = InsuranceSettings
+        fields = [
+            "employees_view_documents",
+            "employees_manage_dependents",
+            "employees_manage_nominees",
+            "employees_submit_claims",
+            "allow_expired_enrollment",
+            "payroll_deduction_name",
+        ]
+
+
+class InsuranceEnrollmentForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = InsuranceEnrollment
+        fields = [
+            "policy", "employee", "member_id", "enrolled_date",
+            "employee_premium_monthly", "dependents", "nominees", "status",
+        ]
+        widgets = {
+            "enrolled_date": forms.DateInput(attrs={"type": "date"}),
+            "dependents": forms.Textarea(attrs={"rows": 2}),
+            "nominees": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+        cfg = InsuranceSettings.get()
+        if not cfg.allow_expired_enrollment:
+            self.fields["policy"].queryset = InsurancePolicy.objects.filter(status=InsurancePolicy.STATUS_ACTIVE)
+
+
+class InsuranceClaimForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = InsuranceClaim
+        fields = ["policy", "employee", "claim_date", "claim_amount", "approved_amount", "reason", "status", "notes"]
+        widgets = {
+            "claim_date": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+
+
+class SelfServiceClaimForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = InsuranceClaim
+        fields = ["policy", "claim_date", "claim_amount", "reason", "notes"]
+        widgets = {
+            "claim_date": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, employee=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if employee is not None:
+            enrolled_ids = employee.insurance_enrollments.filter(status=InsuranceEnrollment.STATUS_ACTIVE).values_list("policy_id", flat=True)
+            self.fields["policy"].queryset = InsurancePolicy.objects.filter(
+                id__in=list(enrolled_ids) + list(InsurancePolicy.objects.filter(employee=employee).values_list("id", flat=True))
+            )
+
+
 class LicenceVehicleForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = LicenceVehicle
@@ -446,6 +536,95 @@ class AnnouncementForm(BootstrapMixin, forms.ModelForm):
         }
 
 
+class HelpdeskTicketForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = HelpdeskTicket
+        fields = ["employee", "title", "category", "priority", "description", "status", "resolution_notes"]
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 3}),
+            "resolution_notes": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+
+
+class SelfServiceTicketForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = HelpdeskTicket
+        fields = ["title", "category", "priority", "description"]
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 3, "placeholder": "Describe your HR / IT / payroll question..."}),
+        }
+
+
+class InsuranceSettingsForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = InsuranceSettings
+        fields = [
+            "employees_view_documents",
+            "employees_manage_dependents",
+            "employees_manage_nominees",
+            "employees_submit_claims",
+            "allow_expired_enrollment",
+            "payroll_deduction_name",
+        ]
+
+
+class InsuranceEnrollmentForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = InsuranceEnrollment
+        fields = [
+            "policy", "employee", "member_id", "enrolled_date",
+            "employee_premium_monthly", "dependents", "nominees", "status",
+        ]
+        widgets = {
+            "enrolled_date": forms.DateInput(attrs={"type": "date"}),
+            "dependents": forms.Textarea(attrs={"rows": 2}),
+            "nominees": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+        cfg = InsuranceSettings.get()
+        if not cfg.allow_expired_enrollment:
+            self.fields["policy"].queryset = InsurancePolicy.objects.filter(status=InsurancePolicy.STATUS_ACTIVE)
+
+
+class InsuranceClaimForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = InsuranceClaim
+        fields = ["policy", "employee", "claim_date", "claim_amount", "approved_amount", "reason", "status", "notes"]
+        widgets = {
+            "claim_date": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+
+
+class SelfServiceClaimForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = InsuranceClaim
+        fields = ["policy", "claim_date", "claim_amount", "reason", "notes"]
+        widgets = {
+            "claim_date": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, employee=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if employee is not None:
+            enrolled_ids = employee.insurance_enrollments.filter(status=InsuranceEnrollment.STATUS_ACTIVE).values_list("policy_id", flat=True)
+            self.fields["policy"].queryset = InsurancePolicy.objects.filter(
+                id__in=list(enrolled_ids) + list(InsurancePolicy.objects.filter(employee=employee).values_list("id", flat=True))
+            )
+
+
 class BackgroundCheckForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = BackgroundCheck
@@ -551,3 +730,92 @@ class AnnouncementForm(BootstrapMixin, forms.ModelForm):
             "publish_date": forms.DateInput(attrs={"type": "date"}),
             "message": forms.Textarea(attrs={"rows": 4}),
         }
+
+
+class HelpdeskTicketForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = HelpdeskTicket
+        fields = ["employee", "title", "category", "priority", "description", "status", "resolution_notes"]
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 3}),
+            "resolution_notes": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+
+
+class SelfServiceTicketForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = HelpdeskTicket
+        fields = ["title", "category", "priority", "description"]
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 3, "placeholder": "Describe your HR / IT / payroll question..."}),
+        }
+
+
+class InsuranceSettingsForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = InsuranceSettings
+        fields = [
+            "employees_view_documents",
+            "employees_manage_dependents",
+            "employees_manage_nominees",
+            "employees_submit_claims",
+            "allow_expired_enrollment",
+            "payroll_deduction_name",
+        ]
+
+
+class InsuranceEnrollmentForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = InsuranceEnrollment
+        fields = [
+            "policy", "employee", "member_id", "enrolled_date",
+            "employee_premium_monthly", "dependents", "nominees", "status",
+        ]
+        widgets = {
+            "enrolled_date": forms.DateInput(attrs={"type": "date"}),
+            "dependents": forms.Textarea(attrs={"rows": 2}),
+            "nominees": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+        cfg = InsuranceSettings.get()
+        if not cfg.allow_expired_enrollment:
+            self.fields["policy"].queryset = InsurancePolicy.objects.filter(status=InsurancePolicy.STATUS_ACTIVE)
+
+
+class InsuranceClaimForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = InsuranceClaim
+        fields = ["policy", "employee", "claim_date", "claim_amount", "approved_amount", "reason", "status", "notes"]
+        widgets = {
+            "claim_date": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+
+
+class SelfServiceClaimForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = InsuranceClaim
+        fields = ["policy", "claim_date", "claim_amount", "reason", "notes"]
+        widgets = {
+            "claim_date": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, employee=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if employee is not None:
+            enrolled_ids = employee.insurance_enrollments.filter(status=InsuranceEnrollment.STATUS_ACTIVE).values_list("policy_id", flat=True)
+            self.fields["policy"].queryset = InsurancePolicy.objects.filter(
+                id__in=list(enrolled_ids) + list(InsurancePolicy.objects.filter(employee=employee).values_list("id", flat=True))
+            )

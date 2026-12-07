@@ -52,6 +52,59 @@
       {% if employee.address %}<p class="small text-secondary mt-3 mb-0"><strong>Address:</strong> {{ employee.address|linebreaksbr }}</p>{% endif %}
       {% if employee.notes %}<p class="small mt-2 mb-0">{{ employee.notes|linebreaksbr }}</p>{% endif %}</div></div>
 
+    {% if offboarding.show %}
+    <div class="card mb-3 border-{% if offboarding.all_clear %}success{% else %}warning{% endif %}">
+      <div class="card-header d-flex align-items-center bg-soft-{% if offboarding.all_clear %}success{% else %}warning{% endif %}">
+        <i class="bi bi-box-arrow-right me-1"></i><strong>Offboarding &amp; F&amp;F Clearance</strong>
+        <span class="badge ms-auto {% if offboarding.all_clear %}bg-success{% else %}bg-warning text-dark{% endif %}">
+          {% if offboarding.all_clear %}Cleared{% else %}Action needed{% endif %}
+        </span>
+      </div>
+      <ul class="list-group list-group-flush small">
+        <li class="list-group-item d-flex align-items-center justify-content-between">
+          <span>
+            <i class="bi {% if not offboarding.unreturned_assets %}bi-check-circle-fill text-success{% else %}bi-exclamation-triangle-fill text-danger{% endif %} me-1"></i>
+            Company assets returned
+            {% if offboarding.unreturned_assets %}<div class="text-danger">Unreturned: {% for a in offboarding.unreturned_assets %}{{ a.asset_tag }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+          </span>
+          {% if offboarding.unreturned_assets %}<a href="{% url 'employees:asset_list' %}">Assets</a>{% endif %}
+        </li>
+        <li class="list-group-item d-flex align-items-center justify-content-between">
+          <span>
+            <i class="bi {% if not offboarding.open_loans %}bi-check-circle-fill text-success{% else %}bi-exclamation-triangle-fill text-danger{% endif %} me-1"></i>
+            Loans &amp; advances settled
+            {% if offboarding.open_loans %}<div class="text-danger">Outstanding balance: ₹{{ offboarding.open_loan_total|floatformat:2 }}</div>{% endif %}
+          </span>
+          {% if offboarding.open_loans %}<a href="{% url 'payroll:loan_list' %}">Loans</a>{% endif %}
+        </li>
+        <li class="list-group-item d-flex align-items-center justify-content-between">
+          <span>
+            <i class="bi {% if offboarding.relieving_issued %}bi-check-circle-fill text-success{% else %}bi-clock text-warning{% endif %} me-1"></i>
+            Experience / Relieving letter
+          </span>
+          {% if not offboarding.relieving_issued %}<a href="{% url 'employees:issue_letter' employee.pk %}">Issue letter</a>{% endif %}
+        </li>
+      </ul>
+    </div>
+    {% endif %}
+
+    <div class="card mb-3">
+      <div class="card-header d-flex align-items-center">
+        <i class="bi bi-list-check me-1"></i>Onboarding checklist
+      </div>
+      <ul class="list-group list-group-flush small">
+        {% for label, done, hint in onboarding_checks %}
+        <li class="list-group-item d-flex align-items-center gap-2">
+          <i class="bi {% if done %}bi-check-circle-fill text-success{% else %}bi-circle text-secondary{% endif %}"></i>
+          <div class="flex-grow-1">
+            <div class="{% if done %}text-decoration-line-through text-secondary{% else %}fw-semibold{% endif %}">{{ label }}</div>
+            {% if not done %}<div class="text-secondary" style="font-size:.75rem">{{ hint }}</div>{% endif %}
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+
     <div class="card mb-3">
       <div class="card-header d-flex align-items-center">
         <i class="bi bi-airplane me-1"></i>Leave balances ({{ today.year }})

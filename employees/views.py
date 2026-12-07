@@ -22,11 +22,13 @@ from devices.models import Device, DeviceJob, DeviceUserLink
 
 from .forms import (AnnouncementForm, BackgroundCheckForm, CandidateForm, CompanyAssetForm, DepartmentForm,
                     DesignationForm, EmployeeDocumentForm, EmployeeForm, EmployeeImportForm, EnrollForm,
-                    InsurancePolicyForm, IssueLetterForm, JobOpeningForm, LetterTemplateForm, LicenceVehicleForm,
+                    HelpdeskTicketForm, InsuranceClaimForm, InsuranceEnrollmentForm, InsurancePolicyForm,
+                    InsuranceSettingsForm, IssueLetterForm, JobOpeningForm, LetterTemplateForm, LicenceVehicleForm,
                     LocationForm, LoginAccountForm, MeetingForm, PerformanceGoalForm, PerformanceReviewForm)
 from .models import (Announcement, BackgroundCheck, Candidate, CompanyAsset, Department, Designation, Employee,
-                     EmployeeDocument, FingerprintTemplate, InsurancePolicy, IssuedLetter, JobOpening, LetterTemplate,
-                     LicenceVehicle, Location, Meeting, PerformanceGoal, PerformanceReview, RemovedDeviceUser)
+                     EmployeeDocument, FingerprintTemplate, HelpdeskTicket, InsuranceClaim, InsuranceEnrollment,
+                     InsurancePolicy, InsuranceSettings, IssuedLetter, JobOpening, LetterTemplate, LicenceVehicle,
+                     Location, Meeting, PerformanceGoal, PerformanceReview, RemovedDeviceUser)
 from .services import DeleteBlocked, delete_employees, forget_removed, import_employees_from_file, link_orphan_punches, restore_employee
 
 
@@ -116,6 +118,14 @@ def employee_form(request, pk=None):
         ActivityLog.log(request, "Employee " + ("updated" if pk else "created"), employee,
                         ", ".join(form.changed_data))
         messages.success(request, f"Employee {employee.name} saved.")
+        if employee.status == Employee.STATUS_INACTIVE:
+            unreturned = employee.assets.filter(status=CompanyAsset.STATUS_ASSIGNED).count()
+            open_loans = employee.loans.filter(status="active", remaining_amount__gt=0).count()
+            if unreturned or open_loans:
+                messages.warning(
+                    request,
+                    f"Offboarding check: {employee.name} still has {unreturned} unreturned asset(s) and {open_loans} active loan/advance(s). Review the F&F Clearance Checklist below.",
+                )
         device_fields = {"name", "card_number", "device_password", "privilege", "status", "sync_to_all_devices", "devices"}
         if not pk or device_fields & set(form.changed_data):
             _queue_push(request, employee)
@@ -139,6 +149,32 @@ def employee_detail(request, pk):
     for d in Device.objects.all():
         device_rows.append({"device": d, "link": links.get(d.pk), "target": d.pk in targets})
     from attendance.views import leave_balances
+    from payroll.models import EmployeeLoan, EmployeeSalary
+
+    has_salary = EmployeeSalary.objects.filter(employee=employee).exists()
+    onboarding_checks = [
+        ("Biometric fingerprint enrolled", employee.fingerprints.exists(), "Enroll on a biometric device"),
+        ("Background check initiated", employee.background_checks.exists(), "Add under Background checks"),
+        ("Bank account & PAN collected", bool(employee.bank_account_number and employee.tax_id), "Update in Edit profile"),
+        ("ID card / company asset issued", employee.assets.exists(), "Assign under Assets"),
+        ("Salary structure assigned", has_salary, "Assign under Employee salaries"),
+    ]
+
+    unreturned_assets = list(employee.assets.filter(status=CompanyAsset.STATUS_ASSIGNED))
+    open_loans = list(employee.loans.filter(status=EmployeeLoan.STATUS_ACTIVE, remaining_amount__gt=0))
+    open_loan_total = sum((l.remaining_amount for l in open_loans), 0)
+    relieving_issued = employee.issued_letters.filter(
+        Q(template__category="experience") | Q(title__icontains="relieving") | Q(title__icontains="experience")
+    ).exists()
+    offboarding = {
+        "show": employee.status == Employee.STATUS_INACTIVE or bool(employee.exit_date),
+        "unreturned_assets": unreturned_assets,
+        "open_loans": open_loans,
+        "open_loan_total": open_loan_total,
+        "relieving_issued": relieving_issued,
+        "all_clear": (not unreturned_assets and not open_loans and relieving_issued),
+    }
+
     return render(request, "employees/detail.html", {
         "employee": employee,
         "today": today,
@@ -159,6 +195,8 @@ def employee_detail(request, pk):
         "documents": employee.documents.all(),
         "assets": employee.assets.all(),
         "doc_form": EmployeeDocumentForm(),
+        "onboarding_checks": onboarding_checks,
+        "offboarding": offboarding,
     })
 
 
@@ -782,22 +820,121 @@ def asset_delete(request, pk):
     return redirect("employees:asset_list")
 
 
-# ---------------------------------------------------------------- insurance policies
+# ---------------------------------------------------------------- insurance policies & hub
 @staff_required
 def insurance_list(request):
+    from django.db.models import Sum
+
+    tab = request.GET.get("tab", "policies")
     status = request.GET.get("status", "all")
-    qs = InsurancePolicy.objects.select_related("employee")
     active_loc = str(request.session.get("active_location", "") or "")
+    cutoff = timezone.localdate() + dt.timedelta(days=30)
+
+    policies_qs = InsurancePolicy.objects.select_related("employee")
+    enrollments_qs = InsuranceEnrollment.objects.select_related("policy", "employee")
+    claims_qs = InsuranceClaim.objects.select_related("policy", "employee")
     if active_loc.isdigit():
-        qs = qs.filter(Q(employee__location_id=int(active_loc)) | Q(employee__isnull=True))
+        policies_qs = policies_qs.filter(Q(employee__location_id=int(active_loc)) | Q(employee__isnull=True))
+        enrollments_qs = enrollments_qs.filter(employee__location_id=int(active_loc))
+        claims_qs = claims_qs.filter(employee__location_id=int(active_loc))
+
     if status == "expiring":
-        cutoff = timezone.localdate() + dt.timedelta(days=30)
-        qs = qs.filter(status=InsurancePolicy.STATUS_ACTIVE, expiry_date__lte=cutoff)
+        policies = policies_qs.filter(status=InsurancePolicy.STATUS_ACTIVE, expiry_date__lte=cutoff)
     elif status != "all":
-        qs = qs.filter(status=status)
+        policies = policies_qs.filter(status=status)
+    else:
+        policies = policies_qs
+
+    cfg = InsuranceSettings.get()
+    settings_form = InsuranceSettingsForm(request.POST or None, instance=cfg)
+    if request.method == "POST" and tab == "settings" and settings_form.is_valid():
+        obj = settings_form.save(commit=False)
+        if not (obj.payroll_deduction_name or "").strip():
+            obj.payroll_deduction_name = "Insurance premium"
+        obj.save()
+        ActivityLog.log(request, "Insurance settings updated")
+        messages.success(request, "Insurance settings saved.")
+        return redirect(f"{reverse('employees:insurance_list')}?tab=settings")
+
+    if tab == "reports" and request.GET.get("export") == "xlsx":
+        rows = [
+            [p.policy_number, p.provider, p.get_policy_type_display(),
+             p.employee.name if p.employee else "Company / Group",
+             float(p.coverage_amount), float(p.premium_amount), p.expiry_date.isoformat(), p.get_status_display()]
+            for p in policies_qs
+        ]
+        return xlsx_response(
+            "insurance_policies_report.xlsx", "Insurance",
+            ["Policy #", "Provider", "Type", "Employee", "Coverage", "Premium", "Expiry", "Status"], rows,
+        )
+
+    renewals = policies_qs.filter(status=InsurancePolicy.STATUS_ACTIVE, expiry_date__lte=cutoff)
+    stats = {
+        "policy_count": policies_qs.filter(status=InsurancePolicy.STATUS_ACTIVE).count(),
+        "enrollment_count": enrollments_qs.filter(status=InsuranceEnrollment.STATUS_ACTIVE).count(),
+        "open_claims": claims_qs.filter(status__in=[InsuranceClaim.STATUS_SUBMITTED, InsuranceClaim.STATUS_REVIEW]).count(),
+        "renewal_count": renewals.count(),
+        "total_premium": policies_qs.filter(status=InsurancePolicy.STATUS_ACTIVE).aggregate(s=Sum("premium_amount"))["s"] or 0,
+        "monthly_emp_deduction": enrollments_qs.filter(status=InsuranceEnrollment.STATUS_ACTIVE).aggregate(s=Sum("employee_premium_monthly"))["s"] or 0,
+    }
     return render(request, "employees/insurance_list.html", {
-        "policies": qs, "status": status, "statuses": InsurancePolicy.STATUS_CHOICES,
+        "tab": tab,
+        "policies": policies,
+        "enrollments": enrollments_qs,
+        "claims": claims_qs,
+        "renewals": renewals,
+        "stats": stats,
+        "ins_settings": cfg,
+        "settings_form": settings_form,
+        "status": status,
+        "statuses": InsurancePolicy.STATUS_CHOICES,
     })
+
+
+@staff_required
+def enrollment_form(request, pk=None):
+    obj = get_object_or_404(InsuranceEnrollment, pk=pk) if pk else None
+    form = InsuranceEnrollmentForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        en = form.save()
+        ActivityLog.log(request, "Insurance enrollment saved", en.employee.name, en.policy.policy_number)
+        messages.success(request, f"Saved enrollment for '{en.employee.name}'.")
+        return redirect(f"{reverse('employees:insurance_list')}?tab=enrollments")
+    return render(request, "employees/enrollment_form.html", {"form": form, "obj": obj})
+
+
+@staff_required
+@require_POST
+def enrollment_delete(request, pk):
+    en = get_object_or_404(InsuranceEnrollment, pk=pk)
+    label = f"{en.employee.name} ({en.policy.policy_number})"
+    en.delete()
+    ActivityLog.log(request, "Insurance enrollment deleted", label)
+    messages.success(request, f"Deleted enrollment '{label}'.")
+    return redirect(f"{reverse('employees:insurance_list')}?tab=enrollments")
+
+
+@staff_required
+def claim_form(request, pk=None):
+    obj = get_object_or_404(InsuranceClaim, pk=pk) if pk else None
+    form = InsuranceClaimForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        cl = form.save()
+        ActivityLog.log(request, "Insurance claim saved", cl.employee.name, f"₹{cl.claim_amount}")
+        messages.success(request, f"Saved insurance claim for '{cl.employee.name}'.")
+        return redirect(f"{reverse('employees:insurance_list')}?tab=claims")
+    return render(request, "employees/claim_form.html", {"form": form, "obj": obj})
+
+
+@staff_required
+@require_POST
+def claim_delete(request, pk):
+    cl = get_object_or_404(InsuranceClaim, pk=pk)
+    label = f"{cl.employee.name} (₹{cl.claim_amount})"
+    cl.delete()
+    ActivityLog.log(request, "Insurance claim deleted", label)
+    messages.success(request, f"Deleted claim '{label}'.")
+    return redirect(f"{reverse('employees:insurance_list')}?tab=claims")
 
 
 @staff_required
@@ -1177,3 +1314,125 @@ def announcement_delete(request, pk):
     ActivityLog.log(request, "Announcement deleted", title)
     messages.success(request, f"Deleted announcement '{title}'.")
     return redirect("employees:engagement_list")
+
+
+# ---------------------------------------------------------------- helpdesk
+@staff_required
+def helpdesk_list(request):
+    status = request.GET.get("status", "all")
+    active_loc = str(request.session.get("active_location", "") or "")
+    qs = HelpdeskTicket.objects.select_related("employee")
+    if active_loc.isdigit():
+        qs = qs.filter(Q(employee__location_id=int(active_loc)) | Q(employee__isnull=True))
+    if status != "all":
+        qs = qs.filter(status=status)
+    return render(request, "employees/helpdesk_list.html", {
+        "tickets": qs, "status": status, "statuses": HelpdeskTicket.STATUS_CHOICES,
+    })
+
+
+@staff_required
+def helpdesk_form(request, pk=None):
+    obj = get_object_or_404(HelpdeskTicket, pk=pk) if pk else None
+    form = HelpdeskTicketForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        t = form.save()
+        ActivityLog.log(request, "Helpdesk ticket saved", f"#{t.pk}", t.title)
+        messages.success(request, f"Saved ticket #{t.pk}: '{t.title}'.")
+        return redirect("employees:helpdesk_list")
+    return render(request, "employees/helpdesk_form.html", {"form": form, "obj": obj})
+
+
+@staff_required
+@require_POST
+def helpdesk_delete(request, pk):
+    t = get_object_or_404(HelpdeskTicket, pk=pk)
+    title = t.title
+    t.delete()
+    ActivityLog.log(request, "Helpdesk ticket deleted", title)
+    messages.success(request, f"Deleted ticket '{title}'.")
+    return redirect("employees:helpdesk_list")
+
+
+# ---------------------------------------------------------------- unified reports hub
+@staff_required
+def reports_hub(request):
+    from django.db.models import Sum
+    from payroll.models import PayrollRun, Payslip
+
+    today = timezone.localdate()
+    in_60 = today + dt.timedelta(days=60)
+    active_loc = str(request.session.get("active_location", "") or "")
+
+    emp_qs = Employee.objects.filter(status=Employee.STATUS_ACTIVE).select_related("location", "department")
+    if active_loc.isdigit():
+        emp_qs = emp_qs.filter(location_id=int(active_loc))
+
+    headcount_rows = list(
+        emp_qs.values("location__name", "department__name").annotate(total=Count("id")).order_by("location__name", "department__name")
+    )
+
+    # Probation due in next 60 days + upcoming birthdays/anniversaries in next 30 days
+    probation_due = list(emp_qs.filter(probation_end_date__isnull=False, probation_end_date__gte=today, probation_end_date__lte=in_60).order_by("probation_end_date"))
+    celebrations = []
+    for e in emp_qs:
+        for kind, src in (("Birthday", e.birthday), ("Work Anniversary", e.join_date)):
+            if not src:
+                continue
+            try:
+                nxt = src.replace(year=today.year)
+            except ValueError:
+                nxt = src.replace(year=today.year, day=28)
+            if nxt < today:
+                try:
+                    nxt = src.replace(year=today.year + 1)
+                except ValueError:
+                    nxt = src.replace(year=today.year + 1, day=28)
+            if 0 <= (nxt - today).days <= 30:
+                celebrations.append({"employee": e, "kind": kind, "date": nxt})
+    celebrations.sort(key=lambda x: x["date"])
+
+    # Expiring insurance & licences/vehicles in next 60 days (or overdue)
+    exp_ins = list(InsurancePolicy.objects.filter(status=InsurancePolicy.STATUS_ACTIVE, expiry_date__lte=in_60).select_related("employee"))
+    exp_lv = list(LicenceVehicle.objects.filter(status=LicenceVehicle.STATUS_ACTIVE, expiry_date__isnull=False, expiry_date__lte=in_60).select_related("employee"))
+
+    # Latest payroll run department cost
+    latest_run = PayrollRun.objects.order_by("-month").first()
+    payroll_dept_rows = []
+    if latest_run:
+        p_qs = Payslip.objects.filter(run=latest_run)
+        if active_loc.isdigit():
+            p_qs = p_qs.filter(employee__location_id=int(active_loc))
+        payroll_dept_rows = list(
+            p_qs.values("employee__department__name").annotate(
+                headcount=Count("id"),
+                gross=Sum("gross_earnings"),
+                net=Sum("net_pay"),
+            ).order_by("employee__department__name")
+        )
+
+    export = request.GET.get("export", "").strip()
+    if export == "headcount":
+        rows = [[r["location__name"] or "Unassigned", r["department__name"] or "Unassigned", r["total"]] for r in headcount_rows]
+        return xlsx_response("headcount_by_branch_dept.xlsx", "Headcount", ["Branch / Location", "Department", "Active Staff"], rows)
+    if export == "celebrations":
+        rows = [[e.device_user_id, e.name, "Probation End", e.probation_end_date.isoformat()] for e in probation_due]
+        rows += [[c["employee"].device_user_id, c["employee"].name, c["kind"], c["date"].isoformat()] for c in celebrations]
+        return xlsx_response("probation_and_celebrations.xlsx", "Milestones", ["Employee ID", "Name", "Milestone", "Date"], rows)
+    if export == "expiring":
+        rows = [["Insurance", p.policy_number, p.provider, p.employee.name if p.employee else "Company", p.expiry_date.isoformat()] for p in exp_ins]
+        rows += [[lv.get_record_type_display(), lv.identifier, lv.title, lv.employee.name if lv.employee else "—", lv.expiry_date.isoformat()] for lv in exp_lv]
+        return xlsx_response("expiring_compliance.xlsx", "Expiring", ["Category", "ID / Policy #", "Title / Provider", "Employee", "Expiry Date"], rows)
+    if export == "payroll_cost":
+        rows = [[r["employee__department__name"] or "Unassigned", r["headcount"], float(r["gross"] or 0), float(r["net"] or 0)] for r in payroll_dept_rows]
+        return xlsx_response("department_payroll_cost.xlsx", "Payroll Cost", ["Department", "Employees", "Total Gross", "Total Net Pay"], rows)
+
+    return render(request, "employees/reports_hub.html", {
+        "headcount_rows": headcount_rows,
+        "probation_due": probation_due,
+        "celebrations": celebrations,
+        "exp_ins": exp_ins,
+        "exp_lv": exp_lv,
+        "latest_run": latest_run,
+        "payroll_dept_rows": payroll_dept_rows,
+    })

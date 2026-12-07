@@ -6,6 +6,7 @@
   <div class="actions no-print">
     <a class="btn btn-light" href="?{% query_replace month=prev_month|date:'Y-m' %}"><i class="bi bi-chevron-left"></i></a>
     <a class="btn btn-light" href="?{% query_replace month=next_month|date:'Y-m' %}"><i class="bi bi-chevron-right"></i></a>
+    <button type="button" class="btn btn-outline-secondary" id="togglePunchDetails" aria-pressed="false" title="Toggle a row below each employee showing daily In time, Out time, and Total hours"><i class="bi bi-clock-history me-1"></i><span>Show In / Out &amp; Hours</span></button>
     <button class="btn btn-light" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
     <a class="btn btn-light" href="?{% query_replace export='xlsx' %}"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
     <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#emailReportModal"><i class="bi bi-envelope me-1"></i>Email</button></div></div>
@@ -23,7 +24,45 @@
     <td class="name"><a href="{% url 'attendance:employee_card' e.pk %}?month={{ first|date:'Y-m' }}">{{ e.name|truncatechars:24 }}</a> <span class="text-secondary mono">{{ e.device_user_id }}</span></td>
     {% for r in recs %}<td title="{{ r.date|date:'d M' }}: {{ r.label }}{% if r.first_in %} {{ r.first_in|hm }}{% endif %}{% if r.last_out %}-{{ r.last_out|hm }}{% endif %}">{% if r.status %}<span class="st st-{{ r.status }} {% if r.is_late %}st-late{% endif %} {% if r.out_missing %}st-missing{% endif %}">{{ r.code }}</span>{% endif %}</td>{% endfor %}
     <td class="fw-semibold">{{ s.present_days }}</td><td>{{ s.A|default:0 }}</td><td>{{ s.L|default:0 }}</td><td>{{ s.late }}</td><td class="{% if s.out_missing %}text-danger fw-semibold{% endif %}">{{ s.out_missing|default:0 }}</td><td>{{ s.worked }}</td></tr>
+  <tr class="punch-detail-row d-none" style="background:#f8fafc">
+    <td class="name small text-secondary ps-3">In / Out / Hrs</td>
+    {% for r in recs %}
+      <td class="text-center align-top py-1" style="line-height:1.15">
+        {% if r.first_in or r.last_out or r.worked %}
+          {% if r.first_in %}<div class="mono text-success" style="font-size:.65rem" title="In">{{ r.first_in|hm }}</div>{% endif %}
+          {% if r.last_out %}<div class="mono text-danger" style="font-size:.65rem" title="Out">{{ r.last_out|hm }}</div>{% endif %}
+          {% if r.worked %}<div class="mono fw-semibold text-dark" style="font-size:.65rem" title="Worked hours">{{ r.worked }}</div>{% endif %}
+        {% else %}
+          <span class="text-secondary" style="font-size:.65rem">—</span>
+        {% endif %}
+      </td>
+    {% endfor %}
+    <td colspan="6" class="small text-secondary text-end pe-2">Total: <span class="mono fw-semibold text-dark">{{ s.worked }}</span></td>
+  </tr>
   {% empty %}<tr><td colspan="40"><div class="empty-state">No employees.</div></td></tr>{% endfor %}</tbody>
 </table></div></div>
 {% include "attendance/_email_report_modal.html" %}
+<script>
+(function () {
+  var btn = document.getElementById("togglePunchDetails");
+  if (!btn) return;
+  var label = btn.querySelector("span");
+  function apply(show) {
+    document.querySelectorAll(".punch-detail-row").forEach(function (tr) {
+      tr.classList.toggle("d-none", !show);
+    });
+    btn.setAttribute("aria-pressed", show ? "true" : "false");
+    btn.classList.toggle("btn-primary", show);
+    btn.classList.toggle("btn-outline-secondary", !show);
+    if (label) label.textContent = show ? "Hide In / Out & Hours" : "Show In / Out & Hours";
+    try { sessionStorage.setItem("monthlyShowDetails", show ? "1" : "0"); } catch (e) {}
+  }
+  btn.addEventListener("click", function () {
+    apply(btn.getAttribute("aria-pressed") !== "true");
+  });
+  try {
+    if (sessionStorage.getItem("monthlyShowDetails") === "1") apply(true);
+  } catch (e) {}
+})();
+</script>
 {% endblock %}
