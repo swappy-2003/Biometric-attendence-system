@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Licences &amp; vehicles{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Licences &amp; vehicles</h1>
+    <div class="text-secondary">Track staff driving/medical licences and company vehicles with renewal dates.</div></div>
+  <div class="actions">
+    <a class="btn btn-primary" href="{% url 'employees:licence_vehicle_create' %}"><i class="bi bi-plus-lg me-1"></i>Add record</a>
+  </div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>How it works:</strong> Use <strong>Licence / Certification</strong> for staff credentials (driving licence, NMC/nursing registration) and <strong>Company Vehicle</strong> for ambulances or fleet cars. Records expiring within <strong>30 days</strong> or overdue are flagged here and in the top-bar <strong>Notifications</strong> bell.
+  </div>
+</div>
+
+<div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
+  <div class="d-flex flex-wrap gap-1">
+    <a class="btn btn-sm {% if rtype == 'all' %}btn-dark{% else %}btn-light{% endif %}" href="?type=all&status={{ status }}">All types</a>
+    {% for k, label in record_types %}
+      <a class="btn btn-sm {% if rtype == k %}btn-dark{% else %}btn-light{% endif %}" href="?type={{ k }}&status={{ status }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+  <div class="d-flex flex-wrap gap-1">
+    <a class="btn btn-sm {% if status == 'all' %}btn-primary{% else %}btn-light{% endif %}" href="?type={{ rtype }}&status=all">All</a>
+    <a class="btn btn-sm {% if status == 'expiring' %}btn-warning{% else %}btn-light{% endif %}" href="?type={{ rtype }}&status=expiring">Expiring / Overdue (30d)</a>
+    {% for k, label in statuses %}
+      <a class="btn btn-sm {% if status == k %}btn-primary{% else %}btn-light{% endif %}" href="?type={{ rtype }}&status={{ k }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Type</th><th>Title &amp; ID</th><th>Employee / Driver</th><th>Authority</th><th>Expiry</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+      {% for r in records %}
+        <tr>
+          <td class="small">{% if r.record_type == 'vehicle' %}<span class="badge bg-soft-info">Vehicle</span>{% else %}<span class="badge bg-soft-primary">Licence</span>{% endif %}</td>
+          <td><div class="fw-semibold">{{ r.title }}</div><div class="small text-secondary mono">{{ r.identifier }}</div></td>
+          <td class="small">{% if r.employee %}<a href="{{ r.employee.get_absolute_url }}">{{ r.employee.name }}</a>{% else %}—{% endif %}</td>
+          <td class="small">{{ r.issuing_authority|default:"—" }}</td>
+          <td class="small">
+            {% if r.expiry_date %}{{ r.expiry_date|date:"d M Y" }}{% else %}—{% endif %}
+            {% if r.is_overdue %}<span class="badge bg-soft-danger ms-1">Overdue</span>
+            {% elif r.is_expiring_soon %}<span class="badge bg-soft-warning ms-1">Expiring soon</span>{% endif %}
+            {% if r.insurance_expiry %}<div class="text-secondary">Ins: {{ r.insurance_expiry|date:"d M Y" }}</div>{% endif %}
+          </td>
+          <td>
+            {% if r.status == 'active' %}<span class="badge bg-soft-success">Active</span>
+            {% elif r.status == 'expired' %}<span class="badge bg-soft-danger">Expired</span>
+            {% elif r.status == 'suspended' %}<span class="badge bg-soft-warning">Suspended</span>
+            {% else %}<span class="badge bg-soft-secondary">Retired</span>{% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:licence_vehicle_edit' r.pk %}">Edit</a>
+            <form method="post" action="{% url 'employees:licence_vehicle_delete' r.pk %}" class="d-inline" data-confirm="Delete '{{ r.title }} ({{ r.identifier }})'?" data-confirm-variant="danger">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7"><div class="empty-state"><i class="bi bi-car-front"></i>No licences or vehicles recorded yet.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

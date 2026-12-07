@@ -199,6 +199,32 @@ def device_reboot(request, pk):
 
 @staff_required
 @require_POST
+def device_test_voice(request, pk):
+    """Beta: play a built-in voice prompt or beep on the device immediately."""
+    from .drivers import DeviceError, open_session
+    device = get_object_or_404(Device, pk=pk)
+    try:
+        idx = int(request.POST.get("index", "0"))
+    except (TypeError, ValueError):
+        idx = 0
+    idx = max(0, min(30, idx))
+    labels = {0: 'Voice "Thank You"', 24: "Standard Beep"}
+    sound_label = labels.get(idx, f"Sound #{idx}")
+    try:
+        with open_session(device, timeout=10) as s:
+            s.test_voice(idx)
+        ActivityLog.log(request, "Device: test voice/beep (Beta)", device, sound_label)
+        messages.success(request, f"Played {sound_label} on {device.name}.")
+    except DeviceError as exc:
+        messages.error(request, f"Could not play sound on {device.name}: {exc}")
+    next_url = request.POST.get("next") or request.META.get("HTTP_REFERER")
+    if next_url and next_url.startswith("/"):
+        return redirect(next_url)
+    return redirect(device)
+
+
+@staff_required
+@require_POST
 def device_clear_attendance(request, pk):
     """Manual only: delete the attendance records on the device after they are all safely in the portal."""
     device = get_object_or_404(Device, pk=pk)

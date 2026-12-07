@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Recruitment{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Recruitment</h1>
+    <div class="text-secondary">Manage open job requisitions, track candidate stages, and convert hires into employees.</div></div>
+  <div class="actions">
+    <a class="btn btn-outline-primary" href="{% url 'employees:job_create' %}"><i class="bi bi-briefcase me-1"></i>New job opening</a>
+    <a class="btn btn-primary" href="{% url 'employees:candidate_create' %}"><i class="bi bi-person-plus me-1"></i>Add candidate</a>
+  </div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>How it works:</strong> Create a <strong>Job opening</strong> first, then add <strong>Candidates</strong> and move them through stages (<em>Applied → Screening → Interview → Offered → Hired</em>). When a candidate is ready to join, click <strong>Hire</strong> to automatically create their Employee profile with the next available biometric ID.
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span class="fw-semibold">Job openings</span>
+    <span class="small text-secondary">{{ jobs|length }} total</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Role</th><th>Department / Branch</th><th>Type</th><th>Openings</th><th>Candidates</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+      {% for j in jobs %}
+        <tr>
+          <td><a class="fw-semibold" href="?job={{ j.pk }}&stage={{ stage }}">{{ j.title }}</a></td>
+          <td class="small">{{ j.department.name|default:"—" }}{% if j.location %} · {{ j.location.name }}{% endif %}</td>
+          <td class="small">{{ j.get_employment_type_display }}</td>
+          <td class="small mono">{{ j.openings_count }}</td>
+          <td class="small"><a href="?job={{ j.pk }}&stage=all">{{ j.candidate_count }}</a></td>
+          <td>
+            {% if j.status == 'open' %}<span class="badge bg-soft-success">Open</span>
+            {% elif j.status == 'on_hold' %}<span class="badge bg-soft-warning">On hold</span>
+            {% else %}<span class="badge bg-soft-secondary">Closed</span>{% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-success" href="{% url 'employees:candidate_create' %}?job={{ j.pk }}">+ Candidate</a>
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:job_edit' j.pk %}">Edit</a>
+            <form method="post" action="{% url 'employees:job_delete' j.pk %}" class="d-inline" data-confirm="Delete job opening '{{ j.title }}' and its candidates?" data-confirm-variant="danger">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7"><div class="empty-state"><i class="bi bi-briefcase"></i>No job openings yet.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div class="d-flex flex-wrap gap-1">
+    <a class="btn btn-sm {% if stage == 'all' %}btn-primary{% else %}btn-light{% endif %}" href="?stage=all{% if job_id %}&job={{ job_id }}{% endif %}">All stages</a>
+    {% for k, label in stages %}
+      <a class="btn btn-sm {% if stage == k %}btn-primary{% else %}btn-light{% endif %}" href="?stage={{ k }}{% if job_id %}&job={{ job_id }}{% endif %}">{{ label }}</a>
+    {% endfor %}
+  </div>
+  {% if job_id %}
+    <a class="btn btn-sm btn-outline-secondary" href="?stage={{ stage }}">Clear job filter</a>
+  {% endif %}
+</div>
+
+<div class="card">
+  <div class="card-header fw-semibold">Candidates</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Candidate</th><th>Job</th><th>Contact / Source</th><th>Interview</th><th>Stage</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+      {% for c in candidates %}
+        <tr>
+          <td>
+            <div class="fw-semibold">{{ c.name }}</div>
+            {% if c.hired_employee %}<div class="small"><a href="{{ c.hired_employee.get_absolute_url }}">Employee #{{ c.hired_employee.device_user_id }}</a></div>{% endif %}
+          </td>
+          <td class="small">{{ c.job.title }}</td>
+          <td class="small">
+            {% if c.email %}{{ c.email }}{% endif %}{% if c.phone %} · {{ c.phone }}{% endif %}
+            {% if c.source %}<div class="text-secondary">{{ c.source }}</div>{% endif %}
+          </td>
+          <td class="small">{% if c.interview_date %}{{ c.interview_date|date:"d M Y" }}{% else %}—{% endif %}</td>
+          <td>
+            <form method="post" action="{% url 'employees:candidate_stage' c.pk %}" class="d-inline">{% csrf_token %}
+              <select name="stage" class="form-select form-select-sm d-inline-block w-auto" onchange="this.form.submit()">
+                {% for k, label in stages %}
+                  <option value="{{ k }}" {% if c.stage == k %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </form>
+          </td>
+          <td class="text-end text-nowrap">
+            {% if not c.hired_employee and c.stage != 'rejected' %}
+              <form method="post" action="{% url 'employees:candidate_hire' c.pk %}" class="d-inline" data-confirm="Hire '{{ c.name }}' and create an Employee profile?">{% csrf_token %}
+                <button class="btn btn-sm btn-success"><i class="bi bi-person-check me-1"></i>Hire</button>
+              </form>
+            {% endif %}
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:candidate_edit' c.pk %}">Edit</a>
+            <form method="post" action="{% url 'employees:candidate_delete' c.pk %}" class="d-inline" data-confirm="Delete candidate '{{ c.name }}'?" data-confirm-variant="danger">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6"><div class="empty-state"><i class="bi bi-people"></i>No candidates matching this filter.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

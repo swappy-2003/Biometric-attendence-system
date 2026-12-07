@@ -16,6 +16,10 @@ class SystemSetting(models.Model):
     company_logo = models.BinaryField(null=True, blank=True, editable=False)
     company_logo_type = models.CharField(max_length=50, blank=True, editable=False)
     company_logo_updated_at = models.DateTimeField(null=True, blank=True, editable=False)
+    show_logo_on_payslip = models.BooleanField(
+        "Show company logo on payslips", default=True,
+        help_text="Print the uploaded company logo in payslip headers and PDFs.",
+    )
     company_signature = models.BinaryField(null=True, blank=True, editable=False)
     company_signature_type = models.CharField(max_length=50, blank=True, editable=False)
     company_signature_updated_at = models.DateTimeField(null=True, blank=True, editable=False)

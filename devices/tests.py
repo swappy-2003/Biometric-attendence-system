@@ -793,3 +793,19 @@ class FingerprintReplaceTests(SimulatorTestCase):
         self.assertTrue(DeviceJob.objects.get(pk=r.json()["job"]).payload["replace"])
         page = self.client.get(f"/employees/{self.emp.pk}/")
         self.assertContains(page, "Replace a fingerprint")
+
+    def test_device_voice_and_beep_beta(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+        from . import drivers
+
+        self.client.force_login(get_user_model().objects.create_superuser("boss2", "", "pw123456"))
+        detail = self.client.get(reverse("devices:detail", args=[self.a.pk]))
+        self.assertContains(detail, "Test beep / voice")
+        self.assertContains(detail, "Beta")
+
+        resp = self.client.post(reverse("devices:test_voice", args=[self.a.pk]), {"index": "24"}, follow=True)
+        self.assertContains(resp, "Played Standard Beep")
+        with drivers.open_session(self.a) as s:
+            self.assertEqual(s.data["last_voice_index"], 24)
+            self.assertGreaterEqual(s.data["voice_tests"], 1)

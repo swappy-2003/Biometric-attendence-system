@@ -44,6 +44,8 @@
     <td class="text-end text-nowrap">
       <form method="post" action="{% url 'devices:action' d.pk 'refresh' %}" class="d-inline">{% csrf_token %}
         <button class="btn btn-sm btn-outline-secondary" title="Test connection"><i class="bi bi-plug"></i></button></form>
+      <form method="post" action="{% url 'devices:test_voice' d.pk %}" class="d-inline">{% csrf_token %}<input type="hidden" name="index" value="24"><input type="hidden" name="next" value="{% url 'devices:list' %}">
+        <button class="btn btn-sm btn-outline-secondary" title="Test beep (Beta)"><i class="bi bi-volume-up"></i></button></form>
       <form method="post" action="{% url 'devices:action' d.pk 'pull_attendance' %}" class="d-inline">{% csrf_token %}
         <button class="btn btn-sm btn-outline-primary" title="Download attendance"><i class="bi bi-cloud-download"></i></button></form>
       <form method="post" action="{% url 'devices:reboot' d.pk %}" class="d-inline" data-confirm="Reboot {{ d.name }} now? It is offline for about a minute. Nothing on the device is deleted." data-confirm-title="Reboot device" data-confirm-ok="Reboot">{% csrf_token %}

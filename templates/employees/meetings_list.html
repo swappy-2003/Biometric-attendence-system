@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Meetings{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Meetings</h1>
+    <div class="text-secondary">Schedule team syncs, 1-on-1s, training sessions, and keep meeting minutes.</div></div>
+  <div class="actions">
+    <a class="btn btn-primary" href="{% url 'employees:meeting_create' %}"><i class="bi bi-calendar-plus me-1"></i>Schedule meeting</a>
+  </div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>How it works:</strong> Schedule team briefings, 1-on-1s, or training sessions with an organizer, attendees, room/link, and duration. After the meeting, edit it to record <strong>Minutes &amp; action items</strong> and mark it <strong>Completed</strong>.
+  </div>
+</div>
+
+<div class="d-flex flex-wrap gap-1 mb-3">
+  <a class="btn btn-sm {% if status == 'all' %}btn-primary{% else %}btn-light{% endif %}" href="?status=all">All</a>
+  {% for k, label in statuses %}
+    <a class="btn btn-sm {% if status == k %}btn-primary{% else %}btn-light{% endif %}" href="?status={{ k }}">{{ label }}</a>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Meeting</th><th>Type</th><th>When</th><th>Organizer / Room</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+      {% for m in meetings %}
+        <tr>
+          <td>
+            <div class="fw-semibold">{{ m.title }}</div>
+            {% if m.minutes %}<div class="small text-secondary text-truncate" style="max-width:280px">{{ m.minutes }}</div>{% endif %}
+          </td>
+          <td class="small">{{ m.get_meeting_type_display }}</td>
+          <td class="small">{{ m.scheduled_at|date:"d M Y, H:i" }}<div class="text-secondary">{{ m.duration_minutes }} min</div></td>
+          <td class="small">
+            {% if m.organizer %}{{ m.organizer.name }}{% else %}—{% endif %}
+            {% if m.room_or_link %}<div class="text-secondary">{{ m.room_or_link }}</div>{% endif %}
+          </td>
+          <td>
+            {% if m.status == 'scheduled' %}<span class="badge bg-soft-primary">Scheduled</span>
+            {% elif m.status == 'completed' %}<span class="badge bg-soft-success">Completed</span>
+            {% else %}<span class="badge bg-soft-secondary">Cancelled</span>{% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:meeting_edit' m.pk %}">Edit / Minutes</a>
+            <form method="post" action="{% url 'employees:meeting_delete' m.pk %}" class="d-inline" data-confirm="Delete meeting '{{ m.title }}'?" data-confirm-variant="danger">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6"><div class="empty-state"><i class="bi bi-calendar-event"></i>No meetings scheduled yet.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

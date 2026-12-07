@@ -21,6 +21,10 @@ class Device(models.Model):
     )
     driver = models.CharField(max_length=20, choices=DRIVER_CHOICES, default=DRIVER_ZK)
     area = models.CharField(max_length=60, blank=True, default="Area1")
+    location = models.ForeignKey(
+        "employees.Location", null=True, blank=True, on_delete=models.SET_NULL, related_name="devices",
+        verbose_name="Branch / Location",
+    )
     is_active = models.BooleanField("Enabled", default=True, help_text="Include this device in syncs.")
     is_enroll_device = models.BooleanField(
         "Enroll machine", default=True,

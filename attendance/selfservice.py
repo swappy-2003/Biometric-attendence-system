@@ -2,6 +2,7 @@
 import datetime as dt
 
 from django.contrib import messages
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path
 from django.utils import timezone
@@ -21,11 +22,16 @@ def home(request):
     today = timezone.localdate()
     first = today.replace(day=1)
     days = compute_attendance([emp], first, today)[emp.pk]
+    from employees.models import Announcement
+    announcements = Announcement.objects.filter(
+        is_active=True, publish_date__lte=today
+    ).filter(Q(location_id=emp.location_id) | Q(location__isnull=True))[:5]
     return render(request, "selfservice/home.html", {
         "employee": emp, "today_rec": days[today], "summary": summarize(days.values()),
         "recent_logs": emp.logs.select_related("device")[:10], "balances": leave_balances(emp),
         "pending_leaves": emp.leaves.filter(status="pending"),
         "pending_regs": emp.regularizations.filter(status="pending"),
+        "announcements": announcements,
     })
 
 

@@ -165,6 +165,16 @@ def run_backup(run, include_logins=None):
         run.file_name, run.size, run.sha256, run.encrypted = name, os.path.getsize(path), sha256_of(path), bool(passphrase)
         run.save(update_fields=["file_name", "size", "sha256", "encrypted"])
         run.write(f"SHA-256 {run.sha256}")
+
+        # Always keep a local copy in BACKUP_WORK_DIR/local in addition to any chosen destinations
+        local_dir = os.path.join(settings.BACKUP_WORK_DIR, "local")
+        os.makedirs(local_dir, exist_ok=True)
+        local_copy = os.path.join(local_dir, name)
+        shutil.copy2(path, local_copy)
+        local_transport = transport_for(BackupDestination(kind=BackupDestination.LOCAL, name="Local", path=local_dir))
+        apply_retention(local_transport, 14, run.write)
+        run.write(f"Saved local copy: {local_copy}")
+
         for d in destinations:
             run.write(f"Uploading to {d.name} ({d.get_kind_display().split(' (')[0]})...")
             try:

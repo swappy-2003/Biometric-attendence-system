@@ -55,15 +55,65 @@ def app_context(request):
         ctx["company_signature_url"] = f"{reverse('company_signature')}?v={sver}"
     user = getattr(request, "user", None)
     if user is not None and user.is_authenticated and user.is_staff:
+        import datetime as dt
+        from django.utils import timezone
         from attendance.models import LeaveRequest, RegularizationRequest
         from devices.models import Device, DeviceJob
+        from employees.models import BackgroundCheck, Candidate, InsurancePolicy, LicenceVehicle, Location, Meeting, PerformanceReview
+        from payroll.models import ExpenseClaim
         from .models import EmailContact
+
+        pending_leaves = LeaveRequest.objects.filter(status="pending").count()
+        pending_regs = RegularizationRequest.objects.filter(status="pending").count()
+        offline_devices = Device.objects.filter(is_active=True, status="offline").count()
+        pending_expenses = ExpenseClaim.objects.filter(status="pending").count()
+        running_jobs = DeviceJob.objects.filter(status__in=["pending", "running"]).count()
+        cutoff = timezone.localdate() + dt.timedelta(days=30)
+        expiring_insurance = InsurancePolicy.objects.filter(status=InsurancePolicy.STATUS_ACTIVE, expiry_date__lte=cutoff).count()
+        expiring_licences = LicenceVehicle.objects.filter(status=LicenceVehicle.STATUS_ACTIVE, expiry_date__isnull=False, expiry_date__lte=cutoff).count()
+        pending_bgv = BackgroundCheck.objects.filter(status__in=[BackgroundCheck.STATUS_PENDING, BackgroundCheck.STATUS_PROGRESS]).count()
+        active_candidates = Candidate.objects.filter(stage__in=[Candidate.STAGE_INTERVIEW, Candidate.STAGE_OFFERED]).count()
+        draft_reviews = PerformanceReview.objects.filter(status=PerformanceReview.STATUS_DRAFT).count()
+        upcoming_meetings = Meeting.objects.filter(status=Meeting.STATUS_SCHEDULED, scheduled_at__gte=timezone.now()).count()
+
         ctx["nav_counts"] = {
-            "leaves": LeaveRequest.objects.filter(status="pending").count(),
-            "regularizations": RegularizationRequest.objects.filter(status="pending").count(),
-            "offline_devices": Device.objects.filter(is_active=True, status="offline").count(),
-            "running_jobs": DeviceJob.objects.filter(status__in=["pending", "running"]).count(),
+            "leaves": pending_leaves,
+            "regularizations": pending_regs,
+            "offline_devices": offline_devices,
+            "running_jobs": running_jobs,
+            "expenses": pending_expenses,
         }
+        notifs = []
+        if pending_leaves:
+            notifs.append({"title": "Pending leave requests", "count": pending_leaves, "url": reverse("attendance:leaves"), "icon": "bi-airplane", "variant": "warning"})
+        if pending_regs:
+            notifs.append({"title": "Missed punch requests", "count": pending_regs, "url": reverse("attendance:regularizations"), "icon": "bi-pencil-square", "variant": "warning"})
+        if pending_expenses:
+            notifs.append({"title": "Pending expense claims", "count": pending_expenses, "url": reverse("payroll:expense_list"), "icon": "bi-receipt", "variant": "info"})
+        if offline_devices:
+            notifs.append({"title": "Offline biometric devices", "count": offline_devices, "url": reverse("devices:list"), "icon": "bi-hdd-network", "variant": "danger"})
+        if expiring_insurance:
+            notifs.append({"title": "Expiring insurance policies", "count": expiring_insurance, "url": f"{reverse('employees:insurance_list')}?status=expiring", "icon": "bi-shield-plus", "variant": "warning"})
+        if expiring_licences:
+            notifs.append({"title": "Expiring licences & vehicles", "count": expiring_licences, "url": f"{reverse('employees:licence_vehicle_list')}?status=expiring", "icon": "bi-car-front", "variant": "warning"})
+        if pending_bgv:
+            notifs.append({"title": "Pending background checks", "count": pending_bgv, "url": f"{reverse('employees:bgv_list')}?status=pending", "icon": "bi-person-check", "variant": "info"})
+        if active_candidates:
+            notifs.append({"title": "Candidates in interview / offer", "count": active_candidates, "url": f"{reverse('employees:recruitment_list')}?stage=interview", "icon": "bi-briefcase", "variant": "primary"})
+        if draft_reviews:
+            notifs.append({"title": "Draft performance reviews", "count": draft_reviews, "url": reverse("employees:performance_list"), "icon": "bi-trophy", "variant": "info"})
+        if upcoming_meetings:
+            notifs.append({"title": "Upcoming scheduled meetings", "count": upcoming_meetings, "url": f"{reverse('employees:meetings_list')}?status=scheduled", "icon": "bi-calendar-event", "variant": "primary"})
+        ctx["notifications"] = notifs
+        ctx["notification_count"] = sum(n["count"] for n in notifs)
+
+        locations = list(Location.objects.filter(is_active=True))
+        active_loc = str(request.session.get("active_location", "") or "")
+        active_loc_obj = next((loc for loc in locations if str(loc.pk) == active_loc), None)
+        ctx["all_locations"] = locations
+        ctx["active_location_id"] = active_loc if active_loc_obj else ""
+        ctx["active_location_name"] = active_loc_obj.name if active_loc_obj else "All Branches"
+
         ctx["worker_online"] = s.worker_online
         ctx["default_email_to"] = s.default_email_to
         ctx["email_contacts"] = list(EmailContact.objects.all())

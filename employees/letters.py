@@ -130,7 +130,7 @@ def build_letter_pdf_bytes(letter):
     margin = 48
     usable_w = page_w - margin * 2
 
-    logo_xobj = pdf_image_xobject(s.company_logo, s.company_logo_type)
+    logo_xobj = pdf_image_xobject(s.company_logo, s.company_logo_type) if letter.show_logo else None
     sign_xobj = pdf_image_xobject(s.company_signature, s.company_signature_type)
 
     lines = []

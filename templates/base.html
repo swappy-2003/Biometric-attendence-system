@@ -22,11 +22,18 @@
   <a class="nav-link {% if url == 'dashboard' %}active{% endif %}" href="{% url 'dashboard' %}"><i class="bi bi-speedometer2"></i>Dashboard</a>
   <a class="nav-link {% if url == 'live_monitor' %}active{% endif %}" href="{% url 'live_monitor' %}"><i class="bi bi-broadcast"></i>Live monitor</a>
   <div class="nav-section">People</div>
-  <a class="nav-link {% if ns == 'employees' %}active{% endif %}" href="{% url 'employees:list' %}"><i class="bi bi-people"></i>Employees</a>
+  <a class="nav-link {% if ns == 'employees' and url == 'list' or ns == 'employees' and url == 'detail' or ns == 'employees' and url == 'create' or ns == 'employees' and url == 'edit' or ns == 'employees' and url == 'import' or ns == 'employees' and url == 'removed' %}active{% endif %}" href="{% url 'employees:list' %}"><i class="bi bi-people"></i>Employees</a>
   <a class="nav-link {% if url == 'department_list' or url == 'department_create' or url == 'department_edit' %}active{% endif %}" href="{% url 'department_list' %}"><i class="bi bi-diagram-3"></i>Departments</a>
   <a class="nav-link {% if url == 'designation_list' or url == 'designation_create' or url == 'designation_edit' %}active{% endif %}" href="{% url 'designation_list' %}"><i class="bi bi-person-badge"></i>Designations</a>
   <a class="nav-link {% if 'letter' in url %}active{% endif %}" href="{% url 'employees:letter_templates' %}"><i class="bi bi-file-earmark-richtext"></i>Letters &amp; templates</a>
   <a class="nav-link {% if 'asset' in url %}active{% endif %}" href="{% url 'employees:asset_list' %}"><i class="bi bi-laptop"></i>Assets</a>
+  <a class="nav-link {% if 'insurance' in url %}active{% endif %}" href="{% url 'employees:insurance_list' %}"><i class="bi bi-shield-plus"></i>Insurance</a>
+  <a class="nav-link {% if 'licence_vehicle' in url %}active{% endif %}" href="{% url 'employees:licence_vehicle_list' %}"><i class="bi bi-car-front"></i>Licences &amp; vehicles</a>
+  <a class="nav-link {% if 'bgv' in url %}active{% endif %}" href="{% url 'employees:bgv_list' %}"><i class="bi bi-person-check"></i>Background checks</a>
+  <a class="nav-link {% if url == 'recruitment_list' or 'job_' in url or 'candidate_' in url %}active{% endif %}" href="{% url 'employees:recruitment_list' %}"><i class="bi bi-briefcase"></i>Recruitment</a>
+  <a class="nav-link {% if url == 'performance_list' or 'goal_' in url or 'review_' in url %}active{% endif %}" href="{% url 'employees:performance_list' %}"><i class="bi bi-trophy"></i>Performance</a>
+  <a class="nav-link {% if url == 'meetings_list' or 'meeting_' in url %}active{% endif %}" href="{% url 'employees:meetings_list' %}"><i class="bi bi-calendar-event"></i>Meetings</a>
+  <a class="nav-link {% if url == 'engagement_list' or 'announcement_' in url %}active{% endif %}" href="{% url 'employees:engagement_list' %}"><i class="bi bi-megaphone"></i>Engagement</a>
   <div class="nav-section">Devices</div>
   <a class="nav-link {% if ns == 'devices' and url != 'sync_center' and url != 'jobs' and url != 'job_detail' %}active{% endif %}" href="{% url 'devices:list' %}"><i class="bi bi-hdd-network"></i>Devices
     {% if nav_counts.offline_devices %}<span class="badge text-bg-danger">{{ nav_counts.offline_devices }}</span>{% endif %}</a>
@@ -55,6 +62,7 @@
   <a class="nav-link {% if url == 'shift_list' or url == 'shift_create' or url == 'shift_edit' %}active{% endif %}" href="{% url 'shift_list' %}"><i class="bi bi-alarm"></i>Shifts</a>
   <a class="nav-link {% if url == 'holiday_list' or url == 'holiday_create' or url == 'holiday_edit' %}active{% endif %}" href="{% url 'holiday_list' %}"><i class="bi bi-calendar-heart"></i>Holidays</a>
   <a class="nav-link {% if url == 'leavetype_list' or url == 'leavetype_create' or url == 'leavetype_edit' %}active{% endif %}" href="{% url 'leavetype_list' %}"><i class="bi bi-tags"></i>Leave types</a>
+  <a class="nav-link {% if url == 'location_list' or url == 'location_create' or url == 'location_edit' %}active{% endif %}" href="{% url 'location_list' %}"><i class="bi bi-geo-alt"></i>Locations</a>
   <a class="nav-link {% if url == 'settings' %}active{% endif %}" href="{% url 'settings' %}"><i class="bi bi-gear"></i>Settings</a>
   <a class="nav-link {% if url == 'email_master' %}active{% endif %}" href="{% url 'email_master' %}"><i class="bi bi-person-lines-fill"></i>Email master</a>
   {% if user.is_superuser %}<a class="nav-link {% if url == 'staff_roles' %}active{% endif %}" href="{% url 'staff_roles' %}"><i class="bi bi-shield-check"></i>Staff roles</a>{% endif %}
@@ -124,8 +132,52 @@
     </div>
     {% endif %}
     <div class="fw-semibold text-truncate">{% block topbar_title %}{% endblock %}</div>
-    <div class="ms-auto d-flex align-items-center gap-3">
+    {% if user.is_staff %}
+    <button type="button" class="btn btn-sm btn-light border text-secondary d-none d-md-inline-flex align-items-center gap-2 ms-2 px-3"
+            data-bs-toggle="modal" data-bs-target="#globalSearchModal" title="Search people &amp; pages (Ctrl+K / Cmd+K)">
+      <i class="bi bi-search"></i><span>Search people, pages…</span><kbd class="bg-white text-secondary border px-1">⌘K</kbd>
+    </button>
+    {% endif %}
+    <div class="ms-auto d-flex align-items-center gap-2">
       {% if user.is_staff %}
+        {% if all_locations %}
+        <div class="dropdown">
+          <button class="btn btn-sm btn-light border dropdown-toggle" data-bs-toggle="dropdown" title="Switch active branch">
+            <i class="bi bi-building me-1"></i>{{ active_location_name }}
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li>
+              <a class="dropdown-item {% if not active_location_id %}active{% endif %}"
+                 href="{% url 'switch_branch' %}?location=&next={{ request.get_full_path|urlencode }}">All Branches</a>
+            </li>
+            <li><hr class="dropdown-divider"></li>
+            {% for loc in all_locations %}
+              <li>
+                <a class="dropdown-item {% if active_location_id == loc.pk|stringformat:'s' %}active{% endif %}"
+                   href="{% url 'switch_branch' %}?location={{ loc.pk }}&next={{ request.get_full_path|urlencode }}">{{ loc.name }}</a>
+              </li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+        <div class="dropdown">
+          <button class="btn btn-sm btn-light position-relative" data-bs-toggle="dropdown" aria-label="Notifications" title="Notifications">
+            <i class="bi bi-bell"></i>
+            {% if notification_count %}<span class="position-absolute top-0 start-100 translate-middle badge rounded-pill text-bg-danger" style="font-size:.65rem">{{ notification_count }}</span>{% endif %}
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end" style="min-width:260px">
+            <li class="dropdown-header fw-semibold">Notifications</li>
+            {% for n in notifications %}
+              <li><a class="dropdown-item d-flex align-items-center gap-2 small py-2" href="{{ n.url }}">
+                <i class="bi {{ n.icon }} text-{{ n.variant }}"></i>
+                <span>{{ n.title }}</span>
+                <span class="badge bg-soft-{{ n.variant }} ms-auto">{{ n.count }}</span>
+              </a></li>
+            {% empty %}
+              <li class="px-3 py-2 small text-secondary">No pending alerts.</li>
+            {% endfor %}
+          </ul>
+        </div>
         {% if worker_online %}
           <span class="badge rounded-pill bg-soft-success" title="Background sync worker is running"><span class="dot dot-online me-1"></span>Sync worker online</span>
         {% else %}
@@ -151,6 +203,21 @@
     {% block content %}{% endblock %}
   </main>
 </div>
+{% if user.is_staff %}
+<div class="modal fade" id="globalSearchModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <i class="bi bi-search text-secondary me-2"></i>
+        <input type="search" class="form-control border-0 shadow-none" id="globalSearchInput"
+               data-search-url="{% url 'global_search' %}" placeholder="Search employees, IDs, departments, assets, or pages…" autocomplete="off">
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="list-group list-group-flush" id="globalSearchResults"></div>
+    </div>
+  </div>
+</div>
+{% endif %}
 <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
 <script src="{% static 'js/app.js' %}"></script>
 {% block scripts %}{% endblock %}

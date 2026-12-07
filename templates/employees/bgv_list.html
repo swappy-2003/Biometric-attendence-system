@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Background checks{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Background checks</h1>
+    <div class="text-secondary">Track identity, employment, education, police, and medical verification status.</div></div>
+  <div class="actions">
+    <a class="btn btn-primary" href="{% url 'employees:bgv_create' %}"><i class="bi bi-plus-lg me-1"></i>Add check</a>
+  </div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>How it works:</strong> Log pre-employment or periodic verification checks (Aadhaar/PAN, previous employment, police, medical fitness) with the agency and reference number. Setting status to <strong>Verified</strong>, <strong>Failed</strong>, or <strong>Waived</strong> automatically stamps the completion date; pending checks appear in the top-bar <strong>Notifications</strong> bell.
+  </div>
+</div>
+
+<div class="d-flex flex-wrap gap-1 mb-3">
+  <a class="btn btn-sm {% if status == 'all' %}btn-primary{% else %}btn-light{% endif %}" href="?status=all">All</a>
+  {% for k, label in statuses %}
+    <a class="btn btn-sm {% if status == k %}btn-primary{% else %}btn-light{% endif %}" href="?status={{ k }}">{{ label }}</a>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Employee</th><th>Check type</th><th>Agency / Ref #</th><th>Requested</th><th>Completed</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+      {% for c in checks %}
+        <tr>
+          <td><a class="fw-semibold" href="{{ c.employee.get_absolute_url }}">{{ c.employee.name }}</a><div class="small text-secondary mono">#{{ c.employee.device_user_id }}</div></td>
+          <td class="small">{{ c.get_check_type_display }}</td>
+          <td class="small">{{ c.agency|default:"—" }}{% if c.reference_no %}<div class="text-secondary mono">{{ c.reference_no }}</div>{% endif %}</td>
+          <td class="small">{{ c.requested_date|date:"d M Y" }}</td>
+          <td class="small">{% if c.completed_date %}{{ c.completed_date|date:"d M Y" }}{% else %}—{% endif %}</td>
+          <td>
+            {% if c.status == 'verified' %}<span class="badge bg-soft-success">Verified</span>
+            {% elif c.status == 'in_progress' %}<span class="badge bg-soft-info">In progress</span>
+            {% elif c.status == 'pending' %}<span class="badge bg-soft-warning">Pending</span>
+            {% elif c.status == 'failed' %}<span class="badge bg-soft-danger">Failed</span>
+            {% else %}<span class="badge bg-soft-secondary">Waived</span>{% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:bgv_edit' c.pk %}">Edit</a>
+            <form method="post" action="{% url 'employees:bgv_delete' c.pk %}" class="d-inline" data-confirm="Delete background check for '{{ c.employee.name }}'?" data-confirm-variant="danger">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7"><div class="empty-state"><i class="bi bi-shield-check"></i>No background checks recorded yet.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

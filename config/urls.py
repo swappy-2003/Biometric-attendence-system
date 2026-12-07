@@ -8,7 +8,7 @@ from attendance import selfservice
 from attendance.views import holiday_crud, leavetype_crud, shift_crud
 from core import views as core_views
 from core.login import ProtectedLoginView
-from employees.views import department_crud, designation_crud
+from employees.views import department_crud, designation_crud, location_crud
 
 admin.site.site_header = "Biometric Attendance - Database admin"
 
@@ -27,6 +27,8 @@ urlpatterns = [
     path("settings/email-master/", core_views.email_master, name="email_master"),
     path("settings/email-master/<int:pk>/delete/", core_views.email_master_delete, name="email_master_delete"),
     path("settings/roles/", core_views.staff_roles, name="staff_roles"),
+    path("switch-branch/", core_views.switch_branch, name="switch_branch"),
+    path("search.json", core_views.global_search, name="global_search"),
     path("company-logo/", core_views.company_logo, name="company_logo"),
     path("company-signature/", core_views.company_signature, name="company_signature"),
     path("activity/", core_views.activity_log, name="activity_log"),
@@ -40,6 +42,7 @@ urlpatterns = [
 ]
 urlpatterns += department_crud.urls("setup/departments")
 urlpatterns += designation_crud.urls("setup/designations")
+urlpatterns += location_crud.urls("setup/locations")
 urlpatterns += shift_crud.urls("setup/shifts")
 urlpatterns += holiday_crud.urls("setup/holidays")
 urlpatterns += leavetype_crud.urls("setup/leave-types")

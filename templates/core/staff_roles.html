@@ -20,6 +20,47 @@
   </div>
 </div>
 
+<div class="card mb-4">
+  <div class="card-header fw-semibold"><i class="bi bi-person-plus me-1"></i>Add staff user</div>
+  <div class="card-body">
+    <form method="post" class="row g-2 align-items-end">{% csrf_token %}
+      <input type="hidden" name="action" value="create_user">
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Username *</label>
+        <input type="text" name="username" class="form-control form-control-sm" placeholder="e.g. hr_priya" required>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Email</label>
+        <input type="email" name="email" class="form-control form-control-sm" placeholder="hr@hospital.com">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Password *</label>
+        <input type="password" name="password" class="form-control form-control-sm" placeholder="Min 6 chars" minlength="6" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Role</label>
+        <select name="role" class="form-select form-select-sm">
+          {% for val, label in role_choices %}
+            <option value="{{ val }}" {% if val == 'hr' %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Department</label>
+        <select name="department" class="form-select form-select-sm">
+          <option value="">— All / N/A —</option>
+          {% for d in departments %}
+            <option value="{{ d.pk }}">{{ d.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-1 text-end">
+        <button class="btn btn-sm btn-primary w-100"><i class="bi bi-plus-lg"></i> Add</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <div class="card">
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0">

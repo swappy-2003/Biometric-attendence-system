@@ -20,17 +20,23 @@ from core.models import ActivityLog, SystemSetting
 from devices.jobs import enqueue
 from devices.models import Device, DeviceJob, DeviceUserLink
 
-from .forms import (CompanyAssetForm, DepartmentForm, DesignationForm, EmployeeDocumentForm, EmployeeForm,
-                    EmployeeImportForm, EnrollForm, IssueLetterForm, LetterTemplateForm, LoginAccountForm)
-from .models import (CompanyAsset, Department, Designation, Employee, EmployeeDocument, FingerprintTemplate,
-                     IssuedLetter, LetterTemplate, RemovedDeviceUser)
+from .forms import (AnnouncementForm, BackgroundCheckForm, CandidateForm, CompanyAssetForm, DepartmentForm,
+                    DesignationForm, EmployeeDocumentForm, EmployeeForm, EmployeeImportForm, EnrollForm,
+                    InsurancePolicyForm, IssueLetterForm, JobOpeningForm, LetterTemplateForm, LicenceVehicleForm,
+                    LocationForm, LoginAccountForm, MeetingForm, PerformanceGoalForm, PerformanceReviewForm)
+from .models import (Announcement, BackgroundCheck, Candidate, CompanyAsset, Department, Designation, Employee,
+                     EmployeeDocument, FingerprintTemplate, InsurancePolicy, IssuedLetter, JobOpening, LetterTemplate,
+                     LicenceVehicle, Location, Meeting, PerformanceGoal, PerformanceReview, RemovedDeviceUser)
 from .services import DeleteBlocked, delete_employees, forget_removed, import_employees_from_file, link_orphan_punches, restore_employee
 
 
 def _filtered(request):
-    qs = Employee.objects.select_related("department", "designation", "shift").annotate(
+    qs = Employee.objects.select_related("department", "designation", "shift", "location").annotate(
         finger_total=Count("fingerprints", distinct=True), device_total=Count("device_links", distinct=True)
     )
+    active_loc = str(request.session.get("active_location", "") or "")
+    if active_loc.isdigit():
+        qs = qs.filter(location_id=int(active_loc))
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(Q(name__icontains=q) | Q(device_user_id__iexact=q) | Q(email__icontains=q) | Q(phone__icontains=q))
@@ -565,6 +571,14 @@ designation_crud = SimpleCrud(
     [("Name", "name"), ("Employees", lambda o: o.employees.filter(status="active").count())],
     suggestions=DESIGNATION_SUGGESTIONS,
 )
+location_crud = SimpleCrud(
+    Location, LocationForm, "location", "Locations",
+    [("Name", "name"), ("Code", "code"), ("Time zone", "timezone_name"),
+     ("Employees", lambda o: o.employees.filter(status="active").count()),
+     ("Active", lambda o: "Yes" if o.is_active else "No")],
+    help_text="Add hospital branches or office locations (e.g. Virar Main Hospital, Vasai Clinic). "
+              "Use the branch switcher in the top bar to filter employees and dashboard stats by location.",
+)
 
 
 # ---------------------------------------------------------------- HR letters & document vault
@@ -624,6 +638,7 @@ def issue_letter(request, pk):
             "rendered_body": render_letter_text(tpl.body, employee),
             "signatory_name": tpl.signatory_name,
             "signatory_title": tpl.signatory_title,
+            "show_logo": tpl.show_logo,
         }
     form = IssueLetterForm(request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid():
@@ -765,3 +780,400 @@ def asset_delete(request, pk):
     ActivityLog.log(request, "Asset deleted", tag)
     messages.success(request, f"Deleted asset '{tag}'.")
     return redirect("employees:asset_list")
+
+
+# ---------------------------------------------------------------- insurance policies
+@staff_required
+def insurance_list(request):
+    status = request.GET.get("status", "all")
+    qs = InsurancePolicy.objects.select_related("employee")
+    active_loc = str(request.session.get("active_location", "") or "")
+    if active_loc.isdigit():
+        qs = qs.filter(Q(employee__location_id=int(active_loc)) | Q(employee__isnull=True))
+    if status == "expiring":
+        cutoff = timezone.localdate() + dt.timedelta(days=30)
+        qs = qs.filter(status=InsurancePolicy.STATUS_ACTIVE, expiry_date__lte=cutoff)
+    elif status != "all":
+        qs = qs.filter(status=status)
+    return render(request, "employees/insurance_list.html", {
+        "policies": qs, "status": status, "statuses": InsurancePolicy.STATUS_CHOICES,
+    })
+
+
+@staff_required
+def insurance_form(request, pk=None):
+    obj = get_object_or_404(InsurancePolicy, pk=pk) if pk else None
+    form = InsurancePolicyForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        pol = form.save()
+        ActivityLog.log(request, "Insurance policy saved", pol.policy_number, pol.provider)
+        messages.success(request, f"Saved insurance policy '{pol.policy_number}'.")
+        return redirect("employees:insurance_list")
+    return render(request, "employees/insurance_form.html", {"form": form, "obj": obj})
+
+
+@staff_required
+@require_POST
+def insurance_delete(request, pk):
+    pol = get_object_or_404(InsurancePolicy, pk=pk)
+    num = pol.policy_number
+    pol.delete()
+    ActivityLog.log(request, "Insurance policy deleted", num)
+    messages.success(request, f"Deleted insurance policy '{num}'.")
+    return redirect("employees:insurance_list")
+
+
+# ---------------------------------------------------------------- licences & vehicles
+@staff_required
+def licence_vehicle_list(request):
+    rtype = request.GET.get("type", "all")
+    status = request.GET.get("status", "all")
+    qs = LicenceVehicle.objects.select_related("employee")
+    active_loc = str(request.session.get("active_location", "") or "")
+    if active_loc.isdigit():
+        qs = qs.filter(Q(employee__location_id=int(active_loc)) | Q(employee__isnull=True))
+    if rtype in (LicenceVehicle.RECORD_LICENCE, LicenceVehicle.RECORD_VEHICLE):
+        qs = qs.filter(record_type=rtype)
+    if status == "expiring":
+        cutoff = timezone.localdate() + dt.timedelta(days=30)
+        qs = qs.filter(status=LicenceVehicle.STATUS_ACTIVE, expiry_date__isnull=False, expiry_date__lte=cutoff)
+    elif status != "all":
+        qs = qs.filter(status=status)
+    return render(request, "employees/licence_vehicle_list.html", {
+        "records": qs,
+        "rtype": rtype,
+        "status": status,
+        "record_types": LicenceVehicle.RECORD_CHOICES,
+        "statuses": LicenceVehicle.STATUS_CHOICES,
+    })
+
+
+@staff_required
+def licence_vehicle_form(request, pk=None):
+    obj = get_object_or_404(LicenceVehicle, pk=pk) if pk else None
+    form = LicenceVehicleForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        rec = form.save()
+        ActivityLog.log(request, "Licence/Vehicle saved", rec.title, rec.identifier)
+        messages.success(request, f"Saved '{rec.title} ({rec.identifier})'.")
+        return redirect("employees:licence_vehicle_list")
+    return render(request, "employees/licence_vehicle_form.html", {"form": form, "obj": obj})
+
+
+@staff_required
+@require_POST
+def licence_vehicle_delete(request, pk):
+    rec = get_object_or_404(LicenceVehicle, pk=pk)
+    label = f"{rec.title} ({rec.identifier})"
+    rec.delete()
+    ActivityLog.log(request, "Licence/Vehicle deleted", label)
+    messages.success(request, f"Deleted '{label}'.")
+    return redirect("employees:licence_vehicle_list")
+
+
+# ---------------------------------------------------------------- background checks
+@staff_required
+def bgv_list(request):
+    status = request.GET.get("status", "all")
+    qs = BackgroundCheck.objects.select_related("employee")
+    active_loc = str(request.session.get("active_location", "") or "")
+    if active_loc.isdigit():
+        qs = qs.filter(employee__location_id=int(active_loc))
+    if status != "all":
+        qs = qs.filter(status=status)
+    return render(request, "employees/bgv_list.html", {
+        "checks": qs, "status": status, "statuses": BackgroundCheck.STATUS_CHOICES,
+    })
+
+
+@staff_required
+def bgv_form(request, pk=None):
+    obj = get_object_or_404(BackgroundCheck, pk=pk) if pk else None
+    form = BackgroundCheckForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        chk = form.save(commit=False)
+        if chk.status in (BackgroundCheck.STATUS_VERIFIED, BackgroundCheck.STATUS_FAILED, BackgroundCheck.STATUS_WAIVED) and not chk.completed_date:
+            chk.completed_date = timezone.localdate()
+        chk.save()
+        ActivityLog.log(request, "Background check saved", chk.employee.name, chk.get_check_type_display())
+        messages.success(request, f"Saved background check for '{chk.employee.name}'.")
+        return redirect("employees:bgv_list")
+    return render(request, "employees/bgv_form.html", {"form": form, "obj": obj})
+
+
+@staff_required
+@require_POST
+def bgv_delete(request, pk):
+    chk = get_object_or_404(BackgroundCheck, pk=pk)
+    label = f"{chk.employee.name} - {chk.get_check_type_display()}"
+    chk.delete()
+    ActivityLog.log(request, "Background check deleted", label)
+    messages.success(request, f"Deleted background check '{label}'.")
+    return redirect("employees:bgv_list")
+
+
+# ---------------------------------------------------------------- recruitment
+@staff_required
+def recruitment_list(request):
+    stage = request.GET.get("stage", "all")
+    job_id = request.GET.get("job", "").strip()
+    active_loc = str(request.session.get("active_location", "") or "")
+
+    jobs = JobOpening.objects.select_related("department", "location").annotate(candidate_count=Count("candidates"))
+    candidates = Candidate.objects.select_related("job", "job__department", "hired_employee")
+    if active_loc.isdigit():
+        jobs = jobs.filter(Q(location_id=int(active_loc)) | Q(location__isnull=True))
+        candidates = candidates.filter(Q(job__location_id=int(active_loc)) | Q(job__location__isnull=True))
+    if job_id.isdigit():
+        candidates = candidates.filter(job_id=int(job_id))
+    if stage != "all":
+        candidates = candidates.filter(stage=stage)
+
+    return render(request, "employees/recruitment_list.html", {
+        "jobs": jobs,
+        "candidates": candidates,
+        "stage": stage,
+        "job_id": job_id,
+        "stages": Candidate.STAGE_CHOICES,
+    })
+
+
+@staff_required
+def job_form(request, pk=None):
+    obj = get_object_or_404(JobOpening, pk=pk) if pk else None
+    form = JobOpeningForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        job = form.save()
+        ActivityLog.log(request, "Job opening saved", job.title, job.get_status_display())
+        messages.success(request, f"Saved job opening '{job.title}'.")
+        return redirect("employees:recruitment_list")
+    return render(request, "employees/job_form.html", {"form": form, "obj": obj})
+
+
+@staff_required
+@require_POST
+def job_delete(request, pk):
+    job = get_object_or_404(JobOpening, pk=pk)
+    title = job.title
+    job.delete()
+    ActivityLog.log(request, "Job opening deleted", title)
+    messages.success(request, f"Deleted job opening '{title}'.")
+    return redirect("employees:recruitment_list")
+
+
+@staff_required
+def candidate_form(request, pk=None):
+    obj = get_object_or_404(Candidate, pk=pk) if pk else None
+    initial = {}
+    if not obj and request.GET.get("job", "").isdigit():
+        initial["job"] = int(request.GET["job"])
+    form = CandidateForm(request.POST or None, instance=obj, initial=initial)
+    if request.method == "POST" and form.is_valid():
+        cand = form.save()
+        ActivityLog.log(request, "Candidate saved", cand.name, cand.job.title)
+        messages.success(request, f"Saved candidate '{cand.name}'.")
+        return redirect("employees:recruitment_list")
+    return render(request, "employees/candidate_form.html", {"form": form, "obj": obj})
+
+
+@staff_required
+@require_POST
+def candidate_stage(request, pk):
+    cand = get_object_or_404(Candidate, pk=pk)
+    new_stage = request.POST.get("stage", "")
+    valid_stages = {k for k, _ in Candidate.STAGE_CHOICES}
+    if new_stage in valid_stages:
+        cand.stage = new_stage
+        cand.save(update_fields=["stage", "updated_at"])
+        ActivityLog.log(request, "Candidate stage updated", cand.name, cand.get_stage_display())
+        messages.success(request, f"Moved '{cand.name}' to {cand.get_stage_display()}.")
+    return redirect("employees:recruitment_list")
+
+
+@staff_required
+@require_POST
+def candidate_hire(request, pk):
+    cand = get_object_or_404(Candidate.objects.select_related("job", "hired_employee"), pk=pk)
+    if cand.hired_employee:
+        messages.info(request, f"'{cand.name}' is already linked to employee #{cand.hired_employee.device_user_id}.")
+        return redirect(cand.hired_employee)
+
+    numeric_ids = [
+        int(x) for x in Employee.objects.values_list("device_user_id", flat=True)
+        if str(x).isdigit()
+    ]
+    next_id = str(max(numeric_ids, default=100) + 1)
+    while Employee.objects.filter(device_user_id=next_id).exists():
+        next_id = str(int(next_id) + 1)
+
+    emp = Employee.objects.create(
+        device_user_id=next_id,
+        name=cand.name,
+        email=cand.email,
+        phone=cand.phone,
+        department=cand.job.department,
+        location=cand.job.location,
+        employment_type=cand.job.employment_type,
+        join_date=timezone.localdate(),
+        status=Employee.STATUS_ACTIVE,
+    )
+    cand.hired_employee = emp
+    cand.stage = Candidate.STAGE_HIRED
+    cand.save(update_fields=["hired_employee", "stage", "updated_at"])
+    ActivityLog.log(request, "Candidate hired", cand.name, f"Employee #{emp.device_user_id}")
+    messages.success(request, f"Hired '{cand.name}' as Employee #{emp.device_user_id}. Complete any remaining profile/device details below.")
+    return redirect("employees:edit", pk=emp.pk)
+
+
+@staff_required
+@require_POST
+def candidate_delete(request, pk):
+    cand = get_object_or_404(Candidate, pk=pk)
+    name = cand.name
+    cand.delete()
+    ActivityLog.log(request, "Candidate deleted", name)
+    messages.success(request, f"Deleted candidate '{name}'.")
+    return redirect("employees:recruitment_list")
+
+
+# ---------------------------------------------------------------- performance
+@staff_required
+def performance_list(request):
+    status = request.GET.get("status", "all")
+    active_loc = str(request.session.get("active_location", "") or "")
+    goals = PerformanceGoal.objects.select_related("employee")
+    reviews = PerformanceReview.objects.select_related("employee", "reviewer")
+    if active_loc.isdigit():
+        goals = goals.filter(employee__location_id=int(active_loc))
+        reviews = reviews.filter(employee__location_id=int(active_loc))
+    if status != "all":
+        goals = goals.filter(status=status)
+
+    return render(request, "employees/performance_list.html", {
+        "goals": goals,
+        "reviews": reviews,
+        "status": status,
+        "goal_statuses": PerformanceGoal.STATUS_CHOICES,
+    })
+
+
+@staff_required
+def goal_form(request, pk=None):
+    obj = get_object_or_404(PerformanceGoal, pk=pk) if pk else None
+    form = PerformanceGoalForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        goal = form.save(commit=False)
+        if goal.status == PerformanceGoal.STATUS_COMPLETED and goal.progress < 100:
+            goal.progress = 100
+        elif goal.progress == 100 and goal.status == PerformanceGoal.STATUS_IN_PROGRESS:
+            goal.status = PerformanceGoal.STATUS_COMPLETED
+        goal.save()
+        ActivityLog.log(request, "Performance goal saved", goal.employee.name, goal.title)
+        messages.success(request, f"Saved goal '{goal.title}'.")
+        return redirect("employees:performance_list")
+    return render(request, "employees/goal_form.html", {"form": form, "obj": obj})
+
+
+@staff_required
+@require_POST
+def goal_delete(request, pk):
+    goal = get_object_or_404(PerformanceGoal, pk=pk)
+    title = goal.title
+    goal.delete()
+    ActivityLog.log(request, "Performance goal deleted", title)
+    messages.success(request, f"Deleted goal '{title}'.")
+    return redirect("employees:performance_list")
+
+
+@staff_required
+def review_form(request, pk=None):
+    obj = get_object_or_404(PerformanceReview, pk=pk) if pk else None
+    form = PerformanceReviewForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        rev = form.save()
+        ActivityLog.log(request, "Performance review saved", rev.employee.name, rev.cycle)
+        messages.success(request, f"Saved performance review for '{rev.employee.name}'.")
+        return redirect("employees:performance_list")
+    return render(request, "employees/review_form.html", {"form": form, "obj": obj})
+
+
+@staff_required
+@require_POST
+def review_delete(request, pk):
+    rev = get_object_or_404(PerformanceReview, pk=pk)
+    label = f"{rev.employee.name} ({rev.cycle})"
+    rev.delete()
+    ActivityLog.log(request, "Performance review deleted", label)
+    messages.success(request, f"Deleted performance review '{label}'.")
+    return redirect("employees:performance_list")
+
+
+# ---------------------------------------------------------------- meetings
+@staff_required
+def meetings_list(request):
+    status = request.GET.get("status", "all")
+    active_loc = str(request.session.get("active_location", "") or "")
+    qs = Meeting.objects.select_related("location", "organizer").prefetch_related("attendees")
+    if active_loc.isdigit():
+        qs = qs.filter(Q(location_id=int(active_loc)) | Q(location__isnull=True))
+    if status != "all":
+        qs = qs.filter(status=status)
+    return render(request, "employees/meetings_list.html", {
+        "meetings": qs, "status": status, "statuses": Meeting.STATUS_CHOICES,
+    })
+
+
+@staff_required
+def meeting_form(request, pk=None):
+    obj = get_object_or_404(Meeting, pk=pk) if pk else None
+    form = MeetingForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        m = form.save()
+        ActivityLog.log(request, "Meeting saved", m.title)
+        messages.success(request, f"Saved meeting '{m.title}'.")
+        return redirect("employees:meetings_list")
+    return render(request, "employees/meeting_form.html", {"form": form, "obj": obj})
+
+
+@staff_required
+@require_POST
+def meeting_delete(request, pk):
+    m = get_object_or_404(Meeting, pk=pk)
+    title = m.title
+    m.delete()
+    ActivityLog.log(request, "Meeting deleted", title)
+    messages.success(request, f"Deleted meeting '{title}'.")
+    return redirect("employees:meetings_list")
+
+
+# ---------------------------------------------------------------- engagement / announcements
+@staff_required
+def engagement_list(request):
+    active_loc = str(request.session.get("active_location", "") or "")
+    qs = Announcement.objects.select_related("location")
+    if active_loc.isdigit():
+        qs = qs.filter(Q(location_id=int(active_loc)) | Q(location__isnull=True))
+    return render(request, "employees/engagement_list.html", {"announcements": qs})
+
+
+@staff_required
+def announcement_form(request, pk=None):
+    obj = get_object_or_404(Announcement, pk=pk) if pk else None
+    form = AnnouncementForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        a = form.save()
+        ActivityLog.log(request, "Announcement saved", a.title)
+        messages.success(request, f"Saved announcement '{a.title}'.")
+        return redirect("employees:engagement_list")
+    return render(request, "employees/announcement_form.html", {"form": form, "obj": obj})
+
+
+@staff_required
+@require_POST
+def announcement_delete(request, pk):
+    a = get_object_or_404(Announcement, pk=pk)
+    title = a.title
+    a.delete()
+    ActivityLog.log(request, "Announcement deleted", title)
+    messages.success(request, f"Deleted announcement '{title}'.")
+    return redirect("employees:engagement_list")

@@ -426,3 +426,20 @@ class PassphraseGuardTests(TempDirMixin, TestCase):
         self.assertNotContains(self.client.get(reverse("backups:index")), "Set a backup passphrase before")
         resp = self.client.post(reverse("backups:now"))
         self.assertEqual(BackupRun.objects.count(), 1)
+
+
+class LocalRetentionTests(TempDirMixin, TransactionTestCase):
+    def test_backup_always_keeps_local_copy(self):
+        from django.conf import settings as _settings
+        from .engine import run_backup
+
+        cfg = BackupSettings.get()
+        cfg.passphrase = "Good-passphrase-1"
+        cfg.save()
+        BackupDestination.objects.create(name="Store", kind="local", path=self.store)
+        run = BackupRun.objects.create(trigger="manual", status="running")
+        run_backup(run)
+        self.assertEqual(run.status, "success")
+        local_dir = os.path.join(_settings.BACKUP_WORK_DIR, "local")
+        self.assertTrue(os.path.exists(os.path.join(local_dir, run.file_name)))
+        self.assertIn("Saved local copy:", run.log)

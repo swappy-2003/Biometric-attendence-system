@@ -175,6 +175,36 @@ class TimeFormatTests(TestCase):
         self.assertEqual(mail.outbox[0].cc, ["director@sanjivanihospital.com"])
         self.assertEqual(mail.outbox[0].bcc, ["audit@sanjivanihospital.com", "backup@sanjivanihospital.com"])
 
+    def test_branch_switcher_global_search_and_notifications(self):
+        from employees.models import Location
+
+        admin = get_user_model().objects.create_superuser("phase6admin", "", "pw123456")
+        self.client.force_login(admin)
+
+        virar = Location.objects.create(name="Virar Main")
+        vasai = Location.objects.create(name="Vasai Clinic")
+        Employee.objects.create(device_user_id="951", name="Virar Staff", location=virar)
+        Employee.objects.create(device_user_id="952", name="Vasai Staff", location=vasai)
+
+        # All branches -> 2 employees
+        self.assertEqual(self.client.get(reverse("dashboard")).context["total_employees"], 2)
+
+        # Switch to Virar -> dashboard & employee list show only Virar
+        self.client.get(reverse("switch_branch"), {"location": virar.pk})
+        self.assertEqual(self.client.get(reverse("dashboard")).context["total_employees"], 1)
+        emp_list = self.client.get(reverse("employees:list"))
+        self.assertContains(emp_list, "Virar Staff")
+        self.assertNotContains(emp_list, "Vasai Staff")
+
+        # Switch back to All Branches
+        self.client.get(reverse("switch_branch"), {"location": ""})
+        self.assertEqual(self.client.get(reverse("dashboard")).context["total_employees"], 2)
+
+        # Global search finds employee and page
+        res = self.client.get(reverse("global_search"), {"q": "Virar"}).json()
+        titles = [r["title"] for r in res["results"]]
+        self.assertIn("Virar Staff", titles)
+
 
 class PerPageTests(TestCase):
     def setUp(self):
@@ -321,3 +351,24 @@ class DashboardCelebrationsTests(TestCase):
 
         feed_full = self.client.get(reverse("live_feed")).json()
         self.assertEqual(len(feed_full["punches"]), 2)
+
+    def test_staff_roles_create_user(self):
+        from django.contrib.auth import get_user_model
+        from employees.models import Department
+        from .models import StaffProfile
+
+        User = get_user_model()
+        dept = Department.objects.create(name="Accounts")
+        resp = self.client.post(reverse("staff_roles"), {
+            "action": "create_user",
+            "username": "payroll_riya",
+            "email": "riya@hospital.com",
+            "password": "Pass12345",
+            "role": StaffProfile.ROLE_PAYROLL,
+            "department": dept.pk,
+        }, follow=True)
+        self.assertContains(resp, "payroll_riya")
+        u = User.objects.get(username="payroll_riya")
+        self.assertTrue(u.is_staff)
+        self.assertFalse(u.is_superuser)
+        self.assertEqual(u.staff_profile.role, StaffProfile.ROLE_PAYROLL)

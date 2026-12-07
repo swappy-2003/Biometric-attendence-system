@@ -8,7 +8,7 @@ from .models import Device
 class DeviceForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Device
-        fields = ["name", "ip_address", "port", "comm_password", "driver", "area",
+        fields = ["name", "location", "ip_address", "port", "comm_password", "driver", "area",
                   "is_active", "is_enroll_device", "live_enabled", "read_only"]
 
     def clean(self):

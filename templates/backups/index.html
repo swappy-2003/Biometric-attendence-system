@@ -4,10 +4,16 @@
 {% block content %}
 <div class="page-head">
   <div><h1 class="page-title">Database backups</h1>
-    <div class="text-secondary">Employees, punches, settings and fingerprint templates · {{ destinations|length }} destination{{ destinations|length|pluralize }}</div></div>
+    <div class="text-secondary">All employees, documents, letters, assets, payroll, attendance, compliance, recruitment, performance, meetings &amp; settings · {{ destinations|length }} destination{{ destinations|length|pluralize }}</div></div>
   <div class="actions">
     {% if busy %}<a class="btn btn-outline-primary" href="{{ busy.get_absolute_url }}"><span class="spinner-border spinner-border-sm me-1"></span>Backup in progress</a>
     {% else %}<form method="post" action="{% url 'backups:now' %}">{% csrf_token %}<button class="btn btn-primary" {% if not destinations or needs_passphrase %}disabled title="{% if needs_passphrase %}Set an encryption passphrase first{% else %}Add a destination first{% endif %}"{% endif %}><i class="bi bi-cloud-arrow-up me-1"></i>Back up now</button></form>{% endif %}
+  </div>
+</div>
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>How it works:</strong> Every backup captures the complete database — including employee profiles, uploaded documents, issued letters, company logo/signature, assets, loans, expenses, insurance, licences, background checks, recruitment, performance, meetings, and announcements. A local copy is <strong>always</strong> saved automatically in the server's <code>backups/local/</code> folder (keeping the last 14), in addition to every enabled destination below.
   </div>
 </div>
 {% if needs_passphrase %}

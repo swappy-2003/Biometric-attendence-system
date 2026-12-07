@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Engagement &amp; announcements{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Engagement &amp; announcements</h1>
+    <div class="text-secondary">Publish company-wide or branch notices, policy updates, and staff recognition.</div></div>
+  <div class="actions">
+    <a class="btn btn-primary" href="{% url 'employees:announcement_create' %}"><i class="bi bi-megaphone me-1"></i>New announcement</a>
+  </div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>How it works:</strong> Active announcements appear automatically on employees' <strong>My workspace → Home</strong> portal. Pin important notices to keep them at the top, or assign a <strong>Location</strong> to target a single branch.
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Announcement</th><th>Category</th><th>Branch</th><th>Publish date</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+      {% for a in announcements %}
+        <tr>
+          <td>
+            <div class="fw-semibold">{% if a.pinned %}<i class="bi bi-pin-angle-fill text-warning me-1"></i>{% endif %}{{ a.title }}</div>
+            <div class="small text-secondary text-truncate" style="max-width:340px">{{ a.message }}</div>
+          </td>
+          <td class="small">{{ a.get_category_display }}</td>
+          <td class="small">{{ a.location.name|default:"All branches" }}</td>
+          <td class="small">{{ a.publish_date|date:"d M Y" }}</td>
+          <td>{% if a.is_active %}<span class="badge bg-soft-success">Active</span>{% else %}<span class="badge bg-soft-secondary">Hidden</span>{% endif %}</td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:announcement_edit' a.pk %}">Edit</a>
+            <form method="post" action="{% url 'employees:announcement_delete' a.pk %}" class="d-inline" data-confirm="Delete announcement '{{ a.title }}'?" data-confirm-variant="danger">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6"><div class="empty-state"><i class="bi bi-megaphone"></i>No announcements published yet.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -21,6 +21,18 @@
       <ul class="list-group list-group-flush">{% for b in balances %}<li class="list-group-item d-flex small"><span>{{ b.type.name }}</span>
         <span class="ms-auto">{% if b.quota %}{{ b.left }} of {{ b.quota }} left{% else %}{{ b.used }} used{% endif %}</span></li>{% endfor %}</ul></div>
     {% if pending_leaves or pending_regs %}<div class="alert alert-info small">You have {{ pending_leaves|length }} pending leave request(s) and {{ pending_regs|length }} pending missed-punch request(s).</div>{% endif %}
+    {% if announcements %}
+    <div class="card"><div class="card-header"><i class="bi bi-megaphone me-1"></i>Announcements</div>
+      <ul class="list-group list-group-flush">
+        {% for a in announcements %}
+        <li class="list-group-item small">
+          <div class="fw-semibold">{% if a.pinned %}<i class="bi bi-pin-angle-fill text-warning me-1"></i>{% endif %}{{ a.title }} <span class="text-secondary fw-normal">· {{ a.publish_date|date:"d M Y" }}</span></div>
+          <div class="text-secondary mt-1">{{ a.message }}</div>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

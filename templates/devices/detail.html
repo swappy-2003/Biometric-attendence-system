@@ -19,6 +19,26 @@
   {% endfor %}
   <form method="post" action="{% url 'devices:action' device.pk 'pull_attendance' %}">{% csrf_token %}<input type="hidden" name="force" value="1">
     <button class="btn btn-light" title="Re-read every record even if the count did not change"><i class="bi bi-arrow-clockwise me-1"></i>Full re-download</button></form>
+  <div class="dropdown">
+    <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"
+            title="Play a sound on this physical device to identify or test it (Beta)">
+      <i class="bi bi-volume-up me-1"></i>Test beep / voice <span class="badge bg-soft-warning ms-1">Beta</span>
+    </button>
+    <ul class="dropdown-menu">
+      <li>
+        <form method="post" action="{% url 'devices:test_voice' device.pk %}">{% csrf_token %}<input type="hidden" name="index" value="0">
+          <button class="dropdown-item"><i class="bi bi-chat-square-quote me-2"></i>Play "Thank You" (Voice #0)</button>
+        </form>
+      </li>
+      <li>
+        <form method="post" action="{% url 'devices:test_voice' device.pk %}">{% csrf_token %}<input type="hidden" name="index" value="24">
+          <button class="dropdown-item"><i class="bi bi-bell me-2"></i>Play Standard Beep (Tone #24)</button>
+        </form>
+      </li>
+      <li><hr class="dropdown-divider"></li>
+      <li class="px-3 py-1 small text-secondary" style="max-width:240px">Plays a sound immediately on the physical machine — handy for locating a device. Support varies by firmware.</li>
+    </ul>
+  </div>
 </div></div>
 
 <div class="row g-3">

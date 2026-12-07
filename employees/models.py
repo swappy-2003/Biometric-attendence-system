@@ -49,6 +49,28 @@ class Designation(models.Model):
         return self.name
 
 
+class Location(models.Model):
+    """Company branch / hospital location."""
+
+    name = models.CharField(max_length=120, unique=True, help_text="Example: Virar Main Hospital, Vasai Clinic.")
+    code = models.CharField(max_length=20, blank=True, help_text="Short code (e.g. VRR, VSI).")
+    address = models.TextField(blank=True)
+    timezone_name = models.CharField("Time zone", max_length=60, default="Asia/Kolkata")
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    geofence_radius_m = models.PositiveIntegerField(
+        "Geo-fence radius (meters)", default=200,
+        help_text="Allowed GPS check-in radius in meters for field/web check-in.",
+    )
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
 class Employee(models.Model):
     STATUS_ACTIVE = "active"
     STATUS_INACTIVE = "inactive"
@@ -67,6 +89,7 @@ class Employee(models.Model):
     name = models.CharField(max_length=120)
     department = models.ForeignKey(Department, null=True, blank=True, on_delete=models.SET_NULL, related_name="employees")
     designation = models.ForeignKey(Designation, null=True, blank=True, on_delete=models.SET_NULL, related_name="employees")
+    location = models.ForeignKey(Location, null=True, blank=True, on_delete=models.SET_NULL, related_name="employees", verbose_name="Branch / Location")
     employment_type = models.CharField(
         "Employment type", max_length=12, choices=EMPLOYMENT_TYPE_CHOICES, default=TYPE_PERMANENT, db_index=True,
     )
@@ -239,6 +262,10 @@ class LetterTemplate(models.Model):
     body = models.TextField(help_text="Use placeholders like {{ employee.name }}, {{ employee.designation }}, {{ company_name }}.")
     signatory_name = models.CharField(max_length=120, blank=True, default="HR Manager")
     signatory_title = models.CharField(max_length=120, blank=True, default="Human Resources")
+    show_logo = models.BooleanField(
+        "Show company logo on letterhead", default=True,
+        help_text="Include your uploaded company logo in the letter header (uncheck if printing on pre-printed letterhead).",
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -258,6 +285,10 @@ class IssuedLetter(models.Model):
     rendered_body = models.TextField()
     signatory_name = models.CharField(max_length=120, blank=True)
     signatory_title = models.CharField(max_length=120, blank=True)
+    show_logo = models.BooleanField(
+        "Show company logo on letterhead", default=True,
+        help_text="Include your uploaded company logo in the letter header.",
+    )
     issued_date = models.DateField(default=timezone.localdate)
     issued_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
@@ -339,3 +370,362 @@ class CompanyAsset(models.Model):
 
     def __str__(self):
         return f"{self.asset_tag} - {self.name}"
+
+
+class InsurancePolicy(models.Model):
+    """Employee or company insurance policy (health, life, accidental, vehicle, liability)."""
+
+    TYPE_CHOICES = [
+        ("health", "Health / Medical"),
+        ("life", "Life"),
+        ("accidental", "Personal Accident"),
+        ("vehicle", "Vehicle"),
+        ("liability", "Professional / Liability"),
+        ("other", "Other"),
+    ]
+    STATUS_ACTIVE = "active"
+    STATUS_EXPIRED = "expired"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_CHOICES = [
+        (STATUS_ACTIVE, "Active"),
+        (STATUS_EXPIRED, "Expired"),
+        (STATUS_CANCELLED, "Cancelled"),
+    ]
+
+    policy_number = models.CharField(max_length=60, unique=True, help_text="Example: POL-2026-0041.")
+    provider = models.CharField(max_length=120, help_text="Insurer / TPA name (e.g. HDFC ERGO, Star Health).")
+    policy_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default="health")
+    employee = models.ForeignKey(
+        Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="insurance_policies",
+        help_text="Leave blank for a company-wide or group policy.",
+    )
+    coverage_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    premium_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    start_date = models.DateField(null=True, blank=True)
+    expiry_date = models.DateField(db_index=True)
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default=STATUS_ACTIVE, db_index=True)
+    notes = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["expiry_date", "policy_number"]
+
+    def __str__(self):
+        return f"{self.policy_number} ({self.provider})"
+
+    @property
+    def days_to_expiry(self):
+        return (self.expiry_date - timezone.localdate()).days
+
+    @property
+    def is_expiring_soon(self):
+        return self.status == self.STATUS_ACTIVE and 0 <= self.days_to_expiry <= 30
+
+    @property
+    def is_overdue(self):
+        return self.status == self.STATUS_ACTIVE and self.days_to_expiry < 0
+
+
+class LicenceVehicle(models.Model):
+    """Track staff licences (driving, medical, nursing) and company vehicles."""
+
+    RECORD_LICENCE = "licence"
+    RECORD_VEHICLE = "vehicle"
+    RECORD_CHOICES = [
+        (RECORD_LICENCE, "Licence / Certification"),
+        (RECORD_VEHICLE, "Company Vehicle"),
+    ]
+    STATUS_ACTIVE = "active"
+    STATUS_EXPIRED = "expired"
+    STATUS_SUSPENDED = "suspended"
+    STATUS_RETIRED = "retired"
+    STATUS_CHOICES = [
+        (STATUS_ACTIVE, "Active"),
+        (STATUS_EXPIRED, "Expired"),
+        (STATUS_SUSPENDED, "Suspended"),
+        (STATUS_RETIRED, "Retired"),
+    ]
+
+    record_type = models.CharField(max_length=15, choices=RECORD_CHOICES, default=RECORD_LICENCE, db_index=True)
+    title = models.CharField(max_length=120, help_text="Example: Driving Licence, Medical Council Reg, Ambulance.")
+    identifier = models.CharField(max_length=60, help_text="Licence number or vehicle registration plate.")
+    employee = models.ForeignKey(
+        Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="licences_vehicles",
+        help_text="Assigned driver or licence holder (optional for shared vehicles).",
+    )
+    issuing_authority = models.CharField(max_length=120, blank=True, help_text="Example: RTO Pune, NMC, Nursing Council.")
+    issue_date = models.DateField(null=True, blank=True)
+    expiry_date = models.DateField(null=True, blank=True, db_index=True)
+    insurance_expiry = models.DateField(null=True, blank=True, help_text="Optional vehicle insurance renewal date.")
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default=STATUS_ACTIVE, db_index=True)
+    notes = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["expiry_date", "title"]
+
+    def __str__(self):
+        return f"{self.title} ({self.identifier})"
+
+    @property
+    def is_expiring_soon(self):
+        if not self.expiry_date or self.status != self.STATUS_ACTIVE:
+            return False
+        return 0 <= (self.expiry_date - timezone.localdate()).days <= 30
+
+    @property
+    def is_overdue(self):
+        if not self.expiry_date or self.status != self.STATUS_ACTIVE:
+            return False
+        return self.expiry_date < timezone.localdate()
+
+
+class BackgroundCheck(models.Model):
+    """Pre-employment or periodic background verification (BGV) tracking."""
+
+    CHECK_CHOICES = [
+        ("identity", "Identity / Aadhaar / PAN"),
+        ("employment", "Previous Employment"),
+        ("education", "Education / Qualification"),
+        ("criminal", "Police / Criminal Record"),
+        ("address", "Address Verification"),
+        ("reference", "Reference Check"),
+        ("medical", "Medical Fitness"),
+    ]
+    STATUS_PENDING = "pending"
+    STATUS_PROGRESS = "in_progress"
+    STATUS_VERIFIED = "verified"
+    STATUS_FAILED = "failed"
+    STATUS_WAIVED = "waived"
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_PROGRESS, "In progress"),
+        (STATUS_VERIFIED, "Verified"),
+        (STATUS_FAILED, "Failed / Discrepancy"),
+        (STATUS_WAIVED, "Waived"),
+    ]
+
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="background_checks")
+    check_type = models.CharField(max_length=20, choices=CHECK_CHOICES, default="identity")
+    agency = models.CharField(max_length=120, blank=True, help_text="Verification vendor or internal HR.")
+    reference_no = models.CharField(max_length=60, blank=True)
+    requested_date = models.DateField(default=timezone.localdate)
+    completed_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True)
+    notes = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-requested_date", "-id"]
+
+    def __str__(self):
+        return f"{self.employee.name} - {self.get_check_type_display()}"
+
+
+class JobOpening(models.Model):
+    """Open job requisition for hiring."""
+
+    STATUS_OPEN = "open"
+    STATUS_HOLD = "on_hold"
+    STATUS_CLOSED = "closed"
+    STATUS_CHOICES = [
+        (STATUS_OPEN, "Open"),
+        (STATUS_HOLD, "On hold"),
+        (STATUS_CLOSED, "Closed"),
+    ]
+
+    title = models.CharField(max_length=120, help_text="Example: Staff Nurse, Accounts Executive.")
+    department = models.ForeignKey(Department, null=True, blank=True, on_delete=models.SET_NULL, related_name="job_openings")
+    location = models.ForeignKey(Location, null=True, blank=True, on_delete=models.SET_NULL, related_name="job_openings")
+    employment_type = models.CharField(max_length=20, choices=Employee.EMPLOYMENT_TYPE_CHOICES, default=Employee.TYPE_PERMANENT)
+    openings_count = models.PositiveIntegerField(default=1)
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default=STATUS_OPEN, db_index=True)
+    description = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.title
+
+
+class Candidate(models.Model):
+    """Applicant / candidate in the recruitment pipeline."""
+
+    STAGE_APPLIED = "applied"
+    STAGE_SCREENING = "screening"
+    STAGE_INTERVIEW = "interview"
+    STAGE_OFFERED = "offered"
+    STAGE_HIRED = "hired"
+    STAGE_REJECTED = "rejected"
+    STAGE_CHOICES = [
+        (STAGE_APPLIED, "Applied"),
+        (STAGE_SCREENING, "Screening"),
+        (STAGE_INTERVIEW, "Interview"),
+        (STAGE_OFFERED, "Offered"),
+        (STAGE_HIRED, "Hired"),
+        (STAGE_REJECTED, "Rejected"),
+    ]
+
+    job = models.ForeignKey(JobOpening, on_delete=models.CASCADE, related_name="candidates")
+    name = models.CharField(max_length=120)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=40, blank=True)
+    source = models.CharField(max_length=60, blank=True, help_text="Example: Referral, Walk-in, LinkedIn, Job Portal.")
+    stage = models.CharField(max_length=15, choices=STAGE_CHOICES, default=STAGE_APPLIED, db_index=True)
+    interview_date = models.DateField(null=True, blank=True)
+    hired_employee = models.ForeignKey(
+        Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="recruitment_records"
+    )
+    notes = models.TextField(blank=True)
+    applied_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-applied_at"]
+
+    def __str__(self):
+        return f"{self.name} ({self.job.title})"
+
+
+class PerformanceGoal(models.Model):
+    """Employee goal / KRA / OKR tracked over a review cycle."""
+
+    STATUS_NOT_STARTED = "not_started"
+    STATUS_IN_PROGRESS = "in_progress"
+    STATUS_COMPLETED = "completed"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_CHOICES = [
+        (STATUS_NOT_STARTED, "Not started"),
+        (STATUS_IN_PROGRESS, "In progress"),
+        (STATUS_COMPLETED, "Completed"),
+        (STATUS_CANCELLED, "Cancelled"),
+    ]
+
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="goals")
+    title = models.CharField(max_length=160, help_text="Example: Zero medication errors, Monthly reconciliation by 5th.")
+    cycle = models.CharField(max_length=60, default="2026", help_text="Example: 2026 Q4, FY 2026-27.")
+    due_date = models.DateField(null=True, blank=True)
+    progress = models.PositiveSmallIntegerField(default=0, help_text="Completion percentage (0 to 100).")
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default=STATUS_IN_PROGRESS, db_index=True)
+    notes = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return f"{self.employee.name} - {self.title}"
+
+
+class PerformanceReview(models.Model):
+    """Periodic performance appraisal / review for an employee."""
+
+    RATING_CHOICES = [
+        (1, "1 - Needs Improvement"),
+        (2, "2 - Below Expectations"),
+        (3, "3 - Meets Expectations"),
+        (4, "4 - Exceeds Expectations"),
+        (5, "5 - Outstanding"),
+    ]
+    STATUS_DRAFT = "draft"
+    STATUS_SUBMITTED = "submitted"
+    STATUS_ACKNOWLEDGED = "acknowledged"
+    STATUS_CHOICES = [
+        (STATUS_DRAFT, "Draft"),
+        (STATUS_SUBMITTED, "Submitted"),
+        (STATUS_ACKNOWLEDGED, "Acknowledged"),
+    ]
+
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="reviews")
+    reviewer = models.ForeignKey(
+        Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="reviews_given"
+    )
+    cycle = models.CharField(max_length=60, default="2026", help_text="Example: Annual 2026, H2 2026.")
+    review_date = models.DateField(default=timezone.localdate)
+    rating = models.PositiveSmallIntegerField(choices=RATING_CHOICES, default=3)
+    strengths = models.TextField(blank=True)
+    improvements = models.TextField("Areas for improvement", blank=True)
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default=STATUS_DRAFT, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-review_date", "-id"]
+
+    def __str__(self):
+        return f"{self.employee.name} ({self.cycle})"
+
+
+class Meeting(models.Model):
+    """Scheduled team, 1-on-1, training, or review meeting with minutes."""
+
+    TYPE_CHOICES = [
+        ("team", "Team Sync"),
+        ("one_on_one", "One-on-One"),
+        ("review", "Review"),
+        ("training", "Training"),
+        ("other", "Other"),
+    ]
+    STATUS_SCHEDULED = "scheduled"
+    STATUS_COMPLETED = "completed"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_CHOICES = [
+        (STATUS_SCHEDULED, "Scheduled"),
+        (STATUS_COMPLETED, "Completed"),
+        (STATUS_CANCELLED, "Cancelled"),
+    ]
+
+    title = models.CharField(max_length=160, help_text="Example: Weekly Nursing Briefing, Monthly Safety Training.")
+    meeting_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default="team")
+    location = models.ForeignKey(Location, null=True, blank=True, on_delete=models.SET_NULL, related_name="meetings")
+    organizer = models.ForeignKey(
+        Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="organized_meetings"
+    )
+    attendees = models.ManyToManyField(Employee, blank=True, related_name="meetings")
+    scheduled_at = models.DateTimeField(help_text="Date and time of the meeting.")
+    duration_minutes = models.PositiveIntegerField(default=30)
+    room_or_link = models.CharField(
+        "Room / meeting link", max_length=160, blank=True,
+        help_text="Conference room name or video call URL.",
+    )
+    minutes = models.TextField("Minutes & action items", blank=True)
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default=STATUS_SCHEDULED, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-scheduled_at"]
+
+    def __str__(self):
+        return self.title
+
+
+class Announcement(models.Model):
+    """Company-wide or branch-specific announcement / engagement notice."""
+
+    CAT_CHOICES = [
+        ("general", "General Notice"),
+        ("policy", "Policy Update"),
+        ("event", "Event / Celebration"),
+        ("kudos", "Recognition / Kudos"),
+        ("urgent", "Urgent Alert"),
+    ]
+
+    title = models.CharField(max_length=160, help_text="Short headline shown to employees.")
+    category = models.CharField(max_length=20, choices=CAT_CHOICES, default="general")
+    location = models.ForeignKey(
+        Location, null=True, blank=True, on_delete=models.SET_NULL, related_name="announcements",
+        help_text="Leave blank to show across all branches.",
+    )
+    message = models.TextField()
+    pinned = models.BooleanField("Pin to top", default=False)
+    is_active = models.BooleanField(default=True, db_index=True)
+    publish_date = models.DateField(default=timezone.localdate)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pinned", "-publish_date", "-id"]
+
+    def __str__(self):
+        return self.title

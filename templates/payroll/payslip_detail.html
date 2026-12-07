@@ -23,7 +23,7 @@
 
 <div class="card shadow-sm" style="max-width:860px">
   <div class="card-header text-white d-flex align-items-center gap-3 py-3 px-4" style="background:var(--brand)">
-    {% if company_logo_url %}
+    {% if company_logo_url and settings_obj.show_logo_on_payslip %}
       <img src="{{ company_logo_url }}" alt="{{ company_name }}" class="rounded-2 bg-white p-1" style="width:50px;height:50px;object-fit:contain">
     {% endif %}
     <div>

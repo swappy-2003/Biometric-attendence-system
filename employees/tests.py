@@ -570,3 +570,234 @@ class BulkImportAndUpdateTests(TestCase):
 
         self.client.post(reverse("employees:asset_delete", args=[asset.pk]))
         self.assertFalse(CompanyAsset.objects.filter(pk=asset.pk).exists())
+
+    def test_insurance_licences_vehicles_and_bgv_crud(self):
+        import datetime as dt
+        from django.utils import timezone
+        from .models import BackgroundCheck, InsurancePolicy, LicenceVehicle
+
+        emp = Employee.objects.create(device_user_id="740", name="Compliance Staff")
+        soon = (timezone.localdate() + dt.timedelta(days=10)).isoformat()
+
+        # Insurance create, list, edit, delete
+        self.client.post(reverse("employees:insurance_create"), {
+            "policy_number": "POL-2026-99",
+            "provider": "Star Health",
+            "policy_type": "health",
+            "employee": emp.pk,
+            "coverage_amount": "500000",
+            "premium_amount": "12000",
+            "expiry_date": soon,
+            "status": InsurancePolicy.STATUS_ACTIVE,
+        })
+        pol = InsurancePolicy.objects.get(policy_number="POL-2026-99")
+        self.assertTrue(pol.is_expiring_soon)
+        ins_list = self.client.get(reverse("employees:insurance_list") + "?status=expiring")
+        self.assertContains(ins_list, "POL-2026-99")
+        self.assertContains(ins_list, "Expiring soon")
+
+        # Licence / Vehicle create & filter
+        self.client.post(reverse("employees:licence_vehicle_create"), {
+            "record_type": LicenceVehicle.RECORD_VEHICLE,
+            "title": "Ambulance Van",
+            "identifier": "MH-12-AB-1234",
+            "employee": emp.pk,
+            "issuing_authority": "RTO Pune",
+            "expiry_date": soon,
+            "status": LicenceVehicle.STATUS_ACTIVE,
+        })
+        lv = LicenceVehicle.objects.get(identifier="MH-12-AB-1234")
+        lv_list = self.client.get(reverse("employees:licence_vehicle_list") + "?type=vehicle")
+        self.assertContains(lv_list, "Ambulance Van")
+
+        # Background check create & auto completed_date on verified
+        self.client.post(reverse("employees:bgv_create"), {
+            "employee": emp.pk,
+            "check_type": "criminal",
+            "agency": "AuthBridge",
+            "reference_no": "BGV-88",
+            "requested_date": timezone.localdate().isoformat(),
+            "status": BackgroundCheck.STATUS_PENDING,
+        })
+        chk = BackgroundCheck.objects.get(reference_no="BGV-88")
+        self.client.post(reverse("employees:bgv_edit", args=[chk.pk]), {
+            "employee": emp.pk,
+            "check_type": "criminal",
+            "agency": "AuthBridge",
+            "reference_no": "BGV-88",
+            "requested_date": timezone.localdate().isoformat(),
+            "status": BackgroundCheck.STATUS_VERIFIED,
+        })
+        chk.refresh_from_db()
+        self.assertEqual(chk.status, BackgroundCheck.STATUS_VERIFIED)
+        self.assertIsNotNone(chk.completed_date)
+
+        # Global search finds insurance & vehicle
+        search_resp = self.client.get(reverse("global_search") + "?q=POL-2026-99")
+        self.assertContains(search_resp, "POL-2026-99")
+        search_resp2 = self.client.get(reverse("global_search") + "?q=MH-12-AB-1234")
+        self.assertContains(search_resp2, "Ambulance Van")
+
+        # Email master page renders cleanly
+        em_resp = self.client.get(reverse("email_master"))
+        self.assertEqual(em_resp.status_code, 200)
+
+        # Deletes
+        self.client.post(reverse("employees:insurance_delete", args=[pol.pk]))
+        self.client.post(reverse("employees:licence_vehicle_delete", args=[lv.pk]))
+        self.client.post(reverse("employees:bgv_delete", args=[chk.pk]))
+        self.assertFalse(InsurancePolicy.objects.filter(pk=pol.pk).exists())
+        self.assertFalse(LicenceVehicle.objects.filter(pk=lv.pk).exists())
+        self.assertFalse(BackgroundCheck.objects.filter(pk=chk.pk).exists())
+
+    def test_recruitment_pipeline_and_hire_to_employee(self):
+        from .models import Candidate, JobOpening, Location
+
+        dept = Department.objects.create(name="Nursing")
+        loc = Location.objects.create(name="Main Hospital", code="MAIN")
+
+        # Create job opening
+        self.client.post(reverse("employees:job_create"), {
+            "title": "Staff Nurse",
+            "department": dept.pk,
+            "location": loc.pk,
+            "employment_type": Employee.TYPE_PERMANENT,
+            "openings_count": 2,
+            "status": JobOpening.STATUS_OPEN,
+        })
+        job = JobOpening.objects.get(title="Staff Nurse")
+
+        # Add candidate
+        self.client.post(reverse("employees:candidate_create"), {
+            "job": job.pk,
+            "name": "Ananya Verma",
+            "email": "ananya@example.com",
+            "phone": "9876543210",
+            "source": "Referral",
+            "stage": Candidate.STAGE_APPLIED,
+        })
+        cand = Candidate.objects.get(name="Ananya Verma")
+
+        # Move stage to interview
+        self.client.post(reverse("employees:candidate_stage", args=[cand.pk]), {
+            "stage": Candidate.STAGE_INTERVIEW,
+        })
+        cand.refresh_from_db()
+        self.assertEqual(cand.stage, Candidate.STAGE_INTERVIEW)
+
+        # Global search finds job & candidate
+        self.assertContains(self.client.get(reverse("global_search") + "?q=Staff Nurse"), "Staff Nurse")
+        self.assertContains(self.client.get(reverse("global_search") + "?q=Ananya"), "Ananya Verma")
+
+        # Hire -> creates Employee and links hired_employee
+        hire_resp = self.client.post(reverse("employees:candidate_hire", args=[cand.pk]))
+        cand.refresh_from_db()
+        self.assertEqual(cand.stage, Candidate.STAGE_HIRED)
+        self.assertIsNotNone(cand.hired_employee)
+        self.assertEqual(cand.hired_employee.department, dept)
+        self.assertEqual(cand.hired_employee.location, loc)
+        self.assertRedirects(hire_resp, reverse("employees:edit", args=[cand.hired_employee.pk]))
+
+        # Recruitment list renders help text
+        rec_list = self.client.get(reverse("employees:recruitment_list"))
+        self.assertContains(rec_list, "How it works:")
+
+        # Clean up candidate & job
+        self.client.post(reverse("employees:candidate_delete", args=[cand.pk]))
+        self.client.post(reverse("employees:job_delete", args=[job.pk]))
+        self.assertFalse(JobOpening.objects.filter(pk=job.pk).exists())
+
+    def test_performance_goals_and_reviews_crud(self):
+        from django.utils import timezone
+        from .models import PerformanceGoal, PerformanceReview
+
+        emp = Employee.objects.create(device_user_id="760", name="Reviewee")
+        mgr = Employee.objects.create(device_user_id="761", name="Reviewer")
+
+        # Goal create (progress=100 auto-completes)
+        self.client.post(reverse("employees:goal_create"), {
+            "employee": emp.pk,
+            "title": "Zero Audit Findings",
+            "cycle": "2026 Q4",
+            "progress": 100,
+            "status": PerformanceGoal.STATUS_IN_PROGRESS,
+        })
+        goal = PerformanceGoal.objects.get(title="Zero Audit Findings")
+        self.assertEqual(goal.status, PerformanceGoal.STATUS_COMPLETED)
+
+        # Review create
+        self.client.post(reverse("employees:review_create"), {
+            "employee": emp.pk,
+            "reviewer": mgr.pk,
+            "cycle": "Annual 2026",
+            "review_date": timezone.localdate().isoformat(),
+            "rating": 5,
+            "strengths": "Consistent accuracy",
+            "status": PerformanceReview.STATUS_SUBMITTED,
+        })
+        rev = PerformanceReview.objects.get(employee=emp, cycle="Annual 2026")
+
+        # List & global search
+        perf_resp = self.client.get(reverse("employees:performance_list"))
+        self.assertContains(perf_resp, "Zero Audit Findings")
+        self.assertContains(perf_resp, "How it works:")
+        self.assertContains(self.client.get(reverse("global_search") + "?q=Zero Audit"), "Zero Audit Findings")
+
+        # Delete
+        self.client.post(reverse("employees:goal_delete", args=[goal.pk]))
+        self.client.post(reverse("employees:review_delete", args=[rev.pk]))
+        self.assertFalse(PerformanceGoal.objects.filter(pk=goal.pk).exists())
+        self.assertFalse(PerformanceReview.objects.filter(pk=rev.pk).exists())
+
+    def test_meetings_and_engagement_crud(self):
+        import datetime as dt
+        from django.utils import timezone
+        from .models import Announcement, Location, Meeting
+
+        loc = Location.objects.create(name="City Clinic", code="CITY")
+        emp = Employee.objects.create(device_user_id="770", name="Organizer", location=loc)
+
+        # Schedule meeting
+        when = (timezone.now() + dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+        self.client.post(reverse("employees:meeting_create"), {
+            "title": "Monthly Safety Briefing",
+            "meeting_type": "training",
+            "location": loc.pk,
+            "organizer": emp.pk,
+            "attendees": [emp.pk],
+            "scheduled_at": when,
+            "duration_minutes": 45,
+            "room_or_link": "Hall B",
+            "status": Meeting.STATUS_SCHEDULED,
+        })
+        m = Meeting.objects.get(title="Monthly Safety Briefing")
+
+        # Publish announcement
+        self.client.post(reverse("employees:announcement_create"), {
+            "title": "Annual Health Camp",
+            "category": "event",
+            "location": loc.pk,
+            "publish_date": timezone.localdate().isoformat(),
+            "message": "Free checkup for staff this Saturday.",
+            "pinned": True,
+            "is_active": True,
+        })
+        a = Announcement.objects.get(title="Annual Health Camp")
+
+        # Help text & search
+        m_list = self.client.get(reverse("employees:meetings_list"))
+        self.assertContains(m_list, "Monthly Safety Briefing")
+        self.assertContains(m_list, "How it works:")
+
+        e_list = self.client.get(reverse("employees:engagement_list"))
+        self.assertContains(e_list, "Annual Health Camp")
+        self.assertContains(e_list, "How it works:")
+
+        self.assertContains(self.client.get(reverse("global_search") + "?q=Safety Briefing"), "Monthly Safety Briefing")
+        self.assertContains(self.client.get(reverse("global_search") + "?q=Health Camp"), "Annual Health Camp")
+
+        # Delete
+        self.client.post(reverse("employees:meeting_delete", args=[m.pk]))
+        self.client.post(reverse("employees:announcement_delete", args=[a.pk]))
+        self.assertFalse(Meeting.objects.filter(pk=m.pk).exists())
+        self.assertFalse(Announcement.objects.filter(pk=a.pk).exists())

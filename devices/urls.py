@@ -12,6 +12,7 @@ urlpatterns = [
     path("<int:pk>/action/<str:action>/", views.device_action, name="action"),
     path("<int:pk>/delete/", views.device_delete, name="delete"),
     path("<int:pk>/reboot/", views.device_reboot, name="reboot"),
+    path("<int:pk>/test-voice/", views.device_test_voice, name="test_voice"),
     path("<int:pk>/clear-attendance/", views.device_clear_attendance, name="clear_attendance"),
     path("<int:pk>/simulate-punch/", views.simulate_punch, name="simulate_punch"),
     path("maintenance/<str:action>/", views.devices_maintenance, name="maintenance"),

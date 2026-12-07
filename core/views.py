@@ -97,7 +97,10 @@ def _filtered_active_employees(request):
     """Return (queryset, filter_dept, filter_emp_type) for active employees matching GET filters."""
     filter_dept = request.GET.get("department", "").strip()
     filter_emp_type = request.GET.get("employment_type", "").strip()
-    qs = Employee.objects.filter(status="active").select_related("shift", "department")
+    qs = Employee.objects.filter(status="active").select_related("shift", "department", "location")
+    active_loc = str(request.session.get("active_location", "") or "")
+    if active_loc.isdigit():
+        qs = qs.filter(location_id=int(active_loc))
     if filter_dept.isdigit():
         qs = qs.filter(department_id=int(filter_dept))
     else:
@@ -356,6 +359,36 @@ def staff_roles(request):
     User = get_user_model()
     staff_users = list(User.objects.filter(is_staff=True).select_related("staff_profile", "staff_profile__department").order_by("username"))
     if request.method == "POST":
+        if request.POST.get("action") == "create_user":
+            username = (request.POST.get("username") or "").strip()
+            email = (request.POST.get("email") or "").strip()
+            password = request.POST.get("password") or ""
+            role = (request.POST.get("role") or StaffProfile.ROLE_HR).strip()
+            dept_id = (request.POST.get("department") or "").strip()
+            if not username or not password:
+                messages.error(request, "Username and password are required.")
+            elif User.objects.filter(username__iexact=username).exists():
+                messages.error(request, f"Username '{username}' already exists.")
+            elif role not in dict(StaffProfile.ROLE_CHOICES):
+                messages.error(request, "Invalid role selected.")
+            else:
+                new_user = User.objects.create_user(
+                    username=username,
+                    email=email,
+                    password=password,
+                    is_staff=True,
+                    is_superuser=(role == StaffProfile.ROLE_ADMIN),
+                )
+                dept = Department.objects.filter(pk=dept_id).first() if dept_id.isdigit() else None
+                prof = StaffProfile.objects.create(
+                    user=new_user,
+                    role=role,
+                    department=dept if role == StaffProfile.ROLE_MANAGER else None,
+                )
+                ActivityLog.log(request, "Staff user created", new_user.username, prof.get_role_display())
+                messages.success(request, f"Created staff account '{new_user.username}' ({prof.get_role_display()}).")
+            return redirect("staff_roles")
+
         uid = request.POST.get("user_id", "").strip()
         role = request.POST.get("role", "").strip()
         dept_id = request.POST.get("department", "").strip()
@@ -400,6 +433,92 @@ def email_master_delete(request, pk):
         ActivityLog.log(request, "Email alias deleted", alias)
         messages.success(request, f"Deleted alias '{alias}'.")
     return redirect("email_master")
+
+
+@staff_required
+def switch_branch(request):
+    from employees.models import Location
+    from .decorators import safe_next
+    loc_id = (request.POST.get("location") or request.GET.get("location") or "").strip()
+    if loc_id.isdigit() and Location.objects.filter(pk=int(loc_id), is_active=True).exists():
+        request.session["active_location"] = str(int(loc_id))
+    else:
+        request.session.pop("active_location", None)
+    next_url = request.POST.get("next") or request.GET.get("next") or request.META.get("HTTP_REFERER")
+    return redirect(safe_next(request, next_url, "/dashboard/"))
+
+
+@staff_required
+def global_search(request):
+    from django.db.models import Q
+    from django.urls import reverse
+    from employees.models import (Announcement, Candidate, CompanyAsset, Department, InsurancePolicy, JobOpening,
+                                 LicenceVehicle, Meeting, PerformanceGoal)
+
+    q = (request.GET.get("q") or "").strip()
+    results = []
+
+    pages = [
+        ("Dashboard", "Overview", reverse("dashboard"), "bi-speedometer2"),
+        ("Live monitor", "Overview", reverse("live_monitor"), "bi-broadcast"),
+        ("Employees", "People", reverse("employees:list"), "bi-people"),
+        ("Locations / Branches", "Setup", reverse("location_list"), "bi-geo-alt"),
+        ("Departments", "People", reverse("department_list"), "bi-diagram-3"),
+        ("Letters & templates", "People", reverse("employees:letter_templates"), "bi-file-earmark-richtext"),
+        ("Company assets", "People", reverse("employees:asset_list"), "bi-laptop"),
+        ("Insurance policies", "People", reverse("employees:insurance_list"), "bi-shield-plus"),
+        ("Licences & vehicles", "People", reverse("employees:licence_vehicle_list"), "bi-car-front"),
+        ("Background checks", "People", reverse("employees:bgv_list"), "bi-person-check"),
+        ("Recruitment", "People", reverse("employees:recruitment_list"), "bi-briefcase"),
+        ("Performance", "People", reverse("employees:performance_list"), "bi-trophy"),
+        ("Meetings", "People", reverse("employees:meetings_list"), "bi-calendar-event"),
+        ("Engagement & announcements", "People", reverse("employees:engagement_list"), "bi-megaphone"),
+        ("Attendance", "Attendance", reverse("attendance:list"), "bi-person-check"),
+        ("Daily report", "Attendance", reverse("attendance:daily"), "bi-calendar-day"),
+        ("Monthly register", "Attendance", reverse("attendance:monthly"), "bi-calendar3"),
+        ("Scheduled reports", "Attendance", reverse("attendance:scheduled_reports"), "bi-envelope-paper"),
+        ("Leave requests", "Attendance", reverse("attendance:leaves"), "bi-airplane"),
+        ("Payroll runs", "Payroll", reverse("payroll:run_list"), "bi-cash-stack"),
+        ("Sample payslip", "Payroll", reverse("payroll:sample_payslip"), "bi-file-earmark-pdf"),
+        ("Employee salaries", "Payroll", reverse("payroll:salary_list"), "bi-wallet2"),
+        ("Loans & advances", "Payroll", reverse("payroll:loan_list"), "bi-cash-coin"),
+        ("Expense claims", "Payroll", reverse("payroll:expense_list"), "bi-receipt"),
+        ("Settings", "Setup", reverse("settings"), "bi-gear"),
+        ("Email master", "Setup", reverse("email_master"), "bi-person-lines-fill"),
+    ]
+    ql = q.lower()
+    for title, group, url, icon in pages:
+        if not ql or ql in title.lower() or ql in group.lower():
+            results.append({"title": title, "subtitle": group, "url": url, "icon": icon})
+            if len(results) >= 6 and not ql:
+                break
+
+    if q:
+        for e in Employee.objects.filter(
+            Q(name__icontains=q) | Q(device_user_id__iexact=q)
+        ).select_related("department", "location")[:8]:
+            sub = " · ".join(x for x in [f"#{e.device_user_id}", e.department.name if e.department_id else "", e.location.name if e.location_id else ""] if x)
+            results.append({"title": e.name, "subtitle": sub, "url": e.get_absolute_url(), "icon": "bi-person"})
+        for d in Department.objects.filter(name__icontains=q)[:4]:
+            results.append({"title": d.name, "subtitle": "Department", "url": f"{reverse('employees:list')}?department={d.pk}", "icon": "bi-diagram-3"})
+        for a in CompanyAsset.objects.filter(Q(asset_tag__icontains=q) | Q(name__icontains=q))[:4]:
+            results.append({"title": f"{a.asset_tag} - {a.name}", "subtitle": "Asset", "url": reverse("employees:asset_edit", args=[a.pk]), "icon": "bi-laptop"})
+        for p in InsurancePolicy.objects.filter(Q(policy_number__icontains=q) | Q(provider__icontains=q))[:4]:
+            results.append({"title": f"{p.policy_number} ({p.provider})", "subtitle": "Insurance", "url": reverse("employees:insurance_edit", args=[p.pk]), "icon": "bi-shield-plus"})
+        for lv in LicenceVehicle.objects.filter(Q(title__icontains=q) | Q(identifier__icontains=q))[:4]:
+            results.append({"title": f"{lv.title} ({lv.identifier})", "subtitle": lv.get_record_type_display(), "url": reverse("employees:licence_vehicle_edit", args=[lv.pk]), "icon": "bi-car-front"})
+        for j in JobOpening.objects.filter(title__icontains=q)[:4]:
+            results.append({"title": j.title, "subtitle": f"Job opening ({j.get_status_display()})", "url": reverse("employees:job_edit", args=[j.pk]), "icon": "bi-briefcase"})
+        for c in Candidate.objects.filter(Q(name__icontains=q) | Q(email__icontains=q))[:4]:
+            results.append({"title": c.name, "subtitle": f"Candidate · {c.job.title}", "url": reverse("employees:candidate_edit", args=[c.pk]), "icon": "bi-person-plus"})
+        for g in PerformanceGoal.objects.filter(Q(title__icontains=q) | Q(cycle__icontains=q)).select_related("employee")[:4]:
+            results.append({"title": g.title, "subtitle": f"Goal · {g.employee.name}", "url": reverse("employees:goal_edit", args=[g.pk]), "icon": "bi-trophy"})
+        for m in Meeting.objects.filter(title__icontains=q)[:4]:
+            results.append({"title": m.title, "subtitle": f"Meeting · {m.get_status_display()}", "url": reverse("employees:meeting_edit", args=[m.pk]), "icon": "bi-calendar-event"})
+        for a in Announcement.objects.filter(title__icontains=q)[:4]:
+            results.append({"title": a.title, "subtitle": "Announcement", "url": reverse("employees:announcement_edit", args=[a.pk]), "icon": "bi-megaphone"})
+
+    return JsonResponse({"results": results[:15]})
 
 
 @staff_required

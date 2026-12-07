@@ -40,7 +40,7 @@ class SystemSettingForm(BootstrapMixin, forms.ModelForm):
         label="Company icon / logo",
         required=False,
         widget=forms.ClearableFileInput(attrs={"accept": "image/png,image/jpeg,image/webp,image/gif,image/x-icon"}),
-        help_text="PNG, JPG, WebP, GIF or ICO (max 1 MB). Shown in the sidebar and sign-in page.",
+        help_text="PNG, JPG, WebP, GIF or ICO (max 1 MB). Shown in the sidebar, sign-in page, payslips, and HR letters.",
     )
     clear_logo = forms.BooleanField(label="Remove custom logo (use default icon)", required=False)
     signature_upload = forms.FileField(
@@ -54,7 +54,7 @@ class SystemSettingForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = SystemSetting
         fields = [
-            "company_name", "company_subtitle", "signatory_title", "theme_color", "time_format",
+            "company_name", "company_subtitle", "signatory_title", "show_logo_on_payslip", "theme_color", "time_format",
             "default_shift", "auto_shift_detection", "duplicate_punch_minutes",
             "auto_attendance_sync", "attendance_sync_interval", "auto_user_sync",
             "user_sync_interval", "push_on_employee_save", "device_timeout",

@@ -68,7 +68,7 @@ def build_payslip_pdf_bytes(payslip):
     margin = 34
     usable_w = page_w - margin * 2
 
-    logo_xobj = pdf_image_xobject(s.company_logo, s.company_logo_type)
+    logo_xobj = pdf_image_xobject(s.company_logo, s.company_logo_type) if s.show_logo_on_payslip else None
     sign_xobj = pdf_image_xobject(s.company_signature, s.company_signature_type)
 
     cmds = []

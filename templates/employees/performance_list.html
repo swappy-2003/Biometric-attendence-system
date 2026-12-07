@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Performance{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Performance</h1>
+    <div class="text-secondary">Track employee goals / KRAs and periodic appraisal reviews.</div></div>
+  <div class="actions">
+    <a class="btn btn-outline-primary" href="{% url 'employees:goal_create' %}"><i class="bi bi-bullseye me-1"></i>Add goal</a>
+    <a class="btn btn-primary" href="{% url 'employees:review_create' %}"><i class="bi bi-star me-1"></i>Add review</a>
+  </div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>How it works:</strong> Assign <strong>Goals / KRAs</strong> for each cycle (e.g. <code>2026 Q4</code>) and update progress from 0–100%. At the end of the cycle, record a <strong>Performance review</strong> with a 1–5 rating, strengths, and areas for improvement.
+  </div>
+</div>
+
+<div class="d-flex flex-wrap gap-1 mb-3">
+  <a class="btn btn-sm {% if status == 'all' %}btn-primary{% else %}btn-light{% endif %}" href="?status=all">All goals</a>
+  {% for k, label in goal_statuses %}
+    <a class="btn btn-sm {% if status == k %}btn-primary{% else %}btn-light{% endif %}" href="?status={{ k }}">{{ label }}</a>
+  {% endfor %}
+</div>
+
+<div class="card mb-4">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span class="fw-semibold">Goals &amp; KRAs</span>
+    <span class="small text-secondary">{{ goals|length }} total</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Employee</th><th>Goal</th><th>Cycle</th><th>Due</th><th>Progress</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+      {% for g in goals %}
+        <tr>
+          <td><a class="fw-semibold" href="{{ g.employee.get_absolute_url }}">{{ g.employee.name }}</a></td>
+          <td>{{ g.title }}</td>
+          <td class="small">{{ g.cycle }}</td>
+          <td class="small">{% if g.due_date %}{{ g.due_date|date:"d M Y" }}{% else %}—{% endif %}</td>
+          <td style="min-width:130px">
+            <div class="d-flex align-items-center gap-2">
+              <div class="progress flex-grow-1" style="height:6px"><div class="progress-bar" style="width:{{ g.progress }}%"></div></div>
+              <span class="small mono">{{ g.progress }}%</span>
+            </div>
+          </td>
+          <td>
+            {% if g.status == 'completed' %}<span class="badge bg-soft-success">Completed</span>
+            {% elif g.status == 'in_progress' %}<span class="badge bg-soft-primary">In progress</span>
+            {% elif g.status == 'not_started' %}<span class="badge bg-soft-secondary">Not started</span>
+            {% else %}<span class="badge bg-soft-danger">Cancelled</span>{% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:goal_edit' g.pk %}">Edit</a>
+            <form method="post" action="{% url 'employees:goal_delete' g.pk %}" class="d-inline" data-confirm="Delete goal '{{ g.title }}'?" data-confirm-variant="danger">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7"><div class="empty-state"><i class="bi bi-bullseye"></i>No goals recorded yet.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span class="fw-semibold">Appraisal reviews</span>
+    <span class="small text-secondary">{{ reviews|length }} total</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Employee</th><th>Cycle</th><th>Reviewer</th><th>Date</th><th>Rating</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+      {% for r in reviews %}
+        <tr>
+          <td><a class="fw-semibold" href="{{ r.employee.get_absolute_url }}">{{ r.employee.name }}</a></td>
+          <td class="small">{{ r.cycle }}</td>
+          <td class="small">{% if r.reviewer %}{{ r.reviewer.name }}{% else %}—{% endif %}</td>
+          <td class="small">{{ r.review_date|date:"d M Y" }}</td>
+          <td class="small fw-semibold">{{ r.get_rating_display }}</td>
+          <td>
+            {% if r.status == 'acknowledged' %}<span class="badge bg-soft-success">Acknowledged</span>
+            {% elif r.status == 'submitted' %}<span class="badge bg-soft-primary">Submitted</span>
+            {% else %}<span class="badge bg-soft-secondary">Draft</span>{% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:review_edit' r.pk %}">Edit</a>
+            <form method="post" action="{% url 'employees:review_delete' r.pk %}" class="d-inline" data-confirm="Delete review for '{{ r.employee.name }}'?" data-confirm-variant="danger">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7"><div class="empty-state"><i class="bi bi-star"></i>No appraisal reviews recorded yet.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

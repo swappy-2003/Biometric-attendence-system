@@ -159,3 +159,77 @@ document.querySelectorAll("[data-back-btn]").forEach(function (btn) {
     else if (btn.dataset.fallback) window.location.href = btn.dataset.fallback;
   });
 });
+
+(function () {
+  const modalEl = document.getElementById("globalSearchModal");
+  const input = document.getElementById("globalSearchInput");
+  const box = document.getElementById("globalSearchResults");
+  if (!modalEl || !input || !box || !window.bootstrap) return;
+  const searchUrl = input.dataset.searchUrl;
+  let timer = null;
+
+  async function runSearch(q) {
+    try {
+      const r = await fetch(`${searchUrl}?q=${encodeURIComponent(q)}`, { headers: { Accept: "application/json" } });
+      if (!r.ok) return;
+      const data = await r.json();
+      box.innerHTML = "";
+      if (!data.results.length) {
+        box.innerHTML = '<div class="list-group-item small text-secondary">No matches found.</div>';
+        return;
+      }
+      data.results.forEach((item, idx) => {
+        const a = document.createElement("a");
+        a.href = item.url;
+        a.className = "list-group-item list-group-item-action d-flex align-items-center gap-2" + (idx === 0 ? " active" : "");
+        const icon = document.createElement("i");
+        icon.className = `bi ${item.icon || "bi-arrow-right-short"}`;
+        const wrap = document.createElement("div");
+        const title = document.createElement("div");
+        title.className = "fw-semibold small";
+        title.textContent = item.title;
+        const sub = document.createElement("div");
+        sub.className = "small opacity-75";
+        sub.textContent = item.subtitle || "";
+        wrap.appendChild(title);
+        if (item.subtitle) wrap.appendChild(sub);
+        a.appendChild(icon);
+        a.appendChild(wrap);
+        box.appendChild(a);
+      });
+    } catch (e) {}
+  }
+
+  modalEl.addEventListener("shown.bs.modal", function () {
+    input.value = "";
+    input.focus();
+    runSearch("");
+  });
+  input.addEventListener("input", function () {
+    clearTimeout(timer);
+    timer = setTimeout(() => runSearch(input.value.trim()), 120);
+  });
+  input.addEventListener("keydown", function (e) {
+    const items = Array.from(box.querySelectorAll("a.list-group-item"));
+    if (!items.length) return;
+    let i = items.findIndex((el) => el.classList.contains("active"));
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (i >= 0) items[i].classList.remove("active");
+      items[(i + 1) % items.length].classList.add("active");
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (i >= 0) items[i].classList.remove("active");
+      items[(i - 1 + items.length) % items.length].classList.add("active");
+    } else if (e.key === "Enter" && i >= 0) {
+      e.preventDefault();
+      items[i].click();
+    }
+  });
+  document.addEventListener("keydown", function (e) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+  });
+})();

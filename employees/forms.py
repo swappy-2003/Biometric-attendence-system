@@ -5,8 +5,9 @@ from core.forms import BootstrapMixin
 from core.images import detect_image_mime, validate_uploaded_image
 from devices.models import Device
 
-from .models import (FINGER_CHOICES, CompanyAsset, Department, Designation, Employee,
-                     EmployeeDocument, IssuedLetter, LetterTemplate)
+from .models import (FINGER_CHOICES, Announcement, BackgroundCheck, Candidate, CompanyAsset, Department,
+                     Designation, Employee, EmployeeDocument, InsurancePolicy, IssuedLetter, JobOpening,
+                     LetterTemplate, LicenceVehicle, Location, Meeting, PerformanceGoal, PerformanceReview)
 
 
 class EmployeeForm(BootstrapMixin, forms.ModelForm):
@@ -21,7 +22,7 @@ class EmployeeForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Employee
         fields = [
-            "device_user_id", "name", "department", "designation", "employment_type", "shift", "email", "phone",
+            "device_user_id", "name", "location", "department", "designation", "employment_type", "shift", "email", "phone",
             "birthday", "join_date", "probation_end_date", "exit_date", "gender", "reporting_manager",
             "emergency_contact_name", "emergency_contact_phone", "address",
             "bank_name", "bank_account_number", "bank_ifsc", "tax_id", "uan_number", "esi_number",
@@ -105,6 +106,13 @@ class DesignationForm(BootstrapMixin, forms.ModelForm):
         fields = ["name"]
 
 
+class LocationForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = Location
+        fields = ["name", "code", "address", "timezone_name", "latitude", "longitude", "geofence_radius_m", "is_active"]
+        widgets = {"address": forms.Textarea(attrs={"rows": 2})}
+
+
 class EnrollForm(BootstrapMixin, forms.Form):
     device = forms.ModelChoiceField(queryset=Device.objects.none())
     finger_index = forms.TypedChoiceField(choices=FINGER_CHOICES, coerce=int, initial=6, label="Finger")
@@ -169,14 +177,14 @@ class EmployeeImportForm(BootstrapMixin, forms.Form):
 class LetterTemplateForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = LetterTemplate
-        fields = ["name", "category", "subject", "body", "signatory_name", "signatory_title"]
+        fields = ["name", "category", "subject", "body", "signatory_name", "signatory_title", "show_logo"]
         widgets = {"body": forms.Textarea(attrs={"rows": 10})}
 
 
 class IssueLetterForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = IssuedLetter
-        fields = ["template", "title", "subject", "rendered_body", "signatory_name", "signatory_title", "issued_date"]
+        fields = ["template", "title", "subject", "rendered_body", "signatory_name", "signatory_title", "show_logo", "issued_date"]
         widgets = {
             "rendered_body": forms.Textarea(attrs={"rows": 10}),
             "issued_date": forms.DateInput(attrs={"type": "date"}),
@@ -221,3 +229,325 @@ class CompanyAssetForm(BootstrapMixin, forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["assigned_to"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+
+
+class InsurancePolicyForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = InsurancePolicy
+        fields = [
+            "policy_number", "provider", "policy_type", "employee",
+            "coverage_amount", "premium_amount", "start_date", "expiry_date", "status", "notes",
+        ]
+        widgets = {
+            "start_date": forms.DateInput(attrs={"type": "date"}),
+            "expiry_date": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+
+
+class JobOpeningForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = JobOpening
+        fields = ["title", "department", "location", "employment_type", "openings_count", "status", "description"]
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 3}),
+        }
+
+
+class CandidateForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = Candidate
+        fields = ["job", "name", "email", "phone", "source", "stage", "interview_date", "notes"]
+        widgets = {
+            "interview_date": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["job"].queryset = JobOpening.objects.order_by("-created_at")
+
+
+class PerformanceGoalForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = PerformanceGoal
+        fields = ["employee", "title", "cycle", "due_date", "progress", "status", "notes"]
+        widgets = {
+            "due_date": forms.DateInput(attrs={"type": "date"}),
+            "progress": forms.NumberInput(attrs={"min": 0, "max": 100}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+
+    def clean_progress(self):
+        val = self.cleaned_data.get("progress") or 0
+        return max(0, min(100, val))
+
+
+class PerformanceReviewForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = PerformanceReview
+        fields = ["employee", "reviewer", "cycle", "review_date", "rating", "strengths", "improvements", "status"]
+        widgets = {
+            "review_date": forms.DateInput(attrs={"type": "date"}),
+            "strengths": forms.Textarea(attrs={"rows": 3}),
+            "improvements": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        qs = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+        self.fields["employee"].queryset = qs
+        self.fields["reviewer"].queryset = qs
+
+
+class MeetingForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = Meeting
+        fields = [
+            "title", "meeting_type", "location", "organizer", "attendees",
+            "scheduled_at", "duration_minutes", "room_or_link", "minutes", "status",
+        ]
+        widgets = {
+            "scheduled_at": forms.DateTimeInput(attrs={"type": "datetime-local"}),
+            "minutes": forms.Textarea(attrs={"rows": 3}),
+            "attendees": forms.SelectMultiple(attrs={"size": 5}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        qs = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+        self.fields["organizer"].queryset = qs
+        self.fields["attendees"].queryset = qs
+
+
+class AnnouncementForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = Announcement
+        fields = ["title", "category", "location", "publish_date", "message", "pinned", "is_active"]
+        widgets = {
+            "publish_date": forms.DateInput(attrs={"type": "date"}),
+            "message": forms.Textarea(attrs={"rows": 4}),
+        }
+
+
+class LicenceVehicleForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = LicenceVehicle
+        fields = [
+            "record_type", "title", "identifier", "employee", "issuing_authority",
+            "issue_date", "expiry_date", "insurance_expiry", "status", "notes",
+        ]
+        widgets = {
+            "issue_date": forms.DateInput(attrs={"type": "date"}),
+            "expiry_date": forms.DateInput(attrs={"type": "date"}),
+            "insurance_expiry": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+
+
+class JobOpeningForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = JobOpening
+        fields = ["title", "department", "location", "employment_type", "openings_count", "status", "description"]
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 3}),
+        }
+
+
+class CandidateForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = Candidate
+        fields = ["job", "name", "email", "phone", "source", "stage", "interview_date", "notes"]
+        widgets = {
+            "interview_date": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["job"].queryset = JobOpening.objects.order_by("-created_at")
+
+
+class PerformanceGoalForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = PerformanceGoal
+        fields = ["employee", "title", "cycle", "due_date", "progress", "status", "notes"]
+        widgets = {
+            "due_date": forms.DateInput(attrs={"type": "date"}),
+            "progress": forms.NumberInput(attrs={"min": 0, "max": 100}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+
+    def clean_progress(self):
+        val = self.cleaned_data.get("progress") or 0
+        return max(0, min(100, val))
+
+
+class PerformanceReviewForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = PerformanceReview
+        fields = ["employee", "reviewer", "cycle", "review_date", "rating", "strengths", "improvements", "status"]
+        widgets = {
+            "review_date": forms.DateInput(attrs={"type": "date"}),
+            "strengths": forms.Textarea(attrs={"rows": 3}),
+            "improvements": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        qs = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+        self.fields["employee"].queryset = qs
+        self.fields["reviewer"].queryset = qs
+
+
+class MeetingForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = Meeting
+        fields = [
+            "title", "meeting_type", "location", "organizer", "attendees",
+            "scheduled_at", "duration_minutes", "room_or_link", "minutes", "status",
+        ]
+        widgets = {
+            "scheduled_at": forms.DateTimeInput(attrs={"type": "datetime-local"}),
+            "minutes": forms.Textarea(attrs={"rows": 3}),
+            "attendees": forms.SelectMultiple(attrs={"size": 5}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        qs = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+        self.fields["organizer"].queryset = qs
+        self.fields["attendees"].queryset = qs
+
+
+class AnnouncementForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = Announcement
+        fields = ["title", "category", "location", "publish_date", "message", "pinned", "is_active"]
+        widgets = {
+            "publish_date": forms.DateInput(attrs={"type": "date"}),
+            "message": forms.Textarea(attrs={"rows": 4}),
+        }
+
+
+class BackgroundCheckForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = BackgroundCheck
+        fields = [
+            "employee", "check_type", "agency", "reference_no",
+            "requested_date", "completed_date", "status", "notes",
+        ]
+        widgets = {
+            "requested_date": forms.DateInput(attrs={"type": "date"}),
+            "completed_date": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+
+
+class JobOpeningForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = JobOpening
+        fields = ["title", "department", "location", "employment_type", "openings_count", "status", "description"]
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 3}),
+        }
+
+
+class CandidateForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = Candidate
+        fields = ["job", "name", "email", "phone", "source", "stage", "interview_date", "notes"]
+        widgets = {
+            "interview_date": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["job"].queryset = JobOpening.objects.order_by("-created_at")
+
+
+class PerformanceGoalForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = PerformanceGoal
+        fields = ["employee", "title", "cycle", "due_date", "progress", "status", "notes"]
+        widgets = {
+            "due_date": forms.DateInput(attrs={"type": "date"}),
+            "progress": forms.NumberInput(attrs={"min": 0, "max": 100}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+
+    def clean_progress(self):
+        val = self.cleaned_data.get("progress") or 0
+        return max(0, min(100, val))
+
+
+class PerformanceReviewForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = PerformanceReview
+        fields = ["employee", "reviewer", "cycle", "review_date", "rating", "strengths", "improvements", "status"]
+        widgets = {
+            "review_date": forms.DateInput(attrs={"type": "date"}),
+            "strengths": forms.Textarea(attrs={"rows": 3}),
+            "improvements": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        qs = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+        self.fields["employee"].queryset = qs
+        self.fields["reviewer"].queryset = qs
+
+
+class MeetingForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = Meeting
+        fields = [
+            "title", "meeting_type", "location", "organizer", "attendees",
+            "scheduled_at", "duration_minutes", "room_or_link", "minutes", "status",
+        ]
+        widgets = {
+            "scheduled_at": forms.DateTimeInput(attrs={"type": "datetime-local"}),
+            "minutes": forms.Textarea(attrs={"rows": 3}),
+            "attendees": forms.SelectMultiple(attrs={"size": 5}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        qs = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+        self.fields["organizer"].queryset = qs
+        self.fields["attendees"].queryset = qs
+
+
+class AnnouncementForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = Announcement
+        fields = ["title", "category", "location", "publish_date", "message", "pinned", "is_active"]
+        widgets = {
+            "publish_date": forms.DateInput(attrs={"type": "date"}),
+            "message": forms.Textarea(attrs={"rows": 4}),
+        }

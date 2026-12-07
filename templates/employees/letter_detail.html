@@ -16,7 +16,7 @@
 
 <div class="card shadow-sm" style="max-width:820px">
   <div class="card-header bg-white py-3 d-flex align-items-center gap-3" style="border-bottom:4px solid var(--brand)">
-    {% if company_logo_url %}
+    {% if company_logo_url and letter.show_logo %}
       <img src="{{ company_logo_url }}" alt="{{ company_name }}" style="width:44px;height:44px;object-fit:contain">
     {% endif %}
     <div>

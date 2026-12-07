@@ -297,6 +297,11 @@ class ZKSession:
         _MAINTENANCE["restart"](self.conn)
 
     @_device_call
+    def test_voice(self, index=0):
+        """Play a built-in voice prompt or beep on the device (e.g. 0='Thank You', 24=Beep)."""
+        self.conn.test_voice(index=int(index))
+
+    @_device_call
     def clear_attendance(self):
         """Delete the attendance records (only those: users, fingerprints and cards stay).
         Only sync.clear_device_attendance() may call this, after checking every record is in the portal."""
@@ -572,6 +577,12 @@ class SimulatorSession:
     def restart(self):
         with _sim_lock:
             self.data["restarts"] = self.data.get("restarts", 0) + 1
+            self._save()
+
+    def test_voice(self, index=0):
+        with _sim_lock:
+            self.data["voice_tests"] = self.data.get("voice_tests", 0) + 1
+            self.data["last_voice_index"] = int(index)
             self._save()
 
     def clear_attendance(self):
