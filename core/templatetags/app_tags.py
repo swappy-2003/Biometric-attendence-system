@@ -2,6 +2,7 @@ from django import template
 from django.utils import timezone
 from django.utils.html import format_html
 
+from core.i18n import translate
 from core.timefmt import fmt_datetime, fmt_time
 
 register = template.Library()
@@ -49,6 +50,12 @@ def dtimes(value, date_format="d M Y"):
     return fmt_datetime(value, date_format, seconds=True)
 
 
+@register.filter
+def tr(text, lang="en"):
+    """Translate UI label into active language ('en', 'hi', 'mr')."""
+    return translate(text, lang or "en")
+
+
 @register.simple_tag
 def status_badge(status):
     colors = {
@@ -73,6 +80,12 @@ def since(value):
     if secs < 86400:
         return f"{secs // 3600} h ago"
     return f"{secs // 86400} d ago"
+
+
+@register.filter
+def tr(text, lang="en"):
+    """Translate UI label into active language ('en', 'hi', 'mr')."""
+    return translate(text, lang or "en")
 
 
 @register.simple_tag(takes_context=True)

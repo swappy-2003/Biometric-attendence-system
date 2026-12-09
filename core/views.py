@@ -484,6 +484,16 @@ def switch_branch(request):
     return redirect(safe_next(request, next_url, "/dashboard/"))
 
 
+def switch_language(request):
+    from .decorators import safe_next
+    from .i18n import VALID_LANGUAGES
+    code = (request.POST.get("lang") or request.GET.get("lang") or "en").strip().lower()
+    if code in VALID_LANGUAGES:
+        request.session["lang"] = code
+    next_url = request.POST.get("next") or request.GET.get("next") or request.META.get("HTTP_REFERER")
+    return redirect(safe_next(request, next_url, "/"))
+
+
 @staff_required
 def global_search(request):
     from django.db.models import Q
@@ -523,6 +533,7 @@ def global_search(request):
         ("Expense claims", "Payroll", reverse("payroll:expense_list"), "bi-receipt"),
         ("Settings", "Setup", reverse("settings"), "bi-gear"),
         ("Email master", "Setup", reverse("email_master"), "bi-person-lines-fill"),
+        ("User guide & tutorials", "Help", reverse("user_guide"), "bi-question-circle"),
     ]
     ql = q.lower()
     for title, group, url, icon in pages:
@@ -559,6 +570,51 @@ def global_search(request):
             results.append({"title": f"#{t.pk} {t.title}", "subtitle": f"Helpdesk · {t.get_status_display()}", "url": reverse("employees:helpdesk_edit", args=[t.pk]), "icon": "bi-life-preserver"})
 
     return JsonResponse({"results": results[:15]})
+
+
+@staff_required
+def user_guide(request):
+    return render(request, "core/user_guide.html")
+
+
+@staff_required
+def send_celebration_wish(request):
+    from django.views.decorators.http import require_POST
+    from .mailer import is_email_configured, send_portal_email
+
+    if request.method != "POST":
+        return redirect("dashboard")
+    emp = get_object_or_404(Employee, pk=request.POST.get("employee_id"))
+    kind = request.POST.get("kind", "birthday")
+    if not is_email_configured():
+        messages.error(request, "Email is not configured. Save your SMTP settings in Settings first.")
+        return redirect("dashboard")
+    if not emp.email:
+        messages.error(request, f"{emp.name} has no email address.")
+        return redirect("dashboard")
+    s = SystemSetting.get()
+    if kind == "anniversary":
+        subject = f"Happy Work Anniversary, {emp.name}!"
+        body = (
+            f"Dear {emp.name},\n\n"
+            f"Thank you for your dedication and contributions to {s.company_name}. "
+            f"Wishing you a wonderful work anniversary!\n\n"
+            f"Warm regards,\n{s.company_name}"
+        )
+    else:
+        subject = f"Happy Birthday, {emp.name}!"
+        body = (
+            f"Dear {emp.name},\n\n"
+            f"Wishing you a very Happy Birthday and a wonderful year ahead!\n\n"
+            f"Warm regards,\n{s.company_name}"
+        )
+    try:
+        send_portal_email(subject=subject, body=body, to=[emp.email])
+        ActivityLog.log(request, f"Sent {kind} wish", emp, emp.email)
+        messages.success(request, f"Sent {kind} wish email to {emp.name} ({emp.email}).")
+    except Exception as exc:
+        messages.error(request, f"Could not send email: {exc}")
+    return redirect("dashboard")
 
 
 @staff_required

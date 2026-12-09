@@ -96,6 +96,148 @@ document.querySelectorAll(".app-sidebar .nav-link").forEach(function (a) {
   if (!a.title) a.title = a.textContent.replace(/\s+/g, " ").trim();
 });
 
+// Sidebar: favorites (pin to top), collapsible sections, and move-up/move-down section order
+(function () {
+  const sb = document.querySelector(".app-sidebar");
+  if (!sb) return;
+  const groups = Array.from(sb.querySelectorAll(".nav-group[data-group]"));
+  if (!groups.length) return;
+  const favBox = document.getElementById("sidebarFavorites");
+  const FAV_KEY = "sidebarFavorites";
+  const COL_KEY = "sidebarCollapsedGroups";
+  const ORD_KEY = "sidebarGroupOrder";
+
+  function readJSON(k, fb) {
+    try { return JSON.parse(localStorage.getItem(k) || "") || fb; } catch (e) { return fb; }
+  }
+  function writeJSON(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+  }
+
+  // 1. Restore section order
+  const order = readJSON(ORD_KEY, []);
+  if (Array.isArray(order) && order.length) {
+    const map = {};
+    groups.forEach(function (g) { map[g.dataset.group] = g; });
+    const anchor = sb.querySelector(".py-3");
+    order.forEach(function (id) { if (map[id]) sb.insertBefore(map[id], anchor); });
+    groups.forEach(function (g) { if (order.indexOf(g.dataset.group) === -1) sb.insertBefore(g, anchor); });
+  }
+
+  // 2. Restore collapsed sections + add chevron & up/down buttons
+  let collapsed = readJSON(COL_KEY, []);
+  if (!Array.isArray(collapsed)) collapsed = [];
+
+  function saveOrder() {
+    const ids = Array.from(sb.querySelectorAll(".nav-group[data-group]")).map(function (g) { return g.dataset.group; });
+    writeJSON(ORD_KEY, ids);
+  }
+
+  groups.forEach(function (g) {
+    const id = g.dataset.group;
+    const sec = g.querySelector(".nav-section");
+    if (!sec) return;
+    if (collapsed.indexOf(id) !== -1) g.classList.add("is-collapsed");
+
+    const chev = document.createElement("i");
+    chev.className = "bi bi-chevron-down nav-section-chevron";
+    sec.prepend(chev);
+
+    const actions = document.createElement("span");
+    actions.className = "nav-section-actions";
+    actions.innerHTML =
+      '<button type="button" class="nav-section-btn" data-move="up" title="Move section up" aria-label="Move up"><i class="bi bi-arrow-up-short"></i></button>' +
+      '<button type="button" class="nav-section-btn" data-move="down" title="Move section down" aria-label="Move down"><i class="bi bi-arrow-down-short"></i></button>';
+    sec.appendChild(actions);
+
+    sec.addEventListener("click", function (e) {
+      const mv = e.target.closest("[data-move]");
+      if (mv) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (mv.dataset.move === "up") {
+          const prev = g.previousElementSibling;
+          if (prev && prev.classList.contains("nav-group")) sb.insertBefore(g, prev);
+        } else {
+          const next = g.nextElementSibling;
+          if (next && next.classList.contains("nav-group")) sb.insertBefore(next, g);
+        }
+        saveOrder();
+        return;
+      }
+      const isCol = g.classList.toggle("is-collapsed");
+      collapsed = readJSON(COL_KEY, []);
+      if (isCol && collapsed.indexOf(id) === -1) collapsed.push(id);
+      if (!isCol) collapsed = collapsed.filter(function (x) { return x !== id; });
+      writeJSON(COL_KEY, collapsed);
+    });
+  });
+
+  // 3. Favorites (pin/unpin links to top Favorites section)
+  let favs = readJSON(FAV_KEY, []);
+  if (!Array.isArray(favs)) favs = [];
+
+  function renderFavs() {
+    if (!favBox) return;
+    favBox.querySelectorAll(".nav-link").forEach(function (el) { el.remove(); });
+    let count = 0;
+    favs.forEach(function (href) {
+      const orig = sb.querySelector('.nav-group .nav-link[href="' + CSS.escape(href) + '"]');
+      if (!orig) return;
+      const clone = orig.cloneNode(true);
+      const btn = clone.querySelector(".nav-fav-btn");
+      if (btn) {
+        btn.classList.add("is-fav");
+        btn.title = "Unpin from Favorites";
+        btn.innerHTML = '<i class="bi bi-star-fill"></i>';
+        btn.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          toggleFav(href);
+        });
+      }
+      favBox.appendChild(clone);
+      count++;
+    });
+    favBox.classList.toggle("d-none", count === 0);
+    sb.querySelectorAll(".nav-group .nav-link").forEach(function (a) {
+      const btn = a.querySelector(".nav-fav-btn");
+      if (!btn) return;
+      const on = favs.indexOf(a.getAttribute("href")) !== -1;
+      btn.classList.toggle("is-fav", on);
+      btn.title = on ? "Unpin from Favorites" : "Pin to Favorites";
+      btn.innerHTML = on ? '<i class="bi bi-star-fill"></i>' : '<i class="bi bi-star"></i>';
+    });
+  }
+
+  function toggleFav(href) {
+    if (favs.indexOf(href) !== -1) {
+      favs = favs.filter(function (x) { return x !== href; });
+    } else {
+      favs.push(href);
+    }
+    writeJSON(FAV_KEY, favs);
+    renderFavs();
+  }
+
+  sb.querySelectorAll(".nav-group .nav-link").forEach(function (a) {
+    const href = a.getAttribute("href");
+    if (!href) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "nav-fav-btn";
+    btn.setAttribute("aria-label", "Pin to Favorites");
+    btn.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleFav(href);
+    });
+    a.appendChild(btn);
+  });
+
+  renderFavs();
+})();
+
 document.addEventListener("click", function (e) {
   const t = e.target.closest("[data-toggle-sidebar]");
   if (t) {

@@ -265,9 +265,11 @@ class ScheduledReport(models.Model):
 
     SCOPE_DEPARTMENT = "department"
     SCOPE_EMPLOYEE = "employee"
+    SCOPE_HR_DIGEST = "hr_digest"
     SCOPE_CHOICES = [
         (SCOPE_DEPARTMENT, "Department-wise summary"),
         (SCOPE_EMPLOYEE, "Employee-wise summary"),
+        (SCOPE_HR_DIGEST, "HR Digest (Probation, Compliance & Celebrations)"),
     ]
 
     FREQ_DAILY = "daily"

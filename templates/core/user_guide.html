@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% block title %}User guide &amp; tutorials{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">User guide &amp; tutorials</h1>
+    <div class="text-secondary">Step-by-step instructions and worked examples for Payroll, Attendance, Devices, and HR.</div>
+  </div>
+  <div class="actions" style="min-width:260px">
+    <input type="search" id="guideFilter" class="form-control form-control-sm" placeholder="Filter topics (e.g. payroll, loan, device)…">
+  </div>
+</div>
+
+<div class="d-flex flex-wrap gap-2 mb-4">
+  <a class="btn btn-sm btn-primary" href="#payroll"><i class="bi bi-cash-stack me-1"></i>Payroll (Step-by-step)</a>
+  <a class="btn btn-sm btn-outline-secondary" href="#loans-expenses"><i class="bi bi-cash-coin me-1"></i>Loans &amp; Expenses</a>
+  <a class="btn btn-sm btn-outline-secondary" href="#attendance"><i class="bi bi-calendar3 me-1"></i>Attendance &amp; Shifts</a>
+  <a class="btn btn-sm btn-outline-secondary" href="#devices"><i class="bi bi-hdd-network me-1"></i>Biometric Devices</a>
+  <a class="btn btn-sm btn-outline-secondary" href="#people"><i class="bi bi-people me-1"></i>People, Letters &amp; Assets</a>
+  <a class="btn btn-sm btn-outline-secondary" href="#compliance"><i class="bi bi-shield-plus me-1"></i>Insurance, BGV &amp; HR</a>
+  <a class="btn btn-sm btn-outline-secondary" href="#setup"><i class="bi bi-gear me-1"></i>Branches, Roles &amp; Backups</a>
+  <a class="btn btn-sm btn-outline-secondary" href="#selfservice"><i class="bi bi-person-badge me-1"></i>Employee Self-Service</a>
+</div>
+
+<div class="row g-3">
+  <div class="col-12 guide-card" id="payroll">
+    <div class="card border-primary">
+      <div class="card-header bg-soft-primary d-flex align-items-center justify-content-between">
+        <span><i class="bi bi-cash-stack me-1"></i>1. Payroll — Complete 5-Step Tutorial (with Example)</span>
+        <a class="btn btn-sm btn-primary" href="{% url 'payroll:run_list' %}">Open Payroll →</a>
+      </div>
+      <div class="card-body small">
+        <p class="mb-3">Follow these 5 steps the first time you set up payroll. Once configured, each month takes just <strong>2 clicks</strong> (Create &amp; calculate → Lock).</p>
+        <div class="row g-3">
+          <div class="col-md-6">
+            <div class="p-3 rounded border bg-light h-100">
+              <div class="fw-bold mb-1">Step 1: Pay components <a href="{% url 'payroll:component_list' %}" class="ms-1">Open →</a></div>
+              <p class="mb-2">Define the earnings and deductions that appear on payslips. Click <strong>Load full payslip preset</strong> to auto-create 20 standard components, or add your own:</p>
+              <ul class="mb-0 ps-3">
+                <li><strong>Example Earning:</strong> <code>HRA</code> — Calculation: <em>% of Basic</em>, Default: <code>40</code>, Pro-rata: <em>Yes</em> (reduces automatically if absent).</li>
+                <li><strong>Example Deduction:</strong> <code>PF</code> — Calculation: <em>% of Basic</em>, Default: <code>12</code>.</li>
+                <li><strong>Example Fixed Deduction:</strong> <code>PT</code> (Professional Tax) — Calculation: <em>Fixed</em>, Default: <code>200</code>.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="p-3 rounded border bg-light h-100">
+              <div class="fw-bold mb-1">Step 2: Salary structures <a href="{% url 'payroll:structure_list' %}" class="ms-1">Open →</a></div>
+              <p class="mb-2">Group components into reusable templates by grade/department.</p>
+              <ul class="mb-0 ps-3">
+                <li><strong>Example Structure:</strong> Name it <code>Nursing Staff</code>.</li>
+                <li>Set <strong>OT rate/hr</strong> = <code>120</code> and <strong>Late penalty</strong> = <code>3</code> (deducts 0.5 day per 3 lates).</li>
+                <li>Add <code>BASIC = 18000</code>, <code>HRA = 40%</code>, <code>PF = 12%</code>, <code>PT = 200</code>.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="p-3 rounded border bg-light h-100">
+              <div class="fw-bold mb-1">Step 3: Assign employee salaries <a href="{% url 'payroll:salary_list' %}" class="ms-1">Open →</a></div>
+              <p class="mb-2">Link each employee to a structure. You do not need separate structures for different Basic amounts!</p>
+              <ul class="mb-0 ps-3">
+                <li><strong>Example:</strong> Assign <code>Nursing Staff</code> to <em>Priya Nair</em> and set <strong>Basic override</strong> = <code>22000</code>. Her HRA (40% = ₹8,800) and PF (12% = ₹2,640) recalculate automatically.</li>
+                <li>Use <a href="{% url 'payroll:sample_payslip' %}">Sample payslip</a> anytime to preview layout and company logo.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="p-3 rounded border bg-light h-100">
+              <div class="fw-bold mb-1">Step 4 &amp; 5: Run, Adjust, Lock &amp; Email <a href="{% url 'payroll:run_list' %}" class="ms-1">Open →</a></div>
+              <ul class="mb-0 ps-3">
+                <li>Pick the month and click <strong>Create &amp; calculate</strong>. BioAttend pulls attendance, LOP days, overtime, active loan EMIs, and approved expense claims into a <strong>Draft</strong> run.</li>
+                <li>Need a one-off bonus or deduction? Click <strong>Adjust</strong> on that employee's row. Fixed a punch or leave? Click <strong>Recalculate</strong>.</li>
+                <li>Click <strong>Lock payroll</strong> when final (deducts loan EMIs &amp; marks expenses Paid), then export <strong>Bank Transfer Excel</strong> or click <strong>Email payslips</strong> (or the envelope icon on any row).</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6 guide-card" id="loans-expenses">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-cash-coin me-1"></i>2. Loans, Advances &amp; Expense Claims</div>
+      <div class="card-body small">
+        <p class="mb-2"><strong>Salary Loans &amp; Advances</strong> (<a href="{% url 'payroll:loan_list' %}">Open →</a>):</p>
+        <p class="text-secondary mb-2"><strong>Example:</strong> Give <em>Rohan Mehta</em> a <code>₹10,000</code> Festival Advance with Monthly EMI <code>₹2,000</code> starting <code>Dec 2026</code>. Every Draft payroll run automatically deducts ₹2,000; when you <strong>Lock</strong> the run, remaining balance drops (₹10,000 → ₹8,000 → … → ₹0 Closed).</p>
+        <p class="mb-2"><strong>Expense Claims</strong> (<a href="{% url 'payroll:expense_list' %}">Open →</a>):</p>
+        <p class="text-secondary mb-0"><strong>Example:</strong> Staff submits a <code>₹850</code> travel bill in <strong>My workspace → My expenses</strong>. Once Accounts clicks <strong>Approve</strong>, the next Draft payroll includes ₹850 under <em>Expense Reimbursement</em> and marks it <strong>Paid</strong> upon Locking.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6 guide-card" id="attendance">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-calendar3 me-1"></i>3. Attendance, Shifts &amp; Monthly Register</div>
+      <div class="card-body small">
+        <ul class="mb-0 ps-3">
+          <li><strong>Shifts</strong> (<a href="{% url 'shift_list' %}">Open →</a>): Set start/end times, grace minutes for late arrival, and full-day/half-day thresholds. Leave an employee's shift blank to auto-detect from their first punch.</li>
+          <li><strong>Monthly Register</strong> (<a href="{% url 'attendance:monthly' %}">Open →</a>): Click <strong>Show In / Out &amp; Hours</strong> at the top to expand a detail row under every employee showing daily In time, Out time, and Worked hours.</li>
+          <li><strong>Leaves &amp; Missed Punches:</strong> Approve staff requests under <a href="{% url 'attendance:leaves' %}">Leave requests</a> and <a href="{% url 'attendance:regularizations' %}">Missed punch requests</a> (notifications appear in the top-bar bell).</li>
+          <li><strong>Scheduled Reports</strong> (<a href="{% url 'attendance:scheduled_reports' %}">Open →</a>): Auto-email daily/monthly Excel reports to aliases like <code>hr</code> or <code>director</code>.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6 guide-card" id="devices">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-hdd-network me-1"></i>4. Biometric Devices &amp; Sync</div>
+      <div class="card-body small">
+        <ul class="mb-0 ps-3">
+          <li><strong>Add a machine</strong> (<a href="{% url 'devices:list' %}">Open →</a>): Enter the ZKTeco IP address and port (default <code>4370</code>), then click <strong>Test connection</strong>.</li>
+          <li><strong>Locate a device (Beta):</strong> Click the speaker icon (<i class="bi bi-volume-up"></i>) on a device row or <strong>Test beep / voice (Beta)</strong> on its detail page to play <em>"Thank You"</em> or a beep on the physical machine.</li>
+          <li><strong>Enroll fingerprints remotely:</strong> Open an employee's profile → click <strong>Enroll fingerprint</strong> → choose the enroll machine and finger → have the staff scan 3 times.</li>
+          <li><strong>Clear device memory safely:</strong> Use <em>Clear attendance records</em> only when memory approaches 75%+; BioAttend locks the keypad, verifies every punch is saved in the portal, and writes a CSV safety copy first.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6 guide-card" id="people">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-people me-1"></i>5. Employees, Onboarding, Letters &amp; Offboarding</div>
+      <div class="card-body small">
+        <ul class="mb-0 ps-3">
+          <li><strong>Bulk Import</strong> (<a href="{% url 'employees:import' %}">Open →</a>): Download the sample Excel/CSV template and upload staff in bulk.</li>
+          <li><strong>Onboarding Checklist:</strong> Every employee profile automatically tracks Biometric enrolled, BGV initiated, Bank &amp; PAN collected, ID/Asset issued, and Salary assigned.</li>
+          <li><strong>Letters &amp; Document Vault</strong> (<a href="{% url 'employees:letter_templates' %}">Templates →</a>): Create Offer/Experience templates with placeholders like <code>{% templatetag openvariable %} employee.name {% templatetag closevariable %}</code>, issue signed PDFs, and toggle the company logo per template.</li>
+          <li><strong>Offboarding &amp; F&amp;F Clearance:</strong> Mark an employee <em>Inactive / left</em> and BioAttend flags unreturned <a href="{% url 'employees:asset_list' %}">Assets</a>, open loans, and pending Relieving Letter on their profile.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6 guide-card" id="compliance">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-shield-plus me-1"></i>6. Insurance, Compliance, Recruitment, Performance &amp; Helpdesk</div>
+      <div class="card-body small">
+        <ul class="mb-0 ps-3">
+          <li><strong>Insurance Management</strong> (<a href="{% url 'employees:insurance_list' %}">Open →</a>): Manage Policies, Enrollments (dependents/nominees/monthly deduction), Claims, 30-day Renewals, Excel Reports, and Employee Self-Service permissions under <strong>Settings</strong>.</li>
+          <li><strong>Licences &amp; Vehicles / BGV:</strong> Track driving/medical licences, ambulances, and background checks (<a href="{% url 'employees:licence_vehicle_list' %}">Licences</a> · <a href="{% url 'employees:bgv_list' %}">BGV</a>).</li>
+          <li><strong>Recruitment</strong> (<a href="{% url 'employees:recruitment_list' %}">Open →</a>): Post job openings, move candidates through stages, and click <strong>Hire</strong> to create their Employee profile automatically.</li>
+          <li><strong>Performance, Meetings &amp; Engagement:</strong> Track KRAs/Appraisals (<a href="{% url 'employees:performance_list' %}">Performance</a>), meeting minutes (<a href="{% url 'employees:meetings_list' %}">Meetings</a>), staff notices (<a href="{% url 'employees:engagement_list' %}">Engagement</a>), and internal support tickets (<a href="{% url 'employees:helpdesk_list' %}">Helpdesk</a>).</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6 guide-card" id="setup">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-gear me-1"></i>7. Multi-Branch, Roles, Email Master, Reports &amp; Backups</div>
+      <div class="card-body small">
+        <ul class="mb-0 ps-3">
+          <li><strong>Multi-Branch Switcher:</strong> Add clinics/branches under <a href="{% url 'location_list' %}">Locations</a>, then use the top-bar branch dropdown to filter dashboards, staff, and reports.</li>
+          <li><strong>Staff Roles</strong> (<a href="{% url 'staff_roles' %}">Open →</a>): Create HR Manager, Payroll/Finance, or Department Manager logins directly at the top of the page.</li>
+          <li><strong>Email Master &amp; Defaults</strong> (<a href="{% url 'email_master' %}">Open →</a>): Map short aliases like <code>hr</code> or <code>director</code> to full emails and set default To/CC/BCC in <a href="{% url 'settings' %}">Settings</a>.</li>
+          <li><strong>Unified Reports Hub</strong> (<a href="{% url 'employees:reports_hub' %}">Open →</a>): One-click Excel exports for Headcount, Probation/Birthdays, Expiring Compliance, and Department Payroll Cost.</li>
+          <li><strong>Encrypted Backups</strong> (<a href="{% url 'backups:index' %}">Open →</a>): Every backup captures all data, documents, logos, and records; a local copy is always saved in <code>backups/local/</code> alongside any S3/FTP/Google Drive destination.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 guide-card" id="selfservice">
+    <div class="card">
+      <div class="card-header"><i class="bi bi-person-badge me-1"></i>8. Employee Self-Service Portal (<code>/me/</code>)</div>
+      <div class="card-body small">
+        <p class="mb-2">To give an employee portal access, open their profile → click <strong>Login account</strong> → set a username &amp; password.</p>
+        <p class="mb-0">Once signed in, employees see <strong>My workspace</strong> where they can check daily attendance &amp; announcements, apply for leave, submit missed-punch requests, download locked/paid payslips, submit expense claims, download issued HR letters, view assigned assets, submit insurance claims, and raise HR/IT helpdesk tickets.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var inp = document.getElementById("guideFilter");
+  if (!inp) return;
+  inp.addEventListener("input", function () {
+    var q = inp.value.trim().toLowerCase();
+    document.querySelectorAll(".guide-card").forEach(function (card) {
+      card.classList.toggle("d-none", !!q && card.textContent.toLowerCase().indexOf(q) === -1);
+    });
+  });
+})();
+</script>
+{% endblock %}

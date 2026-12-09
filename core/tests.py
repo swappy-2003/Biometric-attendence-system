@@ -384,3 +384,38 @@ class DashboardCelebrationsTests(TestCase):
         rc = self.client.get(reverse("dashboard") + f"?days=custom&from={d_from}&to={d_to}")
         self.assertEqual(rc.status_code, 200)
         self.assertContains(rc, "to")
+
+    def test_user_guide_page(self):
+        resp = self.client.get(reverse("user_guide"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Payroll")
+        self.assertContains(resp, "Nursing Staff")
+        self.assertContains(self.client.get(reverse("global_search") + "?q=User guide"), "User guide")
+
+    def test_send_celebration_wish(self):
+        from django.core import mail
+        from django.test import override_settings
+
+        emp = Employee.objects.create(device_user_id="399", name="Birthday Star", email="star@example.com")
+        mail.outbox.clear()
+        with override_settings(EMAIL_HOST="localhost", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            resp = self.client.post(reverse("send_celebration_wish"), {
+                "employee_id": emp.pk, "kind": "birthday",
+            }, follow=True)
+        self.assertContains(resp, "Sent birthday wish email")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("Happy Birthday, Birthday Star!", mail.outbox[0].subject)
+
+    def test_language_switcher_hindi_and_marathi(self):
+        r_hi = self.client.get(reverse("switch_language") + "?lang=hi&next=/dashboard/", follow=True)
+        self.assertEqual(r_hi.status_code, 200)
+        self.assertContains(r_hi, "कर्मचारी")
+        self.assertContains(r_hi, "Payroll")  # original English term preserved
+
+        r_mr = self.client.get(reverse("switch_language") + "?lang=mr&next=/dashboard/", follow=True)
+        self.assertEqual(r_mr.status_code, 200)
+        self.assertContains(r_mr, "हजेरी")
+        self.assertContains(r_mr, "Payroll")
+
+        r_en = self.client.get(reverse("switch_language") + "?lang=en&next=/dashboard/", follow=True)
+        self.assertContains(r_en, "Active employees")

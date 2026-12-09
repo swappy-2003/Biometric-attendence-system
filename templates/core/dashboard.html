@@ -36,26 +36,26 @@
     </select>
   </div>
   <div class="col-auto d-flex gap-2">
-    <button class="btn btn-sm btn-outline-primary"><i class="bi bi-funnel me-1"></i>Filter</button>
+    <button class="btn btn-sm btn-outline-primary"><i class="bi bi-funnel me-1"></i>{{ "Filter"|tr:lang }}</button>
     {% if filter_dept or filter_emp_type %}
-      <a class="btn btn-sm btn-light" href="{% url 'dashboard' %}">Clear</a>
+      <a class="btn btn-sm btn-light" href="{% url 'dashboard' %}">{{ "Clear"|tr:lang }}</a>
     {% endif %}
   </div>
 </form>
 
 <div class="row g-3 mb-3">
   <div class="col-6 col-xl"><div class="card stat-card"><div class="icon bg-soft-secondary"><i class="bi bi-people"></i></div>
-    <div><div class="value" data-count="total">{{ total_employees }}</div><div class="label">Active employees</div></div></div></div>
+    <div><div class="value" data-count="total">{{ total_employees }}</div><div class="label">{{ "Active employees"|tr:lang }}</div></div></div></div>
   <div class="col-6 col-xl"><a class="text-decoration-none text-reset" href="{% url 'attendance:daily' %}?status=present{% if filter_dept %}&department={{ filter_dept }}{% endif %}{% if filter_emp_type %}&employment_type={{ filter_emp_type }}{% endif %}"><div class="card stat-card"><div class="icon bg-soft-success"><i class="bi bi-person-check"></i></div>
-    <div><div class="value" data-count="present">{{ counts.present|default:0 }}</div><div class="label">Present today</div></div></div></a></div>
+    <div><div class="value" data-count="present">{{ counts.present|default:0 }}</div><div class="label">{{ "Present today"|tr:lang }}</div></div></div></a></div>
   <div class="col-6 col-xl"><a class="text-decoration-none text-reset" href="{% url 'attendance:list' %}?status=in_office{% if filter_dept %}&department={{ filter_dept }}{% endif %}{% if filter_emp_type %}&employment_type={{ filter_emp_type }}{% endif %}"><div class="card stat-card"><div class="icon bg-soft-primary"><i class="bi bi-building-check"></i></div>
-    <div><div class="value" data-count="in_office">{{ counts.in_office|default:0 }}</div><div class="label">In office now</div></div></div></a></div>
+    <div><div class="value" data-count="in_office">{{ counts.in_office|default:0 }}</div><div class="label">{{ "In office now"|tr:lang }}</div></div></div></a></div>
   <div class="col-6 col-xl"><a class="text-decoration-none text-reset" href="{% url 'attendance:daily' %}?status=A{% if filter_dept %}&department={{ filter_dept }}{% endif %}{% if filter_emp_type %}&employment_type={{ filter_emp_type }}{% endif %}"><div class="card stat-card"><div class="icon bg-soft-danger"><i class="bi bi-person-x"></i></div>
-    <div><div class="value" data-count="absent">{{ counts.absent|default:0 }}</div><div class="label">Not punched / absent</div></div></div></a></div>
+    <div><div class="value" data-count="absent">{{ counts.absent|default:0 }}</div><div class="label">{{ "Not punched / absent"|tr:lang }}</div></div></div></a></div>
   <div class="col-6 col-xl"><a class="text-decoration-none text-reset" href="{% url 'attendance:daily' %}?status=late{% if filter_dept %}&department={{ filter_dept }}{% endif %}{% if filter_emp_type %}&employment_type={{ filter_emp_type }}{% endif %}"><div class="card stat-card"><div class="icon bg-soft-warning"><i class="bi bi-alarm"></i></div>
-    <div><div class="value" data-count="late">{{ counts.late|default:0 }}</div><div class="label">Late today</div></div></div></a></div>
+    <div><div class="value" data-count="late">{{ counts.late|default:0 }}</div><div class="label">{{ "Late today"|tr:lang }}</div></div></div></a></div>
   <div class="col-6 col-xl"><div class="card stat-card"><div class="icon bg-soft-info"><i class="bi bi-airplane"></i></div>
-    <div><div class="value" data-count="leave">{{ counts.leave|default:0 }}</div><div class="label">On leave</div></div></div></div>
+    <div><div class="value" data-count="leave">{{ counts.leave|default:0 }}</div><div class="label">{{ "On leave"|tr:lang }}</div></div></div></div>
 </div>
 
 <div class="row g-3">
@@ -174,22 +174,30 @@
     </div>
     {% endif %}
     <div class="card mb-3">
-      <div class="card-header d-flex align-items-center"><i class="bi bi-cake2 me-2"></i>Upcoming birthdays<span class="ms-auto small text-secondary">Next 30 days</span></div>
+      <div class="card-header d-flex align-items-center"><i class="bi bi-cake2 me-2"></i>{{ "Upcoming birthdays"|tr:lang }}<span class="ms-auto small text-secondary">Next 30 days</span></div>
       <ul class="list-group list-group-flush">
-        {% for item in upcoming_birthdays %}<li class="list-group-item d-flex align-items-center small">
+        {% for item in upcoming_birthdays %}<li class="list-group-item d-flex align-items-center gap-2 small">
           <a href="{{ item.employee.get_absolute_url }}">{{ item.employee.name }}</a>
           <span class="ms-auto">{% if item.days == 0 %}<span class="badge bg-soft-success">Today</span>{% elif item.days == 1 %}<span class="badge bg-soft-info">Tomorrow</span>{% else %}<span class="text-secondary">{{ item.date|date:"d M" }}</span>{% endif %}</span>
+          <form method="post" action="{% url 'send_celebration_wish' %}" class="d-inline">{% csrf_token %}
+            <input type="hidden" name="employee_id" value="{{ item.employee.pk }}"><input type="hidden" name="kind" value="birthday">
+            <button class="btn btn-sm btn-outline-primary py-0 px-1" {% if not item.employee.email %}disabled title="No email address"{% else %}title="Send birthday wish to {{ item.employee.email }}"{% endif %}><i class="bi bi-envelope-heart"></i></button>
+          </form>
         </li>
         {% empty %}<li class="list-group-item text-secondary small">No upcoming birthdays in the next 30 days.</li>{% endfor %}
       </ul>
     </div>
     <div class="card mb-3">
-      <div class="card-header d-flex align-items-center"><i class="bi bi-award me-2"></i>Work anniversaries<span class="ms-auto small text-secondary">Next 30 days</span></div>
+      <div class="card-header d-flex align-items-center"><i class="bi bi-award me-2"></i>{{ "Work anniversaries"|tr:lang }}<span class="ms-auto small text-secondary">Next 30 days</span></div>
       <ul class="list-group list-group-flush">
-        {% for item in upcoming_anniversaries %}<li class="list-group-item d-flex align-items-center small">
+        {% for item in upcoming_anniversaries %}<li class="list-group-item d-flex align-items-center gap-2 small">
           <div><a href="{{ item.employee.get_absolute_url }}">{{ item.employee.name }}</a>
             <span class="text-secondary">· {{ item.years }} yr{{ item.years|pluralize }}</span></div>
           <span class="ms-auto">{% if item.days == 0 %}<span class="badge bg-soft-success">Today</span>{% elif item.days == 1 %}<span class="badge bg-soft-info">Tomorrow</span>{% else %}<span class="text-secondary">{{ item.date|date:"d M" }}</span>{% endif %}</span>
+          <form method="post" action="{% url 'send_celebration_wish' %}" class="d-inline">{% csrf_token %}
+            <input type="hidden" name="employee_id" value="{{ item.employee.pk }}"><input type="hidden" name="kind" value="anniversary">
+            <button class="btn btn-sm btn-outline-primary py-0 px-1" {% if not item.employee.email %}disabled title="No email address"{% else %}title="Send anniversary wish to {{ item.employee.email }}"{% endif %}><i class="bi bi-envelope-heart"></i></button>
+          </form>
         </li>
         {% empty %}<li class="list-group-item text-secondary small">No work anniversaries in the next 30 days.</li>{% endfor %}
       </ul>

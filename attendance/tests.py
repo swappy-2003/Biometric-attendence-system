@@ -502,3 +502,31 @@ class ScheduledReportAndFilterTests(TestCase):
         self.assertEqual(mail.outbox[0].to, ["hr@example.com", "director@example.com"])
         self.assertEqual(len(mail.outbox[0].attachments), 1)
         self.assertTrue(mail.outbox[0].attachments[0][0].endswith(".xlsx"))
+
+    def test_scheduled_hr_digest_report(self):
+        from django.core import mail
+        from django.test import override_settings
+        from employees.models import InsurancePolicy
+        from .models import ScheduledReport
+        from .reports import run_scheduled_report
+
+        today = timezone.localdate()
+        self.perm.probation_end_date = today + dt.timedelta(days=15)
+        self.perm.save()
+        InsurancePolicy.objects.create(
+            policy_number="DIG-1", provider="Star", policy_type="health",
+            expiry_date=today + dt.timedelta(days=10), status=InsurancePolicy.STATUS_ACTIVE,
+        )
+        sched = ScheduledReport.objects.create(
+            name="HR Weekly Digest",
+            scope=ScheduledReport.SCOPE_HR_DIGEST,
+            frequency=ScheduledReport.FREQ_WEEKLY,
+            recipients="hr@example.com",
+        )
+        mail.outbox.clear()
+        with override_settings(EMAIL_HOST="localhost", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            gen = run_scheduled_report(sched, today=today)
+        self.assertIn("Emailed to 1 recipient", gen.status)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("Probation due (next 60 days): 1", mail.outbox[0].body)
+        self.assertIn("Expiring insurance & licences", mail.outbox[0].body)

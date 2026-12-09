@@ -11,7 +11,7 @@ from openpyxl.utils import get_column_letter
 from core.excel import HEADER_FILL, safe_cell
 from core.mailer import is_email_configured, send_portal_email
 from core.timefmt import fmt_time
-from employees.models import Employee
+from employees.models import Employee, InsurancePolicy, LicenceVehicle
 
 from .engine import STATUS_LABELS, compute_attendance, fmt_minutes, summarize
 from .models import GeneratedReport, ScheduledReport
@@ -58,6 +58,27 @@ def build_scheduled_report_xlsx(schedule, today=None):
     if schedule.employment_type in (Employee.TYPE_PERMANENT, Employee.TYPE_TEMPORARY):
         qs = qs.filter(employment_type=schedule.employment_type)
     employees = list(qs.order_by("department__name", "name"))
+
+    if schedule.scope == ScheduledReport.SCOPE_HR_DIGEST:
+        wb = Workbook()
+        prob_rows, comp_rows, cel_rows = _hr_digest_data(employees, today)
+        ws1 = wb.active
+        ws1.title = "Probation Due (60d)"
+        _write_sheet(ws1, f"Probation Due (Next 60 Days · {today:%d %b %Y})",
+                     ["Employee ID", "Name", "Department", "Probation End Date"], prob_rows,
+                     col_widths={2: 26, 3: 18, 4: 18})
+        ws2 = wb.create_sheet("Expiring Compliance (60d)")
+        _write_sheet(ws2, f"Expiring Insurance & Licences (Next 60 Days · {today:%d %b %Y})",
+                     ["Type", "ID / Policy #", "Title / Provider", "Employee", "Expiry Date"], comp_rows,
+                     col_widths={1: 18, 2: 20, 3: 26, 4: 24, 5: 16})
+        ws3 = wb.create_sheet("Celebrations (30d)")
+        _write_sheet(ws3, f"Birthdays & Work Anniversaries (Next 30 Days · {today:%d %b %Y})",
+                     ["Employee ID", "Name", "Department", "Milestone", "Date"], cel_rows,
+                     col_widths={2: 26, 3: 18, 4: 20, 5: 14})
+        buf = io.BytesIO()
+        wb.save(buf)
+        slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in schedule.name.lower()).strip("_") or "hr_digest"
+        return f"{slug}_{today:%Y%m%d}.xlsx", buf.getvalue(), today, today
 
     data = compute_attendance(employees, start, end, today=today)
     emp_summaries = []
@@ -136,6 +157,41 @@ def build_scheduled_report_xlsx(schedule, today=None):
     return filename, buf.getvalue(), start, end
 
 
+def _hr_digest_data(employees, today):
+    in_60 = today + dt.timedelta(days=60)
+    prob_rows = [
+        [e.device_user_id, e.name, e.department.name if e.department_id else "", e.probation_end_date.isoformat()]
+        for e in sorted(
+            (e for e in employees if e.probation_end_date and today <= e.probation_end_date <= in_60),
+            key=lambda x: x.probation_end_date,
+        )
+    ]
+    comp_rows = []
+    for p in InsurancePolicy.objects.filter(status=InsurancePolicy.STATUS_ACTIVE, expiry_date__lte=in_60).select_related("employee"):
+        comp_rows.append(["Insurance", p.policy_number, p.provider, p.employee.name if p.employee else "Company / Group", p.expiry_date.isoformat()])
+    for lv in LicenceVehicle.objects.filter(status=LicenceVehicle.STATUS_ACTIVE, expiry_date__isnull=False, expiry_date__lte=in_60).select_related("employee"):
+        comp_rows.append([lv.get_record_type_display(), lv.identifier, lv.title, lv.employee.name if lv.employee else "—", lv.expiry_date.isoformat()])
+
+    cel_rows = []
+    for e in employees:
+        for kind, src in (("Birthday", e.birthday), ("Work Anniversary", e.join_date)):
+            if not src:
+                continue
+            try:
+                nxt = src.replace(year=today.year)
+            except ValueError:
+                nxt = src.replace(year=today.year, day=28)
+            if nxt < today:
+                try:
+                    nxt = src.replace(year=today.year + 1)
+                except ValueError:
+                    nxt = src.replace(year=today.year + 1, day=28)
+            if 0 <= (nxt - today).days <= 30:
+                cel_rows.append([e.device_user_id, e.name, e.department.name if e.department_id else "", kind, nxt.isoformat()])
+    cel_rows.sort(key=lambda r: r[4])
+    return prob_rows, comp_rows, cel_rows
+
+
 def run_scheduled_report(schedule, today=None):
     """Generate and archive `schedule`, emailing it when recipients and EMAIL_HOST are configured."""
     filename, data, start, end = build_scheduled_report_xlsx(schedule, today=today)
@@ -147,9 +203,22 @@ def run_scheduled_report(schedule, today=None):
         if is_email_configured():
             try:
                 period = f"{start:%d %b %Y}" if start == end else f"{start:%d %b %Y} – {end:%d %b %Y}"
+                body = f"Attached is the scheduled {schedule.get_scope_display().lower()} for {period}."
+                if schedule.scope == ScheduledReport.SCOPE_HR_DIGEST:
+                    emp_qs = Employee.objects.filter(status="active").select_related("department")
+                    if schedule.department_id:
+                        emp_qs = emp_qs.filter(department_id=schedule.department_id)
+                    prob_rows, comp_rows, cel_rows = _hr_digest_data(list(emp_qs), start)
+                    body = (
+                        f"HR Digest Summary ({period}):\n"
+                        f"- Probation due (next 60 days): {len(prob_rows)}\n"
+                        f"- Expiring insurance & licences (next 60 days / overdue): {len(comp_rows)}\n"
+                        f"- Birthdays & work anniversaries (next 30 days): {len(cel_rows)}\n\n"
+                        f"Please see the attached Excel workbook for full details."
+                    )
                 send_portal_email(
                     subject=f"{schedule.name} ({period})",
-                    body=f"Attached is the scheduled {schedule.get_scope_display().lower()} for {period}.",
+                    body=body,
                     to=recipients,
                     attachments=[(filename, data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")],
                 )

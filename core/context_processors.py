@@ -3,6 +3,7 @@ import re
 from django.conf import settings
 from django.urls import reverse
 
+from .i18n import LANGUAGE_CHOICES, VALID_LANGUAGES
 from .models import SystemSetting
 
 LOCAL_ADDRESSES = ("127.0.0.1", "::1")
@@ -37,6 +38,13 @@ def app_context(request):
     # the portal over the network use a normal browser with its own buttons.
     ctx = {"settings_obj": None,
            "desktop_window": settings.DESKTOP_MODE and request.META.get("REMOTE_ADDR") in LOCAL_ADDRESSES}
+    sess = getattr(request, "session", None)
+    lang = sess.get("lang", "en") if sess is not None else "en"
+    if lang not in VALID_LANGUAGES:
+        lang = "en"
+    ctx["lang"] = lang
+    ctx["lang_short"] = next((short for code, _, short in LANGUAGE_CHOICES if code == lang), "EN")
+    ctx["language_choices"] = LANGUAGE_CHOICES
     try:
         s = SystemSetting.get()
     except Exception:  # database not migrated yet

@@ -40,6 +40,22 @@ body { background: #f4f6f2; color: var(--ink); font-size: .925rem; }
 .app-sidebar .nav-link:hover { background: rgba(255,255,255,.05); color: #fff; }
 .app-sidebar .nav-link.active { background: rgba(var(--bs-primary-rgb), .18); color: #fff; border-left-color: var(--brand); }
 .app-sidebar .nav-link .badge { margin-left: auto; }
+.app-sidebar .nav-section { display: flex; align-items: center; gap: .35rem; cursor: pointer; user-select: none; }
+.app-sidebar .nav-section:hover { color: #cfdcc6; }
+.app-sidebar .nav-section-chevron { font-size: .65rem; transition: transform .15s ease; opacity: .75; }
+.app-sidebar .nav-group.is-collapsed .nav-section-chevron { transform: rotate(-90deg); }
+.app-sidebar .nav-group.is-collapsed .nav-link:not(.active) { display: none; }
+.app-sidebar .nav-section-actions { margin-left: auto; display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
+.app-sidebar .nav-section:hover .nav-section-actions { opacity: 1; }
+.app-sidebar .nav-section-btn, .app-sidebar .nav-fav-btn {
+  background: transparent; border: 0; color: inherit; padding: 0 3px; line-height: 1; opacity: .65; cursor: pointer;
+}
+.app-sidebar .nav-section-btn:hover, .app-sidebar .nav-fav-btn:hover { opacity: 1; color: #fff; }
+.app-sidebar .nav-fav-btn { margin-left: auto; font-size: .78rem; opacity: 0; transition: opacity .12s; }
+.app-sidebar .nav-link .badge + .nav-fav-btn { margin-left: .25rem; }
+.app-sidebar .nav-link:hover .nav-fav-btn, .app-sidebar .nav-fav-btn.is-fav { opacity: 1; }
+.app-sidebar .nav-fav-btn.is-fav { color: #fbbf24; }
+.app-sidebar .nav-fav-group { border-bottom: 1px solid rgba(255,255,255,.08); padding-bottom: .35rem; margin-bottom: .15rem; }
 .app-main { margin-left: var(--sidebar-w); min-height: 100vh; display: flex; flex-direction: column; transition: margin-left .18s ease; }
 .app-topbar { background: #fff; border-bottom: 1px solid #e3e8df; padding: .6rem 1.5rem; display: flex;
   align-items: center; gap: 1rem; position: sticky; top: 0; z-index: 1020; }
@@ -51,6 +67,8 @@ body { background: #f4f6f2; color: var(--ink); font-size: .925rem; }
   body.sidebar-collapsed .app-sidebar:not(:hover) .brand { justify-content: center; padding: 1.1rem .5rem; }
   body.sidebar-collapsed .app-sidebar:not(:hover) .brand > span:not(.logo),
   body.sidebar-collapsed .app-sidebar:not(:hover) .nav-section,
+  body.sidebar-collapsed .app-sidebar:not(:hover) .nav-fav-group,
+  body.sidebar-collapsed .app-sidebar:not(:hover) .nav-fav-btn,
   body.sidebar-collapsed .app-sidebar:not(:hover) .nav-link .badge { display: none; }
   body.sidebar-collapsed .app-sidebar:not(:hover) .nav-link { font-size: 0; justify-content: center; padding: .55rem 0; }
   body.sidebar-collapsed .app-sidebar:not(:hover) .nav-link i { font-size: 1.15rem; }

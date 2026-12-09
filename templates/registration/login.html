@@ -1,4 +1,4 @@
-{% load static %}<!doctype html>
+{% load static app_tags %}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">{% include "_favicon.html" %}
 <title>Sign in · {{ company_name|default:"Biometric Attendance" }}</title>
 <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
@@ -102,8 +102,20 @@
       <div class="auth-card">
         <div class="auth-card-bar"></div>
         <div class="p-4 p-sm-4">
-          <h2 class="h4 fw-bold mb-1">Welcome back</h2>
-          <p class="text-secondary small mb-4">Sign in to your account</p>
+          <div class="d-flex justify-content-between align-items-start mb-1">
+            <h2 class="h4 fw-bold mb-0">{{ "Welcome back"|tr:lang }}</h2>
+            <div class="dropdown">
+              <button class="btn btn-sm btn-light border dropdown-toggle py-0 px-2" type="button" data-bs-toggle="dropdown">
+                <i class="bi bi-translate me-1"></i>{{ lang_short }}
+              </button>
+              <ul class="dropdown-menu dropdown-menu-end">
+                {% for code, label, short in language_choices %}
+                  <li><a class="dropdown-item {% if lang == code %}active{% endif %}" href="{% url 'switch_language' %}?lang={{ code }}&next={{ request.get_full_path|urlencode }}">{{ label }}</a></li>
+                {% endfor %}
+              </ul>
+            </div>
+          </div>
+          <p class="text-secondary small mb-4">{{ "Sign in to your account"|tr:lang }}</p>
 
           {% if form.non_field_errors %}
             {% for e in form.non_field_errors %}
@@ -115,14 +127,14 @@
 
           <form method="post">{% csrf_token %}
             <div class="mb-3">
-              <label class="form-label small fw-semibold" for="id_username">Username</label>
+              <label class="form-label small fw-semibold" for="id_username">{{ "Username"|tr:lang }}</label>
               <div class="input-group auth-input-group">
                 <span class="input-group-text"><i class="bi bi-person"></i></span>
                 <input id="id_username" name="username" class="form-control" placeholder="Enter your username" autofocus required value="{{ form.username.value|default:'' }}">
               </div>
             </div>
             <div class="mb-4">
-              <label class="form-label small fw-semibold" for="id_password">Password</label>
+              <label class="form-label small fw-semibold" for="id_password">{{ "Password"|tr:lang }}</label>
               <div class="input-group auth-input-group">
                 <span class="input-group-text"><i class="bi bi-lock"></i></span>
                 <input id="id_password" type="password" name="password" class="form-control" placeholder="Enter your password" required>
@@ -133,7 +145,7 @@
             </div>
             <input type="hidden" name="next" value="{{ next }}">
             <button class="btn btn-primary w-100 py-2 fw-semibold" type="submit">
-              <i class="bi bi-box-arrow-in-right me-1"></i>Sign in
+              <i class="bi bi-box-arrow-in-right me-1"></i>{{ "Sign in"|tr:lang }}
             </button>
           </form>
         </div>
@@ -142,6 +154,7 @@
     </div>
   </main>
 </div>
+<script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
 <script>
 (function () {
   var btn = document.getElementById("togglePwdBtn");
