@@ -419,3 +419,74 @@ class DashboardCelebrationsTests(TestCase):
 
         r_en = self.client.get(reverse("switch_language") + "?lang=en&next=/dashboard/", follow=True)
         self.assertContains(r_en, "Active employees")
+
+    def test_punch_speaker_announcements_and_settings(self):
+        from unittest import mock
+        from attendance.models import AttendanceLog, Shift
+        from .models import SystemSetting
+        from .speaker import announce_punch, build_punch_announcement, clean_speaker_name
+
+        self.assertEqual(clean_speaker_name("Dr. Priya-Nair!"), "Doctor Priya Nair")
+
+        shift = Shift.objects.create(name="Morning", start_time=dt.time(9, 0), end_time=dt.time(18, 0), grace_in_minutes=15)
+        emp = Employee.objects.create(device_user_id="410", name="Dr. Aarav Sharma", shift=shift)
+        today = timezone.localdate()
+
+        # On-time check-in
+        on_time = timezone.make_aware(dt.datetime.combine(today, dt.time(9, 5)))
+        AttendanceLog.objects.create(employee=emp, device_user_id="410", punch_time=on_time)
+        self.assertEqual(build_punch_announcement(emp, on_time, punch_state=0), "Welcome, Doctor Aarav Sharma")
+
+        # Check-out
+        self.assertEqual(build_punch_announcement(emp, on_time, punch_state=1), "Goodbye, Doctor Aarav Sharma")
+
+        # Late check-in (fresh employee on same shift)
+        emp2 = Employee.objects.create(device_user_id="411", name="Meera Pillai", shift=shift)
+        late_time = timezone.make_aware(dt.datetime.combine(today, dt.time(9, 45)))
+        AttendanceLog.objects.create(employee=emp2, device_user_id="411", punch_time=late_time)
+        self.assertEqual(build_punch_announcement(emp2, late_time, punch_state=0), "Welcome, Meera Pillai. You are late.")
+
+        # Backlog guard (>90s) and setting toggle
+        cfg = SystemSetting.get()
+        cfg.speak_on_punch = True
+        cfg.save()
+        with mock.patch("core.speaker.enqueue_speech", return_value=True) as mocked:
+            self.assertFalse(announce_punch(emp2, timezone.now() - dt.timedelta(minutes=5)))
+            self.assertTrue(announce_punch(emp2, timezone.now()))
+            mocked.assert_called_once()
+
+        # Hindi & Marathi default announcements
+        cfg.speaker_language = "hi"
+        cfg.save()
+        self.assertEqual(build_punch_announcement(emp, on_time, punch_state=0, settings=cfg), "नमस्ते Doctor Aarav Sharma")
+        self.assertEqual(build_punch_announcement(emp2, late_time, punch_state=0, settings=cfg), "नमस्ते Meera Pillai, आप देर से आए हैं।")
+        self.assertEqual(build_punch_announcement(emp, on_time, punch_state=1, settings=cfg), "अलविदा Doctor Aarav Sharma")
+
+        cfg.speaker_language = "mr"
+        cfg.save()
+        self.assertEqual(build_punch_announcement(emp, on_time, punch_state=0, settings=cfg), "नमस्कार Doctor Aarav Sharma")
+        self.assertEqual(build_punch_announcement(emp2, late_time, punch_state=0, settings=cfg), "नमस्कार Meera Pillai, तुम्हाला उशीर झाला आहे.")
+        self.assertEqual(build_punch_announcement(emp, on_time, punch_state=1, settings=cfg), "निरोप Doctor Aarav Sharma")
+
+        # Custom templates override language defaults
+        cfg.speaker_welcome_template = "सुस्वागतम {name}!"
+        cfg.speaker_late_template = "Attention {name}, please report to HR."
+        cfg.speaker_goodbye_template = "Dhanyawad {name}"
+        cfg.save()
+        self.assertEqual(build_punch_announcement(emp, on_time, punch_state=0, settings=cfg), "सुस्वागतम Doctor Aarav Sharma!")
+        self.assertEqual(build_punch_announcement(emp2, late_time, punch_state=0, settings=cfg), "Attention Meera Pillai, please report to HR.")
+        self.assertEqual(build_punch_announcement(emp, on_time, punch_state=1, settings=cfg), "Dhanyawad Doctor Aarav Sharma")
+
+        # Test speaker button endpoint (configured template & custom message)
+        with mock.patch("core.speaker.enqueue_speech", return_value=True) as mocked:
+            resp = self.client.post(reverse("settings_test_speaker"), follow=True)
+            self.assertContains(resp, "Queued on server speaker")
+            mocked.assert_called_with("सुस्वागतम Priya Nair!", lang="mr")
+
+            resp_custom = self.client.post(
+                reverse("settings_test_speaker"),
+                {"custom_message": "कृपया मीटिंग रूम में आएं"},
+                follow=True,
+            )
+            self.assertContains(resp_custom, "Queued on server speaker")
+            mocked.assert_called_with("कृपया मीटिंग रूम में आएं", lang="mr")

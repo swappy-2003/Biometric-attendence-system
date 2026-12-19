@@ -540,6 +540,17 @@ def save_punches(device, punches):
             verify_type=p.status, punch_state=p.punch, source=AttendanceLog.SOURCE_DEVICE,
         ))
     AttendanceLog.objects.bulk_create(new_rows, batch_size=2000, ignore_conflicts=True)
+    if new_rows:
+        try:
+            from core.speaker import announce_punch
+            emp_ids = {r.employee_id for r in new_rows if r.employee_id}
+            emps = {e.pk: e for e in Employee.objects.filter(pk__in=emp_ids).select_related("shift", "department")}
+            for r in new_rows:
+                emp = emps.get(r.employee_id)
+                if emp is not None:
+                    announce_punch(emp, r.punch_time, punch_state=r.punch_state)
+        except Exception:
+            logger.debug("Polled punch speaker announcement error", exc_info=True)
     return len(new_rows)
 
 

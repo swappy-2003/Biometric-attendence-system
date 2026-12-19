@@ -73,11 +73,17 @@ def parse_attlog(data):
 def save_live_punch(device, user_id, when, verify, state):
     """Store one punch; returns the AttendanceLog or None when it was already known."""
     punch_time = timezone.make_aware(when, timezone.get_current_timezone())
-    emp_id = Employee.objects.filter(device_user_id=user_id).values_list("pk", flat=True).first()
+    emp = Employee.objects.filter(device_user_id=user_id).select_related("shift", "department").first()
     log, created = AttendanceLog.objects.get_or_create(
         device=device, device_user_id=user_id[:24], punch_time=punch_time,
-        defaults=dict(employee_id=emp_id, verify_type=verify, punch_state=state, source=AttendanceLog.SOURCE_DEVICE),
+        defaults=dict(employee_id=emp.pk if emp else None, verify_type=verify, punch_state=state, source=AttendanceLog.SOURCE_DEVICE),
     )
+    if created and emp is not None:
+        try:
+            from core.speaker import announce_punch
+            announce_punch(emp, punch_time, punch_state=state)
+        except Exception:
+            logger.debug("Punch speaker announcement error", exc_info=True)
     return log if created else None
 
 

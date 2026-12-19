@@ -24,8 +24,33 @@ class SystemSetting(models.Model):
     company_signature_type = models.CharField(max_length=50, blank=True, editable=False)
     company_signature_updated_at = models.DateTimeField(null=True, blank=True, editable=False)
     TIME_FORMAT_CHOICES = [("24", "24-hour (e.g. 18:05)"), ("12", "12-hour AM/PM (e.g. 6:05 PM)")]
+    SPEAKER_LANG_CHOICES = [
+        ("en", "English"),
+        ("hi", "Hindi (हिन्दी)"),
+        ("mr", "Marathi (मराठी)"),
+    ]
     time_format = models.CharField("Time format", max_length=2, choices=TIME_FORMAT_CHOICES, default="24",
                                    help_text="How times are shown on every page, report and export.")
+    speak_on_punch = models.BooleanField(
+        "Voice announcements on punch", default=False,
+        help_text="Speak 'Welcome, <Name>' or 'You are late' on the server's external speaker for live punches.",
+    )
+    speaker_language = models.CharField(
+        "Speaker language", max_length=5, choices=SPEAKER_LANG_CHOICES, default="en",
+        help_text="Default voice & language for punch announcements (Windows requires matching TTS voice or falls back to English/default).",
+    )
+    speaker_welcome_template = models.CharField(
+        "Custom welcome message", max_length=200, blank=True,
+        help_text="Optional template for on-time check-in. Use {name} for employee name (e.g. 'नमस्ते {name}'). Leave blank for language default.",
+    )
+    speaker_late_template = models.CharField(
+        "Custom late message", max_length=200, blank=True,
+        help_text="Optional template for late check-in. Use {name} for employee name (e.g. 'नमस्कार {name}, उशीर झाला आहे'). Leave blank for language default.",
+    )
+    speaker_goodbye_template = models.CharField(
+        "Custom check-out message", max_length=200, blank=True,
+        help_text="Optional template for check-out. Use {name} for employee name. Leave blank for language default.",
+    )
 
     auto_attendance_sync = models.BooleanField(
         "Auto-download attendance", default=True,

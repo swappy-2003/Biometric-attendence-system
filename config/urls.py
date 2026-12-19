@@ -25,6 +25,7 @@ urlpatterns = [
     path("live/", core_views.live_monitor, name="live_monitor"),
     path("settings/", core_views.settings_view, name="settings"),
     path("settings/test-email/", core_views.settings_test_email, name="settings_test_email"),
+    path("settings/test-speaker/", core_views.settings_test_speaker, name="settings_test_speaker"),
     path("settings/email-master/", core_views.email_master, name="email_master"),
     path("settings/email-master/<int:pk>/delete/", core_views.email_master_delete, name="email_master_delete"),
     path("settings/roles/", core_views.staff_roles, name="staff_roles"),

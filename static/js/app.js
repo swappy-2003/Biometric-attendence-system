@@ -238,6 +238,50 @@ document.querySelectorAll(".app-sidebar .nav-link").forEach(function (a) {
   renderFavs();
 })();
 
+// Shift form: auto-calculate full_day_minutes and half_day_minutes from start_time & end_time
+(function () {
+  const startEl = document.getElementById("id_start_time");
+  const endEl = document.getElementById("id_end_time");
+  const fullEl = document.getElementById("id_full_day_minutes");
+  const halfEl = document.getElementById("id_half_day_minutes");
+  if (!startEl || !endEl || !fullEl || !halfEl) return;
+
+  function parseMins(val) {
+    const parts = (val || "").split(":");
+    if (parts.length < 2) return null;
+    const h = parseInt(parts[0], 10), m = parseInt(parts[1], 10);
+    return (isNaN(h) || isNaN(m)) ? null : h * 60 + m;
+  }
+  function shiftTotal() {
+    const s = parseMins(startEl.value), e = parseMins(endEl.value);
+    if (s === null || e === null) return null;
+    return e <= s ? (e + 1440 - s) : (e - s);
+  }
+
+  let lastFull = fullEl.value;
+  let lastHalf = halfEl.value;
+  fullEl.addEventListener("input", function () { fullEl.dataset.manual = fullEl.value !== lastFull ? "1" : ""; });
+  halfEl.addEventListener("input", function () { halfEl.dataset.manual = halfEl.value !== lastHalf ? "1" : ""; });
+
+  function syncDurations() {
+    const total = shiftTotal();
+    if (total === null) return;
+    const half = Math.floor(total / 2);
+    if (!fullEl.dataset.manual) {
+      fullEl.value = String(total);
+      lastFull = fullEl.value;
+    }
+    if (!halfEl.dataset.manual) {
+      halfEl.value = String(half);
+      lastHalf = halfEl.value;
+    }
+  }
+  startEl.addEventListener("change", syncDurations);
+  endEl.addEventListener("change", syncDurations);
+  startEl.addEventListener("input", syncDurations);
+  endEl.addEventListener("input", syncDurations);
+})();
+
 document.addEventListener("click", function (e) {
   const t = e.target.closest("[data-toggle-sidebar]");
   if (t) {

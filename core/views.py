@@ -387,6 +387,20 @@ def company_signature(request):
     return resp
 
 
+@staff_required
+def settings_test_speaker(request):
+    from .speaker import _format_speaker_phrase, enqueue_speech
+    if request.method == "POST":
+        settings = SystemSetting.get()
+        lang = getattr(settings, "speaker_language", "en") or "en"
+        custom_msg = (request.POST.get("custom_message") or "").strip()
+        phrase = custom_msg or _format_speaker_phrase("welcome", "Priya Nair", settings=settings)
+        enqueue_speech(phrase, lang=lang)
+        ActivityLog.log(request, f"Test speaker played: {phrase[:120]}")
+        messages.success(request, f'Queued on server speaker: "{phrase}"')
+    return redirect("settings")
+
+
 @superuser_required
 def staff_roles(request):
     from django.contrib.auth import get_user_model

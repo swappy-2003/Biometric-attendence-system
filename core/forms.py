@@ -55,6 +55,7 @@ class SystemSettingForm(BootstrapMixin, forms.ModelForm):
         model = SystemSetting
         fields = [
             "company_name", "company_subtitle", "signatory_title", "show_logo_on_payslip", "theme_color", "time_format",
+            "speak_on_punch", "speaker_language", "speaker_welcome_template", "speaker_late_template", "speaker_goodbye_template",
             "default_shift", "auto_shift_detection", "duplicate_punch_minutes",
             "auto_attendance_sync", "attendance_sync_interval", "auto_user_sync",
             "user_sync_interval", "push_on_employee_save", "device_timeout",

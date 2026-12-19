@@ -1262,14 +1262,94 @@ def meetings_list(request):
 
 @staff_required
 def meeting_form(request, pk=None):
-    obj = get_object_or_404(Meeting, pk=pk) if pk else None
+    obj = get_object_or_404(Meeting.objects.prefetch_related("attendees"), pk=pk) if pk else None
     form = MeetingForm(request.POST or None, instance=obj)
     if request.method == "POST" and form.is_valid():
         m = form.save()
         ActivityLog.log(request, "Meeting saved", m.title)
         messages.success(request, f"Saved meeting '{m.title}'.")
         return redirect("employees:meetings_list")
-    return render(request, "employees/meeting_form.html", {"form": form, "obj": obj})
+    active_employees = list(
+        Employee.objects.filter(status=Employee.STATUS_ACTIVE).select_related("department").order_by("name")
+    )
+    if request.method == "POST":
+        selected_ids = {int(x) for x in request.POST.getlist("attendees") if str(x).isdigit()}
+    elif obj:
+        selected_ids = set(obj.attendees.values_list("pk", flat=True))
+    else:
+        selected_ids = set()
+    return render(request, "employees/meeting_form.html", {
+        "form": form,
+        "obj": obj,
+        "active_employees": active_employees,
+        "selected_attendee_ids": selected_ids,
+    })
+
+
+@staff_required
+@require_POST
+def meeting_email(request, pk):
+    from core.mailer import is_email_configured, send_portal_email
+
+    m = get_object_or_404(
+        Meeting.objects.select_related("location", "organizer").prefetch_related("attendees"), pk=pk
+    )
+    back = safe_next(request, request.POST.get("next"), reverse("employees:meetings_list"))
+    if not is_email_configured():
+        messages.error(request, "Email is not configured. Save your SMTP settings in Settings first.")
+        return redirect(back)
+
+    kind = (request.POST.get("kind") or "schedule").strip()
+    attendees = list(m.attendees.all())
+    if not attendees:
+        messages.warning(request, "No attendees selected for this meeting. Edit the meeting to choose attendees first.")
+        return redirect(back)
+
+    emails = sorted({a.email.strip() for a in attendees if a.email and a.email.strip()})
+    skipped = len(attendees) - sum(1 for a in attendees if a.email and a.email.strip())
+    if not emails:
+        messages.error(request, "None of the selected attendees have an email address on file.")
+        return redirect(back)
+
+    if kind == "minutes" and not (m.minutes or "").strip():
+        messages.warning(request, "No meeting minutes recorded yet. Add minutes before emailing them.")
+        return redirect(back)
+
+    when = timezone.localtime(m.scheduled_at).strftime("%d %b %Y, %I:%M %p")
+    names = ", ".join(a.name for a in attendees)
+    s = SystemSetting.get()
+    details = (
+        f"Title: {m.title}\n"
+        f"Type: {m.get_meeting_type_display()}\n"
+        f"When: {when} ({m.duration_minutes} minutes)\n"
+        f"Branch: {m.location.name if m.location else 'All branches'}\n"
+        f"Organizer: {m.organizer.name if m.organizer else '—'}\n"
+        f"Room / Link: {m.room_or_link or '—'}\n"
+        f"Attendees: {names}\n"
+    )
+    if kind == "minutes":
+        subject = f"Meeting Minutes: {m.title} ({when})"
+        body = (
+            f"Hi team,\n\nHere are the minutes & action items for the meeting:\n\n"
+            f"{details}\nMinutes & Action Items:\n{m.minutes}\n\n"
+            f"Regards,\n{s.company_name}"
+        )
+    else:
+        subject = f"Meeting Invite: {m.title} ({when})"
+        body = (
+            f"Hi team,\n\nYou are invited to the following meeting:\n\n"
+            f"{details}\n"
+            f"Regards,\n{s.company_name}"
+        )
+
+    try:
+        send_portal_email(subject=subject, body=body, to=emails)
+        ActivityLog.log(request, f"Meeting {kind} emailed", m.title, f"{len(emails)} recipient(s)")
+        extra = f" ({skipped} attendee(s) skipped without email)" if skipped else ""
+        messages.success(request, f"Emailed meeting {kind} to {len(emails)} attendee(s){extra}.")
+    except Exception as exc:
+        messages.error(request, f"Could not send email: {exc}")
+    return redirect(back)
 
 
 @staff_required

@@ -3,14 +3,106 @@
 {% block content %}
 <div class="page-head">
   <h1 class="page-title">{% if obj %}Edit {{ obj.title }}{% else %}Schedule meeting{% endif %}</h1>
-  <div class="actions"><a class="btn btn-light" href="{% url 'employees:meetings_list' %}">Back</a></div>
+  <div class="actions">
+    {% if obj %}
+      <form method="post" action="{% url 'employees:meeting_email' obj.pk %}" class="d-inline" data-confirm="Email the meeting schedule/invite to all selected attendees with an email address?">{% csrf_token %}
+        <input type="hidden" name="kind" value="schedule">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button class="btn btn-outline-primary"><i class="bi bi-envelope me-1"></i>Email schedule</button>
+      </form>
+      <form method="post" action="{% url 'employees:meeting_email' obj.pk %}" class="d-inline" data-confirm="Email the meeting minutes to all selected attendees with an email address?">{% csrf_token %}
+        <input type="hidden" name="kind" value="minutes">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button class="btn btn-outline-success" {% if not obj.minutes %}disabled title="Add minutes and save first"{% endif %}><i class="bi bi-journal-check me-1"></i>Email minutes</button>
+      </form>
+    {% endif %}
+    <a class="btn btn-light" href="{% url 'employees:meetings_list' %}">Back</a>
+  </div>
 </div>
-<div class="card" style="max-width:680px">
+
+<div class="card" style="max-width:760px">
   <div class="card-body">
     <form method="post">{% csrf_token %}
-      {% include "partials/form_fields.html" %}
+      {% for field in form %}
+        {% if field.name == 'attendees' %}
+          <div class="mb-3">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+              <label class="form-label fw-semibold mb-0">Attendees <span class="badge bg-soft-primary ms-1" id="attCount">{{ selected_attendee_ids|length }} selected</span></label>
+              <div class="d-flex gap-1">
+                <input type="search" id="attSearch" class="form-control form-control-sm" placeholder="Search name or dept…" style="width:190px">
+                <button type="button" class="btn btn-sm btn-light border" id="attSelectAll">All</button>
+                <button type="button" class="btn btn-sm btn-light border" id="attClearAll">Clear</button>
+              </div>
+            </div>
+            <div class="border rounded p-2" style="max-height:220px;overflow-y:auto;background:#fbfcfa" id="attList">
+              {% for emp in active_employees %}
+                <label class="form-check d-flex align-items-center gap-2 py-1 px-2 mb-0 rounded att-item" style="cursor:pointer">
+                  <input type="checkbox" class="form-check-input mt-0 att-cb" name="attendees" value="{{ emp.pk }}"
+                         {% if emp.pk in selected_attendee_ids %}checked{% endif %}>
+                  <span class="small flex-grow-1">
+                    <strong>{{ emp.name }}</strong>
+                    {% if emp.department %}<span class="text-secondary">· {{ emp.department.name }}</span>{% endif %}
+                  </span>
+                  {% if emp.email %}
+                    <span class="small text-secondary mono">{{ emp.email }}</span>
+                  {% else %}
+                    <span class="badge bg-soft-secondary" style="font-size:.65rem">No email</span>
+                  {% endif %}
+                </label>
+              {% empty %}
+                <div class="small text-secondary p-2">No active employees found.</div>
+              {% endfor %}
+            </div>
+            {% if field.errors %}<div class="text-danger small mt-1">{{ field.errors|join:", " }}</div>{% endif %}
+            <div class="form-text">Tick the employees who should attend this meeting. You can email them the schedule or minutes afterward.</div>
+          </div>
+        {% else %}
+          <div class="mb-3">
+            <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+            {{ field }}
+            {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+            {% if field.errors %}<div class="text-danger small mt-1">{{ field.errors|join:", " }}</div>{% endif %}
+          </div>
+        {% endif %}
+      {% endfor %}
       <button class="btn btn-primary mt-2"><i class="bi bi-check-lg me-1"></i>Save meeting</button>
     </form>
   </div>
 </div>
+
+<script>
+(function () {
+  var list = document.getElementById("attList");
+  if (!list) return;
+  var search = document.getElementById("attSearch");
+  var countEl = document.getElementById("attCount");
+  var btnAll = document.getElementById("attSelectAll");
+  var btnClear = document.getElementById("attClearAll");
+  function updateCount() {
+    var n = list.querySelectorAll(".att-cb:checked").length;
+    if (countEl) countEl.textContent = n + " selected";
+  }
+  list.addEventListener("change", updateCount);
+  if (search) {
+    search.addEventListener("input", function () {
+      var q = search.value.trim().toLowerCase();
+      list.querySelectorAll(".att-item").forEach(function (el) {
+        el.classList.toggle("d-none", !!q && el.textContent.toLowerCase().indexOf(q) === -1);
+      });
+    });
+  }
+  if (btnAll) {
+    btnAll.addEventListener("click", function () {
+      list.querySelectorAll(".att-item:not(.d-none) .att-cb").forEach(function (cb) { cb.checked = true; });
+      updateCount();
+    });
+  }
+  if (btnClear) {
+    btnClear.addEventListener("click", function () {
+      list.querySelectorAll(".att-cb").forEach(function (cb) { cb.checked = false; });
+      updateCount();
+    });
+  }
+})();
+</script>
 {% endblock %}

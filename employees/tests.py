@@ -802,6 +802,47 @@ class BulkImportAndUpdateTests(TestCase):
         self.assertFalse(Meeting.objects.filter(pk=m.pk).exists())
         self.assertFalse(Announcement.objects.filter(pk=a.pk).exists())
 
+    def test_meeting_attendees_and_email_schedule_or_minutes(self):
+        import datetime as dt
+        from django.core import mail
+        from django.test import override_settings
+        from django.utils import timezone
+        from .models import Meeting
+
+        e1 = Employee.objects.create(device_user_id="810", name="Dr. Rao", email="rao@example.com")
+        e2 = Employee.objects.create(device_user_id="811", name="Nurse Meera", email="")
+        when = (timezone.now() + dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+
+        form_page = self.client.get(reverse("employees:meeting_create"))
+        self.assertContains(form_page, "Dr. Rao")
+        self.assertContains(form_page, "No email")
+
+        self.client.post(reverse("employees:meeting_create"), {
+            "title": "Ward Review",
+            "meeting_type": "review",
+            "organizer": e1.pk,
+            "attendees": [e1.pk, e2.pk],
+            "scheduled_at": when,
+            "duration_minutes": 30,
+            "room_or_link": "Conference Room A",
+            "minutes": "Action: update night shift roster.",
+            "status": Meeting.STATUS_SCHEDULED,
+        })
+        m = Meeting.objects.get(title="Ward Review")
+        self.assertEqual(m.attendees.count(), 2)
+
+        mail.outbox.clear()
+        with override_settings(EMAIL_HOST="localhost", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            r1 = self.client.post(reverse("employees:meeting_email", args=[m.pk]), {"kind": "schedule"}, follow=True)
+            self.assertContains(r1, "Emailed meeting schedule to 1 attendee(s)")
+            self.assertIn("Meeting Invite: Ward Review", mail.outbox[0].subject)
+            self.assertEqual(mail.outbox[0].to, ["rao@example.com"])
+
+            r2 = self.client.post(reverse("employees:meeting_email", args=[m.pk]), {"kind": "minutes"}, follow=True)
+            self.assertContains(r2, "Emailed meeting minutes to 1 attendee(s)")
+            self.assertIn("Meeting Minutes: Ward Review", mail.outbox[1].subject)
+            self.assertIn("update night shift roster", mail.outbox[1].body)
+
     def test_offboarding_onboarding_reports_helpdesk_and_selfservice(self):
         from django.contrib.auth import get_user_model
         from payroll.models import EmployeeLoan

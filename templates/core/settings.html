@@ -135,6 +135,17 @@
       </form>
     </div>
   </div>
+  <div class="card mb-3">
+    <div class="card-header"><i class="bi bi-volume-up me-1"></i>Test server speaker</div>
+    <div class="card-body small">
+      <p class="text-secondary mb-2">Plays your configured welcome message (English, हिन्दी, or मराठी) or any custom message below on the server's speaker (Windows SAPI / macOS).</p>
+      <form method="post" action="{% url 'settings_test_speaker' %}">{% csrf_token %}
+        <input type="text" name="custom_message" class="form-control form-control-sm mb-2" maxlength="200"
+               placeholder="Optional custom message (e.g. नमस्ते, कृपया लाइन में आएं)">
+        <button class="btn btn-sm btn-outline-primary"><i class="bi bi-play-circle me-1"></i>Speak on server</button>
+      </form>
+    </div>
+  </div>
   <div class="card mb-3"><div class="card-header">Background worker</div><div class="card-body small">
     <p>Status: {% if obj.worker_online %}<span class="text-success fw-semibold">running</span>{% else %}<span class="text-danger fw-semibold">not running</span>{% endif %}
     {% if obj.worker_heartbeat %}<br>Last heartbeat: {{ obj.worker_heartbeat|dtimes:"d M Y" }}{% endif %}</p>

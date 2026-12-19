@@ -73,6 +73,7 @@ urlpatterns = [
     path("meetings/", views.meetings_list, name="meetings_list"),
     path("meetings/new/", views.meeting_form, name="meeting_create"),
     path("meetings/<int:pk>/edit/", views.meeting_form, name="meeting_edit"),
+    path("meetings/<int:pk>/email/", views.meeting_email, name="meeting_email"),
     path("meetings/<int:pk>/delete/", views.meeting_delete, name="meeting_delete"),
     path("engagement/", views.engagement_list, name="engagement_list"),
     path("engagement/new/", views.announcement_form, name="announcement_create"),

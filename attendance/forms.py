@@ -18,6 +18,27 @@ class ShiftForm(BootstrapMixin, forms.ModelForm):
         widgets = {"start_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
                    "end_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M")}
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["full_day_minutes"].required = False
+        self.fields["half_day_minutes"].required = False
+
+    def clean(self):
+        cleaned = super().clean()
+        st = cleaned.get("start_time")
+        et = cleaned.get("end_time")
+        if st and et:
+            s_dt = dt.datetime.combine(dt.date.today(), st)
+            e_dt = dt.datetime.combine(dt.date.today(), et)
+            if e_dt <= s_dt:
+                e_dt += dt.timedelta(days=1)
+            total = int((e_dt - s_dt).total_seconds() // 60)
+            if cleaned.get("full_day_minutes") is None:
+                cleaned["full_day_minutes"] = total
+            if cleaned.get("half_day_minutes") is None:
+                cleaned["half_day_minutes"] = total // 2
+        return cleaned
+
 
 class HolidayForm(BootstrapMixin, forms.ModelForm):
     class Meta:

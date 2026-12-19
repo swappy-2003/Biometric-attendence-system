@@ -1,0 +1,177 @@
+"""Lightweight server-side voice announcements for biometric punches (Windows SAPI / macOS say)."""
+import logging
+import os
+import queue
+import re
+import subprocess
+import sys
+import threading
+
+from django.utils import timezone
+
+logger = logging.getLogger("core")
+
+_SPEAK_QUEUE = queue.Queue(maxsize=20)
+_WORKER_LOCK = threading.Lock()
+_WORKER_STARTED = False
+
+
+_DEFAULT_TEMPLATES = {
+    "en": {
+        "welcome": "Welcome, {name}",
+        "late": "Welcome, {name}. You are late.",
+        "goodbye": "Goodbye, {name}",
+    },
+    "hi": {
+        "welcome": "नमस्ते {name}",
+        "late": "नमस्ते {name}, आप देर से आए हैं।",
+        "goodbye": "अलविदा {name}",
+    },
+    "mr": {
+        "welcome": "नमस्कार {name}",
+        "late": "नमस्कार {name}, तुम्हाला उशीर झाला आहे.",
+        "goodbye": "निरोप {name}",
+    },
+}
+
+_CULTURE_MAP = {
+    "en": "en-IN",
+    "hi": "hi-IN",
+    "mr": "mr-IN",
+}
+
+
+def clean_speaker_name(name):
+    """Normalize an employee name so built-in TTS pronounces it cleanly."""
+    s = (name or "").strip()
+    s = re.sub(r"\bDr\.?\b", "Doctor", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bMr\.?\b", "Mister", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bMrs\.?\b", "Misses", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bMs\.?\b", "Miss", s, flags=re.IGNORECASE)
+    s = re.sub(r"[^\w\s]", " ", s)
+    return re.sub(r"\s+", " ", s).strip() or "Employee"
+
+
+def _format_speaker_phrase(kind, name, settings=None):
+    if settings is None:
+        from .models import SystemSetting
+        settings = SystemSetting.get()
+    lang = (getattr(settings, "speaker_language", "en") or "en").strip()
+    tpl_field = {
+        "welcome": "speaker_welcome_template",
+        "late": "speaker_late_template",
+        "goodbye": "speaker_goodbye_template",
+    }[kind]
+    custom = (getattr(settings, tpl_field, "") or "").strip()
+    template = custom or _DEFAULT_TEMPLATES.get(lang, _DEFAULT_TEMPLATES["en"])[kind]
+    return template.replace("{name}", name)
+
+
+def build_punch_announcement(employee, punch_time, punch_state=0, settings=None):
+    """Return the spoken phrase for an employee punch (Welcome / You are late / Goodbye)."""
+    from attendance.engine import compute_attendance
+
+    name = clean_speaker_name(getattr(employee, "name", ""))
+    if punch_state == 1:
+        return _format_speaker_phrase("goodbye", name, settings=settings)
+
+    local_dt = timezone.localtime(punch_time) if timezone.is_aware(punch_time) else punch_time
+    d = local_dt.date()
+    try:
+        rec = compute_attendance([employee], d, d, today=d)[employee.pk][d]
+        if rec.is_late:
+            return _format_speaker_phrase("late", name, settings=settings)
+    except Exception:
+        logger.debug("Could not check lateness for %s", name, exc_info=True)
+    return _format_speaker_phrase("welcome", name, settings=settings)
+
+
+def speak_text(text, lang="en"):
+    """Speak `text` synchronously using the OS built-in offline TTS engine."""
+    if not text or "test" in sys.argv:
+        return False
+    culture = _CULTURE_MAP.get(lang, "en-IN")
+    try:
+        if sys.platform == "win32":
+            ps = (
+                "Add-Type -AssemblyName System.Speech; "
+                "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                "$voices = $s.GetInstalledVoices(); "
+                f"$v = $voices | Where-Object {{ $_.VoiceInfo.Culture.Name -eq '{culture}' }} | Select-Object -First 1; "
+                "if (-not $v) { $v = $voices | Where-Object { $_.VoiceInfo.Culture.Name -eq 'en-IN' } | Select-Object -First 1 }; "
+                "if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }; "
+                "$s.Speak($env:BIOATTEND_TTS_TEXT)"
+            )
+            env = dict(os.environ, BIOATTEND_TTS_TEXT=text)
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                env=env, timeout=15, check=False, creationflags=creationflags,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            return True
+        if sys.platform == "darwin":
+            subprocess.run(
+                ["say", text], timeout=15, check=False,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            return True
+    except Exception:
+        logger.debug("Speaker announcement failed", exc_info=True)
+    return False
+
+
+def _speaker_loop():
+    while True:
+        item = _SPEAK_QUEUE.get()
+        try:
+            if isinstance(item, tuple):
+                text, lang = item
+            else:
+                text, lang = item, "en"
+            speak_text(text, lang=lang)
+        finally:
+            _SPEAK_QUEUE.task_done()
+
+
+def _ensure_worker():
+    global _WORKER_STARTED
+    if _WORKER_STARTED:
+        return
+    with _WORKER_LOCK:
+        if not _WORKER_STARTED:
+            t = threading.Thread(target=_speaker_loop, daemon=True, name="punch-speaker")
+            t.start()
+            _WORKER_STARTED = True
+
+
+def enqueue_speech(text, lang="en"):
+    if not text:
+        return False
+    _ensure_worker()
+    try:
+        _SPEAK_QUEUE.put_nowait((text, lang))
+        return True
+    except queue.Full:
+        return False
+
+
+def announce_punch(employee, punch_time, punch_state=0):
+    """Queue a voice announcement for a fresh live/polled punch when enabled in Settings."""
+    if employee is None:
+        return False
+    from .models import SystemSetting
+
+    settings = SystemSetting.get()
+    if not settings.speak_on_punch:
+        return False
+
+    now = timezone.now()
+    aware_pt = punch_time if timezone.is_aware(punch_time) else timezone.make_aware(punch_time, timezone.get_current_timezone())
+    age = (now - aware_pt).total_seconds()
+    if age > 90 or age < -300:
+        return False
+
+    phrase = build_punch_announcement(employee, aware_pt, punch_state=punch_state, settings=settings)
+    lang = getattr(settings, "speaker_language", "en") or "en"
+    return enqueue_speech(phrase, lang=lang)

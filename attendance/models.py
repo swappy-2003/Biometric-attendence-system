@@ -17,12 +17,12 @@ class Shift(models.Model):
     grace_in_minutes = models.PositiveIntegerField("Late grace (min)", default=15)
     grace_out_minutes = models.PositiveIntegerField("Early-leave grace (min)", default=15)
     full_day_minutes = models.PositiveIntegerField(
-        "Minimum minutes for full day", default=420,
-        help_text="Days with fewer worked minutes are flagged 'short hours' (still Present). 0 = off.",
+        "Minimum minutes for full day", default=540,
+        help_text="Defaults to total minutes between start and end time. Days with fewer worked minutes are flagged 'short hours' (still Present). 0 = off.",
     )
     half_day_minutes = models.PositiveIntegerField(
-        "Half-day below (minutes)", default=240,
-        help_text="Days with IN and OUT but fewer worked minutes are marked Half day. 0 = never.",
+        "Half-day below (minutes)", default=270,
+        help_text="Defaults to half of the full-day shift duration. Days with IN and OUT but fewer worked minutes are marked Half day. 0 = never.",
     )
     overtime_after_minutes = models.PositiveIntegerField(
         "Overtime threshold (min)", default=30, help_text="Extra minutes after shift length before overtime counts.",

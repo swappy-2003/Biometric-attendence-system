@@ -530,3 +530,45 @@ class ScheduledReportAndFilterTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("Probation due (next 60 days): 1", mail.outbox[0].body)
         self.assertIn("Expiring insurance & licences", mail.outbox[0].body)
+
+    def test_shift_auto_calculates_full_and_half_day_minutes(self):
+        from .forms import ShiftForm
+        from .models import Shift
+
+        s_default = Shift.objects.create(name="Default 9-6")
+        self.assertEqual(s_default.full_day_minutes, 540)
+        self.assertEqual(s_default.half_day_minutes, 270)
+
+        form_auto = ShiftForm({
+            "name": "Morning 8-4",
+            "start_time": "08:00",
+            "end_time": "16:00",
+            "grace_in_minutes": 15,
+            "grace_out_minutes": 15,
+            "overtime_after_minutes": 30,
+            "weekly_offs": "6",
+            "detect_before_minutes": 120,
+            "detect_after_minutes": 180,
+        })
+        self.assertTrue(form_auto.is_valid(), form_auto.errors)
+        s_auto = form_auto.save()
+        self.assertEqual(s_auto.full_day_minutes, 480)
+        self.assertEqual(s_auto.half_day_minutes, 240)
+
+        form_custom = ShiftForm({
+            "name": "Custom 8-4",
+            "start_time": "08:00",
+            "end_time": "16:00",
+            "grace_in_minutes": 15,
+            "grace_out_minutes": 15,
+            "full_day_minutes": 450,
+            "half_day_minutes": 210,
+            "overtime_after_minutes": 30,
+            "weekly_offs": "6",
+            "detect_before_minutes": 120,
+            "detect_after_minutes": 180,
+        })
+        self.assertTrue(form_custom.is_valid(), form_custom.errors)
+        s_custom = form_custom.save()
+        self.assertEqual(s_custom.full_day_minutes, 450)
+        self.assertEqual(s_custom.half_day_minutes, 210)
