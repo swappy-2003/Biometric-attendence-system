@@ -276,72 +276,74 @@ def import_employees_from_file(uploaded_file, update_existing=False):
             skipped += 1
             continue
 
+        def _has_val(key):
+            v = row.get(key)
+            return key in row and v is not None and str(v).strip() != ""
+
         defaults = {"name": name[:120]}
         try:
-            if "birthday" in row:
+            if _has_val("birthday"):
                 defaults["birthday"] = _parse_import_date(row.get("birthday"))
-            if "join_date" in row:
+            if _has_val("join_date"):
                 defaults["join_date"] = _parse_import_date(row.get("join_date"))
-            if "probation_end_date" in row:
+            if _has_val("probation_end_date"):
                 defaults["probation_end_date"] = _parse_import_date(row.get("probation_end_date"))
         except ValueError as exc:
             errors.append(f"Row {row_num} ({uid}): {exc}")
             skipped += 1
             continue
 
-        if "card_number" in row:
+        if _has_val("card_number"):
             card_raw = _clean_import_str(row.get("card_number"), strip_dot_zero=True)
-            defaults["card_number"] = int(card_raw) if card_raw.isdigit() else 0
+            if card_raw.isdigit():
+                defaults["card_number"] = int(card_raw)
 
-        if "location" in row:
+        if _has_val("location"):
             loc_name = " ".join(str(row.get("location") or "").split())
-            loc = None
-            if loc_name:
-                loc = loc_map.get(loc_name.lower())
-                if loc is None:
-                    loc, _ = Location.objects.get_or_create(name=loc_name)
-                    loc_map[loc_name.lower()] = loc
+            loc = loc_map.get(loc_name.lower())
+            if loc is None:
+                loc, _ = Location.objects.get_or_create(name=loc_name)
+                loc_map[loc_name.lower()] = loc
             defaults["location"] = loc
 
-        if "department" in row:
+        if _has_val("department"):
             dept_name = " ".join(str(row.get("department") or "").split())
-            dept = None
-            if dept_name:
-                dept = dept_map.get(dept_name.lower())
-                if dept is None:
-                    dept, _ = Department.objects.get_or_create(name=dept_name)
-                    dept_map[dept_name.lower()] = dept
+            dept = dept_map.get(dept_name.lower())
+            if dept is None:
+                dept, _ = Department.objects.get_or_create(name=dept_name)
+                dept_map[dept_name.lower()] = dept
             defaults["department"] = dept
 
-        if "designation" in row:
+        if _has_val("designation"):
             desig_name = " ".join(str(row.get("designation") or "").split())
-            desig = None
-            if desig_name:
-                desig = desig_map.get(desig_name.lower())
-                if desig is None:
-                    desig, _ = Designation.objects.get_or_create(name=desig_name)
-                    desig_map[desig_name.lower()] = desig
+            desig = desig_map.get(desig_name.lower())
+            if desig is None:
+                desig, _ = Designation.objects.get_or_create(name=desig_name)
+                desig_map[desig_name.lower()] = desig
             defaults["designation"] = desig
 
-        if "shift" in row:
+        if _has_val("shift"):
             shift_name = " ".join(str(row.get("shift") or "").split())
-            defaults["shift"] = shift_map.get(shift_name.lower()) if shift_name else None
+            shift_obj = shift_map.get(shift_name.lower())
+            if shift_obj is not None:
+                defaults["shift"] = shift_obj
 
-        if "employment_type" in row:
+        if _has_val("employment_type"):
             emp_type_raw = _clean_import_str(row.get("employment_type")).lower()
             defaults["employment_type"] = (
                 Employee.TYPE_TEMPORARY if emp_type_raw in ("temporary", "temp") else Employee.TYPE_PERMANENT
             )
 
-        if "status" in row:
+        if _has_val("status"):
             status_raw = _clean_import_str(row.get("status")).lower()
             defaults["status"] = (
                 Employee.STATUS_INACTIVE if status_raw in ("inactive", "left") else Employee.STATUS_ACTIVE
             )
 
-        if "gender" in row:
+        if _has_val("gender"):
             g_raw = _clean_import_str(row.get("gender")).lower()
-            defaults["gender"] = g_raw if g_raw in ("male", "female", "other") else ""
+            if g_raw in ("male", "female", "other"):
+                defaults["gender"] = g_raw
 
         text_fields = [
             ("email", 254, False),
@@ -359,7 +361,7 @@ def import_employees_from_file(uploaded_file, update_existing=False):
             ("notes", None, False),
         ]
         for field_name, max_len, strip_dot in text_fields:
-            if field_name in row:
+            if _has_val(field_name):
                 defaults[field_name] = _clean_import_str(row.get(field_name), max_len=max_len, strip_dot_zero=strip_dot)
 
         if existing:

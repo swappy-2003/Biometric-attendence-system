@@ -386,12 +386,12 @@ class BulkImportAndUpdateTests(TestCase):
         from openpyxl import Workbook
         from django.core.files.uploadedfile import SimpleUploadedFile
 
-        Employee.objects.create(device_user_id="501", name="Old Name")
+        Employee.objects.create(device_user_id="501", name="Old Name", phone="9876543210")
         wb = Workbook()
         ws = wb.active
-        ws.append(["Employee ID", "Name", "Department", "Employment type"])
-        ws.append(["501", "New Name", "Pharmacy", "Temporary"])
-        ws.append(["502", "Fresh User", "Pharmacy", "Permanent"])
+        ws.append(["Employee ID", "Name", "Department", "Employment type", "Phone", "Address"])
+        ws.append(["501", "New Name", "Pharmacy", "Temporary", "", "12 MG Road"])
+        ws.append(["502", "Fresh User", "Pharmacy", "Permanent", "9111122222", ""])
         buf = io.BytesIO()
         wb.save(buf)
         upload = SimpleUploadedFile("staff.xlsx", buf.getvalue(),
@@ -400,7 +400,10 @@ class BulkImportAndUpdateTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.context["summary"]["created"], 1)
         self.assertEqual(resp.context["summary"]["updated"], 1)
-        self.assertEqual(Employee.objects.get(device_user_id="501").name, "New Name")
+        e501 = Employee.objects.get(device_user_id="501")
+        self.assertEqual(e501.name, "New Name")
+        self.assertEqual(e501.phone, "9876543210")  # blank Phone cell did NOT erase existing phone
+        self.assertEqual(e501.address, "12 MG Road")
         self.assertEqual(Employee.objects.get(device_user_id="502").department.name, "Pharmacy")
 
     def test_mark_absent_day_as_leave_and_weekly_off(self):
