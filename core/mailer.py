@@ -1,5 +1,5 @@
 from django.conf import settings
-from django.core.mail import EmailMessage, get_connection
+from django.core.mail import EmailMessage, EmailMultiAlternatives, get_connection
 
 from .models import EmailContact, SystemSetting
 
@@ -57,7 +57,7 @@ def get_from_email():
     return (s.smtp_from_email or s.smtp_username or getattr(settings, "DEFAULT_FROM_EMAIL", "") or "bioattend@localhost").strip()
 
 
-def send_portal_email(subject, body, to, attachments=None, cc=None, bcc=None, include_defaults=True):
+def send_portal_email(subject, body, to, attachments=None, cc=None, bcc=None, include_defaults=True, html_body=None):
     """Send an email using Settings SMTP, resolving Email Master aliases and applying default CC/BCC."""
     recipients = parse_recipients(to) if isinstance(to, str) else parse_recipients(",".join(to or []))
     if not recipients:
@@ -75,7 +75,8 @@ def send_portal_email(subject, body, to, attachments=None, cc=None, bcc=None, in
                 bcc_list.append(addr)
 
     conn = get_portal_connection()
-    msg = EmailMessage(
+    msg_cls = EmailMultiAlternatives if html_body else EmailMessage
+    msg = msg_cls(
         subject=subject,
         body=body,
         from_email=get_from_email(),
@@ -84,6 +85,8 @@ def send_portal_email(subject, body, to, attachments=None, cc=None, bcc=None, in
         bcc=bcc_list or None,
         connection=conn,
     )
+    if html_body:
+        msg.attach_alternative(html_body, "text/html")
     for fname, content, mimetype in (attachments or []):
         msg.attach(fname, content, mimetype)
     return msg.send(fail_silently=False)

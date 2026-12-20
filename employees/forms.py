@@ -26,7 +26,7 @@ class EmployeeForm(BootstrapMixin, forms.ModelForm):
             "device_user_id", "name", "location", "department", "designation", "employment_type", "shift", "email", "phone",
             "birthday", "join_date", "probation_end_date", "exit_date", "gender", "reporting_manager",
             "emergency_contact_name", "emergency_contact_phone", "address",
-            "bank_name", "bank_account_number", "bank_ifsc", "tax_id", "uan_number", "esi_number",
+            "bank_name", "bank_account_number", "bank_ifsc", "aadhaar_number", "tax_id", "uan_number", "esi_number",
             "status", "card_number", "device_password", "privilege", "sync_to_all_devices", "devices", "notes",
         ]
         widgets = {
@@ -178,16 +178,20 @@ class EmployeeImportForm(BootstrapMixin, forms.Form):
 class LetterTemplateForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = LetterTemplate
-        fields = ["name", "category", "subject", "body", "signatory_name", "signatory_title", "show_logo"]
-        widgets = {"body": forms.Textarea(attrs={"rows": 10})}
+        fields = ["name", "category", "subject", "body", "signatory_name", "signatory_title", "footer_contact", "show_logo"]
+        widgets = {
+            "body": forms.Textarea(attrs={"rows": 10}),
+            "footer_contact": forms.Textarea(attrs={"rows": 3, "placeholder": "Optional override (leave blank to use Hospital/Company phone, email, website & address)"}),
+        }
 
 
 class IssueLetterForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = IssuedLetter
-        fields = ["template", "title", "subject", "rendered_body", "signatory_name", "signatory_title", "show_logo", "issued_date"]
+        fields = ["template", "title", "subject", "rendered_body", "signatory_name", "signatory_title", "footer_contact", "show_logo", "issued_date"]
         widgets = {
             "rendered_body": forms.Textarea(attrs={"rows": 10}),
+            "footer_contact": forms.Textarea(attrs={"rows": 3, "placeholder": "Optional override (leave blank to use Hospital/Company phone, email, website & address)"}),
             "issued_date": forms.DateInput(attrs={"type": "date"}),
         }
 

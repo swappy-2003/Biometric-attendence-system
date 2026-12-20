@@ -114,6 +114,25 @@ class PayrollEngineAndViewsTests(TestCase):
         self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
         self.assertTrue(pdf_resp.content.startswith(b"%PDF-1.4"))
 
+    def test_statutory_exports_pf_esi_pt(self):
+        self.emp.uan_number = "100123456789"
+        self.emp.esi_number = "3112345678"
+        self.emp.tax_id = "ABCDE1234F"
+        self.emp.save(update_fields=["uan_number", "esi_number", "tax_id"])
+        run = PayrollRun.objects.create(month=dt.date(2026, 5, 1))
+        from .engine import generate_payroll_for_run
+        generate_payroll_for_run(run)
+        url = reverse("payroll:run_detail", args=[run.pk])
+
+        for fmt in ("pf_xlsx", "esi_xlsx", "pt_xlsx"):
+            r = self.client.get(url, {"export": fmt})
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("spreadsheetml", r["Content-Type"])
+
+        ecr = self.client.get(url, {"export": "pf_ecr"})
+        self.assertEqual(ecr.status_code, 200)
+        self.assertIn(b"100123456789#~#", ecr.content)
+
         zip_resp = self.client.get(reverse("payroll:run_payslips_zip", args=[run.pk]))
         self.assertEqual(zip_resp.status_code, 200)
         self.assertEqual(zip_resp["Content-Type"], "application/zip")
@@ -268,3 +287,22 @@ class PayrollEngineAndViewsTests(TestCase):
         self.assertEqual(pdf_resp.status_code, 200)
         self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
         self.assertTrue(pdf_resp.content.startswith(b"%PDF-1.4"))
+
+    def test_statutory_exports_pf_esi_pt(self):
+        self.emp.uan_number = "100123456789"
+        self.emp.esi_number = "3112345678"
+        self.emp.tax_id = "ABCDE1234F"
+        self.emp.save(update_fields=["uan_number", "esi_number", "tax_id"])
+        run = PayrollRun.objects.create(month=dt.date(2026, 5, 1))
+        from .engine import generate_payroll_for_run
+        generate_payroll_for_run(run)
+        url = reverse("payroll:run_detail", args=[run.pk])
+
+        for fmt in ("pf_xlsx", "esi_xlsx", "pt_xlsx"):
+            r = self.client.get(url, {"export": fmt})
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("spreadsheetml", r["Content-Type"])
+
+        ecr = self.client.get(url, {"export": "pf_ecr"})
+        self.assertEqual(ecr.status_code, 200)
+        self.assertIn(b"100123456789#~#", ecr.content)

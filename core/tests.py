@@ -405,6 +405,100 @@ class DashboardCelebrationsTests(TestCase):
         self.assertContains(resp, "Sent birthday wish email")
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("Happy Birthday, Birthday Star!", mail.outbox[0].subject)
+        self.assertEqual(len(mail.outbox[0].alternatives), 1)
+        html_part, mime = mail.outbox[0].alternatives[0]
+        self.assertEqual(mime, "text/html")
+        self.assertIn("Happy Birthday!", html_part)
+        self.assertIn("Celebration Balloons", html_part)
+
+    def test_celebrations_calendar_and_auto_wishes(self):
+        from django.core import mail
+        from django.test import override_settings
+        from .celebrations import run_auto_celebration_wishes
+        from .models import SystemSetting
+
+        today = timezone.localdate()
+        bday_with_email = Employee.objects.create(
+            device_user_id="401", name="Ishita Bose", email="ishita@example.com",
+            birthday=today.replace(year=1996),
+        )
+        Employee.objects.create(
+            device_user_id="402", name="No Email Emp", email="",
+            birthday=today.replace(year=1995),
+        )
+        anniv_emp = Employee.objects.create(
+            device_user_id="403", name="Rohan Mehta", email="rohan@example.com",
+            join_date=today.replace(year=today.year - 2),
+        )
+
+        # Dashboard shows Open all link to celebrations calendar
+        dash = self.client.get(reverse("dashboard"))
+        self.assertContains(dash, reverse("celebrations_calendar"))
+        self.assertContains(dash, "Open all")
+        self.assertContains(dash, "Retirement (58 yrs)")
+
+        from .templatetags.app_tags import wa_link
+        self.assertEqual(wa_link("9876543210", "Hi!"), "https://wa.me/919876543210?text=Hi%21")
+
+        # Celebrations calendar renders all & filtered views
+        cal = self.client.get(reverse("celebrations_calendar"))
+        self.assertEqual(cal.status_code, 200)
+        self.assertContains(cal, bday_with_email.name)
+        self.assertContains(cal, anniv_emp.name)
+        self.assertContains(cal, "Celebrating Today")
+
+        cal_anniv = self.client.get(reverse("celebrations_calendar") + f"?kind=anniversary&month={today.month}")
+        self.assertContains(cal_anniv, anniv_emp.name)
+        self.assertNotContains(cal_anniv, bday_with_email.name)
+
+        # Automated wish emails send to employees with email and skip those without; deduplicated same day
+        mail.outbox.clear()
+        with override_settings(EMAIL_HOST="localhost", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            sent_first = run_auto_celebration_wishes(today=today)
+            sent_second = run_auto_celebration_wishes(today=today)
+        self.assertEqual(sent_first, 2)
+        self.assertEqual(sent_second, 0)
+        recipients = {m.to[0] for m in mail.outbox}
+        self.assertEqual(recipients, {"ishita@example.com", "rohan@example.com"})
+
+        # Respects auto_send_celebration_wishes=False
+        cfg = SystemSetting.get()
+        cfg.auto_send_celebration_wishes = False
+        cfg.last_celebration_wish_date = None
+        cfg.save()
+        mail.outbox.clear()
+        with override_settings(EMAIL_HOST="localhost", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            self.assertEqual(run_auto_celebration_wishes(today=today + dt.timedelta(days=1)), 0)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_upcoming_retirements_58_years(self):
+        today = timezone.localdate()
+        # Already past 58 (e.g., 59 yrs old)
+        past_58 = Employee.objects.create(
+            device_user_id="411", name="Senior Due",
+            birthday=today.replace(year=today.year - 59),
+        )
+        # Turning 58 in 20 days
+        bday_soon = today + dt.timedelta(days=20)
+        try:
+            bday_soon_dob = bday_soon.replace(year=bday_soon.year - 58)
+        except ValueError:
+            bday_soon_dob = bday_soon.replace(year=bday_soon.year - 58, day=28)
+        near_58 = Employee.objects.create(
+            device_user_id="412", name="Nearing Retirement",
+            birthday=bday_soon_dob,
+        )
+        # Young employee (30 yrs old) should NOT appear
+        Employee.objects.create(
+            device_user_id="413", name="Young Staff",
+            birthday=today.replace(year=today.year - 30),
+        )
+
+        resp = self.client.get(reverse("dashboard"))
+        retire_emps = [x["employee"] for x in resp.context["upcoming_retirements"]]
+        self.assertEqual(retire_emps, [past_58, near_58])
+        self.assertContains(resp, "Senior Due")
+        self.assertContains(resp, "Nearing Retirement")
 
     def test_language_switcher_hindi_and_marathi(self):
         r_hi = self.client.get(reverse("switch_language") + "?lang=hi&next=/dashboard/", follow=True)
@@ -428,7 +522,7 @@ class DashboardCelebrationsTests(TestCase):
 
         self.assertEqual(clean_speaker_name("Dr. Priya-Nair!"), "Doctor Priya Nair")
 
-        shift = Shift.objects.create(name="Morning", start_time=dt.time(9, 0), end_time=dt.time(18, 0), grace_in_minutes=15)
+        shift = Shift.objects.create(name="Morning", start_time=dt.time(9, 0), end_time=dt.time(18, 0), grace_in_minutes=15, weekly_offs="")
         emp = Employee.objects.create(device_user_id="410", name="Dr. Aarav Sharma", shift=shift)
         today = timezone.localdate()
 
@@ -437,8 +531,21 @@ class DashboardCelebrationsTests(TestCase):
         AttendanceLog.objects.create(employee=emp, device_user_id="410", punch_time=on_time)
         self.assertEqual(build_punch_announcement(emp, on_time, punch_state=0), "Welcome, Doctor Aarav Sharma")
 
-        # Check-out
+        # Check-out via explicit punch_state=1
         self.assertEqual(build_punch_announcement(emp, on_time, punch_state=1), "Goodbye, Doctor Aarav Sharma")
+
+        # Check-out via second punch of the day even when device sends punch_state=0
+        out_time = timezone.make_aware(dt.datetime.combine(today, dt.time(18, 5)))
+        AttendanceLog.objects.create(employee=emp, device_user_id="410", punch_time=out_time, punch_state=0)
+        self.assertEqual(build_punch_announcement(emp, out_time, punch_state=0), "Goodbye, Doctor Aarav Sharma")
+
+        # Birthday check-in adds Happy Birthday greeting
+        bday_emp = Employee.objects.create(
+            device_user_id="419", name="Kiran Joshi", shift=shift,
+            birthday=today.replace(year=1995),
+        )
+        AttendanceLog.objects.create(employee=bday_emp, device_user_id="419", punch_time=on_time)
+        self.assertEqual(build_punch_announcement(bday_emp, on_time, punch_state=0), "Welcome, Kiran Joshi. Happy Birthday!")
 
         # Late check-in (fresh employee on same shift)
         emp2 = Employee.objects.create(device_user_id="411", name="Meera Pillai", shift=shift)

@@ -122,6 +122,29 @@ def seed_default_letter_templates():
     return created
 
 
+def letter_footer_lines(letter, settings_obj=None):
+    """Return list of contact lines (phone, email, website, address) for a letter's signature footer."""
+    custom = (getattr(letter, "footer_contact", "") or "").strip()
+    if custom:
+        return [ln.strip() for ln in custom.splitlines() if ln.strip()]
+    s = settings_obj or SystemSetting.get()
+    lines = []
+    parts = []
+    if s.company_phone:
+        parts.append(f"Phone: {s.company_phone}")
+    if s.company_email:
+        parts.append(f"Email: {s.company_email}")
+    if s.company_website:
+        parts.append(f"Web: {s.company_website}")
+    if parts:
+        lines.append("  |  ".join(parts))
+    if s.company_address:
+        for ln in s.company_address.splitlines():
+            if ln.strip():
+                lines.append(ln.strip())
+    return lines
+
+
 def build_letter_pdf_bytes(letter):
     """Render an IssuedLetter as a branded A4 PDF letterhead with logo and signature."""
     s = SystemSetting.get()
@@ -191,6 +214,20 @@ def build_letter_pdf_bytes(letter):
         y -= 14
     if letter.signatory_title:
         cmds.append(f"BT /F1 9.5 Tf {margin} {y} Td ({_pdf_escape(letter.signatory_title)}) Tj ET")
+        y -= 14
+
+    footer_lines = letter_footer_lines(letter, s)
+    if footer_lines:
+        if y < 60 + len(footer_lines) * 12:
+            pages_cmds.append("\n".join(cmds))
+            cmds, y = start_page(False)
+        y -= 10
+        cmds.append(f"0.85 0.85 0.85 RG {margin} {y} m {margin + usable_w} {y} l S 0 0 0 RG")
+        y -= 14
+        for fl in footer_lines:
+            for wrapped in textwrap.wrap(fl, width=90):
+                cmds.append(f"BT /F1 8.5 Tf {margin} {y} Td ({_pdf_escape(wrapped)}) Tj ET")
+                y -= 12
     pages_cmds.append("\n".join(cmds))
 
     objects = [None] * (4 + len(pages_cmds) * 2)

@@ -56,6 +56,7 @@
   <a class="nav-link {% if url == 'logs' or url == 'manual_punch' %}active{% endif %}" href="{% url 'attendance:logs' %}"><i class="bi bi-clock-history"></i>{{ "Punch logs"|tr:lang }}</a>
   <a class="nav-link {% if url == 'daily' %}active{% endif %}" href="{% url 'attendance:daily' %}"><i class="bi bi-calendar-day"></i>{{ "Daily report"|tr:lang }}</a>
   <a class="nav-link {% if url == 'monthly' %}active{% endif %}" href="{% url 'attendance:monthly' %}"><i class="bi bi-calendar3"></i>{{ "Monthly register"|tr:lang }}</a>
+  <a class="nav-link {% if url == 'roster' %}active{% endif %}" href="{% url 'attendance:roster' %}"><i class="bi bi-calendar2-week"></i>Shift roster</a>
   <a class="nav-link {% if url == 'exceptions' %}active{% endif %}" href="{% url 'attendance:exceptions' %}"><i class="bi bi-exclamation-diamond"></i>{{ "Late / exceptions"|tr:lang }}</a>
   <a class="nav-link {% if url == 'scheduled_reports' %}active{% endif %}" href="{% url 'attendance:scheduled_reports' %}"><i class="bi bi-envelope-paper"></i>{{ "Scheduled reports"|tr:lang }}</a>
   </div>

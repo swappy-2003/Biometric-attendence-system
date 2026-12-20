@@ -14,6 +14,15 @@
   <div class="actions">
     <a class="btn btn-light" href="?export=xlsx"><i class="bi bi-file-earmark-excel me-1"></i>Payroll Excel</a>
     <a class="btn btn-light" href="?export=bank_xlsx"><i class="bi bi-bank me-1"></i>Bank Transfer Excel</a>
+    <div class="btn-group">
+      <button type="button" class="btn btn-light dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-shield-check me-1"></i>Statutory</button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        <li><a class="dropdown-item" href="?export=pf_xlsx"><i class="bi bi-file-earmark-spreadsheet me-2"></i>PF Summary (.xlsx)</a></li>
+        <li><a class="dropdown-item" href="?export=pf_ecr"><i class="bi bi-file-text me-2"></i>PF ECR Upload (.txt)</a></li>
+        <li><a class="dropdown-item" href="?export=esi_xlsx"><i class="bi bi-file-earmark-spreadsheet me-2"></i>ESIC Summary (.xlsx)</a></li>
+        <li><a class="dropdown-item" href="?export=pt_xlsx"><i class="bi bi-file-earmark-spreadsheet me-2"></i>Professional Tax (.xlsx)</a></li>
+      </ul>
+    </div>
     <a class="btn btn-light" href="{% url 'payroll:run_payslips_zip' run.pk %}"><i class="bi bi-file-earmark-zip me-1"></i>All PDFs (.zip)</a>
     <form method="post" action="{% url 'payroll:run_email_payslips' run.pk %}" class="d-inline" data-confirm="Email PDF payslips to all employees with an email address?">{% csrf_token %}
       <button class="btn btn-light"><i class="bi bi-envelope me-1"></i>Email payslips</button>

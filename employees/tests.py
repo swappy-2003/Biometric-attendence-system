@@ -343,9 +343,11 @@ class BulkImportAndUpdateTests(TestCase):
 
         orphan = AttendanceLog.objects.create(employee=None, device_user_id="401", source="manual", punch_time=timezone.now())
         csv_bytes = (
-            b"Employee ID,Name,Department,Designation,Employment type,Birthday,Join date,Status\n"
-            b"401,Asha Sharma,Nursing,Staff Nurse,Temporary,1994-05-12,2026-01-15,Active\n"
-            b"bad id!,Broken Row,OPD,Doctor,Permanent,,,\n"
+            b"Employee ID,Name,Branch,Department,Designation,Employment type,Gender,Birthday,Join date,Probation end date,"
+            b"Address,Emergency contact,Emergency phone,Aadhaar,PAN,Bank name,Bank account,IFSC,PF / UAN,ESI,Status\n"
+            b"401,Asha Sharma,Main Branch,Nursing,Staff Nurse,Temporary,Female,1994-05-12,2026-01-15,2026-07-15,"
+            b"12 MG Road,Ramesh Sharma,9876500001,123456789012,ABCDE1234F,HDFC Bank,50100123456789,HDFC0001234,100123456789,3112345678,Active\n"
+            b"bad id!,Broken Row,,OPD,Doctor,Permanent,,,,,,,,,,,,,,,\n"
         )
         from django.core.files.uploadedfile import SimpleUploadedFile
         upload = SimpleUploadedFile("staff.csv", csv_bytes, content_type="text/csv")
@@ -354,10 +356,28 @@ class BulkImportAndUpdateTests(TestCase):
         self.assertEqual(resp.context["summary"]["created"], 1)
         self.assertEqual(resp.context["summary"]["skipped"], 1)
         emp = Employee.objects.get(device_user_id="401")
+        self.assertEqual(emp.location.name, "Main Branch")
         self.assertEqual(emp.department.name, "Nursing")
         self.assertEqual(emp.designation.name, "Staff Nurse")
         self.assertEqual(emp.employment_type, "temporary")
+        self.assertEqual(emp.gender, "female")
         self.assertEqual(emp.birthday, dt.date(1994, 5, 12))
+        self.assertEqual(emp.probation_end_date, dt.date(2026, 7, 15))
+        self.assertEqual(emp.address, "12 MG Road")
+        self.assertEqual(emp.emergency_contact_name, "Ramesh Sharma")
+        self.assertEqual(emp.emergency_contact_phone, "9876500001")
+        self.assertEqual(emp.aadhaar_number, "123456789012")
+        self.assertEqual(emp.tax_id, "ABCDE1234F")
+        self.assertEqual(emp.bank_name, "HDFC Bank")
+        self.assertEqual(emp.bank_account_number, "50100123456789")
+        self.assertEqual(emp.bank_ifsc, "HDFC0001234")
+        self.assertEqual(emp.uan_number, "100123456789")
+        self.assertEqual(emp.esi_number, "3112345678")
+
+        # Full Employee Excel Export includes the new fields
+        exp = self.client.get(reverse("employees:list") + "?export=xlsx")
+        self.assertEqual(exp.status_code, 200)
+        self.assertIn("spreadsheetml", exp["Content-Type"])
         orphan.refresh_from_db()
         self.assertEqual(orphan.employee, emp)
 
@@ -507,6 +527,16 @@ class BulkImportAndUpdateTests(TestCase):
             join_date=dt.date(2026, 2, 1),
         )
 
+        # Save Hospital / Organization contact details from Letters & templates hub
+        self.client.post(reverse("employees:letter_templates"), {
+            "save_letterhead": "1",
+            "company_phone": "+91 22 9988 7766",
+            "company_email": "hr@sanjivani.org",
+            "company_website": "www.sanjivani.org",
+            "company_address": "101 Main Road, Virar",
+            "signatory_title": "Medical Director",
+        })
+
         # Seed starter templates
         self.client.post(reverse("employees:letter_templates"), {"seed": "1"})
         tpl = LetterTemplate.objects.get(name="Offer Letter")
@@ -529,10 +559,17 @@ class BulkImportAndUpdateTests(TestCase):
         self.assertRedirects(post_resp, reverse("employees:letter_detail", args=[letter.pk]))
         self.assertEqual(letter.rendered_body, "Welcome Kavita Rao as Coordinator.")
 
+        detail_resp = self.client.get(reverse("employees:letter_detail", args=[letter.pk]))
+        self.assertContains(detail_resp, "+91 22 9988 7766")
+        self.assertContains(detail_resp, "hr@sanjivani.org")
+        self.assertContains(detail_resp, "www.sanjivani.org")
+        self.assertContains(detail_resp, "101 Main Road, Virar")
+
         pdf_resp = self.client.get(reverse("employees:letter_pdf", args=[letter.pk]))
         self.assertEqual(pdf_resp.status_code, 200)
         self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
         self.assertTrue(pdf_resp.content.startswith(b"%PDF-1.4"))
+        self.assertIn(b"www.sanjivani.org", pdf_resp.content)
 
         # Document vault upload, download, delete
         pdf_bytes = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n"

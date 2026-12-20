@@ -21,16 +21,19 @@ _DEFAULT_TEMPLATES = {
         "welcome": "Welcome, {name}",
         "late": "Welcome, {name}. You are late.",
         "goodbye": "Goodbye, {name}",
+        "birthday": "Happy Birthday!",
     },
     "hi": {
         "welcome": "नमस्ते {name}",
         "late": "नमस्ते {name}, आप देर से आए हैं।",
         "goodbye": "अलविदा {name}",
+        "birthday": "जन्मदिन की हार्दिक शुभकामनाएं!",
     },
     "mr": {
         "welcome": "नमस्कार {name}",
         "late": "नमस्कार {name}, तुम्हाला उशीर झाला आहे.",
         "goodbye": "निरोप {name}",
+        "birthday": "वाढदिवसाच्या हार्दिक शुभेच्छा!",
     },
 }
 
@@ -68,22 +71,38 @@ def _format_speaker_phrase(kind, name, settings=None):
 
 
 def build_punch_announcement(employee, punch_time, punch_state=0, settings=None):
-    """Return the spoken phrase for an employee punch (Welcome / You are late / Goodbye)."""
+    """Return the spoken phrase for an employee punch (Welcome / You are late / Goodbye + Birthday)."""
+    import datetime as dt
     from attendance.engine import compute_attendance
+    from .celebrations import _matches_month_day
+    from .models import SystemSetting
 
+    settings = settings or SystemSetting.get()
     name = clean_speaker_name(getattr(employee, "name", ""))
     if punch_state == 1:
         return _format_speaker_phrase("goodbye", name, settings=settings)
 
     local_dt = timezone.localtime(punch_time) if timezone.is_aware(punch_time) else punch_time
     d = local_dt.date()
+    kind = "welcome"
     try:
         rec = compute_attendance([employee], d, d, today=d)[employee.pk][d]
+        if rec.first_in and rec.last_out:
+            first_t = rec.first_in.time() if isinstance(rec.first_in, dt.datetime) else rec.first_in
+            last_t = rec.last_out.time() if isinstance(rec.last_out, dt.datetime) else rec.last_out
+            if local_dt.time() > first_t or (local_dt.time() == last_t and last_t != first_t):
+                return _format_speaker_phrase("goodbye", name, settings=settings)
         if rec.is_late:
-            return _format_speaker_phrase("late", name, settings=settings)
+            kind = "late"
     except Exception:
-        logger.debug("Could not check lateness for %s", name, exc_info=True)
-    return _format_speaker_phrase("welcome", name, settings=settings)
+        logger.debug("Could not check attendance status for %s", name, exc_info=True)
+
+    phrase = _format_speaker_phrase(kind, name, settings=settings)
+    if _matches_month_day(getattr(employee, "birthday", None), d):
+        lang = (getattr(settings, "speaker_language", "en") or "en").strip()
+        bday_wish = _DEFAULT_TEMPLATES.get(lang, _DEFAULT_TEMPLATES["en"])["birthday"]
+        phrase = f"{phrase}. {bday_wish}" if not phrase.endswith((".", "!", "।")) else f"{phrase} {bday_wish}"
+    return phrase
 
 
 def speak_text(text, lang="en"):

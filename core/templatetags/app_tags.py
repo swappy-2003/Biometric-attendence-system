@@ -98,3 +98,21 @@ def query_replace(context, **kwargs):
         else:
             q[k] = str(v)
     return q.urlencode()
+
+
+@register.simple_tag
+def wa_link(phone, message=""):
+    """Build a https://wa.me/<digits>?text=... URL for 1-click WhatsApp sharing."""
+    import re
+    from urllib.parse import quote
+    digits = re.sub(r"\D", "", str(phone or ""))
+    if not digits:
+        return ""
+    if len(digits) == 10:
+        digits = "91" + digits
+    elif digits.startswith("0") and len(digits) == 11:
+        digits = "91" + digits[1:]
+    url = f"https://wa.me/{digits}"
+    if message:
+        url += f"?text={quote(str(message))}"
+    return url

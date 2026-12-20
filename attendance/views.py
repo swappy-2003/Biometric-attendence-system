@@ -14,7 +14,7 @@ from core.decorators import safe_next, staff_required
 from core.pagination import paginate
 from core.excel import csv_response, xlsx_response
 from core.pdf import pdf_table_response
-from core.models import ActivityLog
+from core.models import ActivityLog, SystemSetting
 from core.timefmt import fmt_time
 from devices.models import Device
 from employees.models import Department, Designation, Employee
@@ -23,7 +23,7 @@ from employees.services import removed_names
 from .engine import STATUS_LABELS, compute_attendance, daterange, fmt_minutes, summarize
 from .forms import (HolidayForm, LeaveRequestForm, LeaveTypeForm, ManualPunchForm, ReviewForm,
                     ScheduledReportForm, ShiftForm)
-from .models import (AttendanceLog, GeneratedReport, Holiday, LeaveRequest, LeaveType,
+from .models import (AttendanceLog, EmployeeWeeklyOff, GeneratedReport, Holiday, LeaveRequest, LeaveType,
                      RegularizationRequest, ScheduledReport, Shift)
 
 
@@ -657,6 +657,97 @@ def generated_report_download(request, pk):
     )
     resp["Content-Disposition"] = f'attachment; filename="{gen.file_name}"'
     return resp
+
+
+@staff_required
+def shift_roster(request):
+    """Visual weekly shift roster and ad-hoc weekly-off planner."""
+    today = timezone.localdate()
+    base_date = parse_date(request.GET.get("week") or request.POST.get("week"), today)
+    week_start = base_date - dt.timedelta(days=base_date.weekday())  # Monday
+    days = [week_start + dt.timedelta(days=i) for i in range(7)]
+
+    if request.method == "POST":
+        action = request.POST.get("action", "")
+        qs_redirect = f"{reverse('attendance:roster')}?week={week_start.isoformat()}"
+        dept_keep = request.POST.get("dept", "")
+        if dept_keep:
+            qs_redirect += f"&department={dept_keep}"
+
+        if action == "toggle_wo":
+            emp = get_object_or_404(Employee, pk=request.POST.get("employee_id"))
+            d = parse_date(request.POST.get("date"), None)
+            if d:
+                existing = EmployeeWeeklyOff.objects.filter(employee=emp, date=d).first()
+                if existing:
+                    existing.delete()
+                    messages.success(request, f"Removed extra weekly off for {emp.name} on {d:%d %b}.")
+                else:
+                    EmployeeWeeklyOff.objects.create(employee=emp, date=d, created_by=request.user)
+                    messages.success(request, f"Marked extra weekly off for {emp.name} on {d:%d %b}.")
+        elif action == "assign_shift":
+            emp_ids = [int(x) for x in request.POST.getlist("employee_ids") if x.isdigit()]
+            shift_id = request.POST.get("shift_id", "")
+            shift_obj = Shift.objects.filter(pk=shift_id).first() if shift_id.isdigit() else None
+            if emp_ids:
+                Employee.objects.filter(pk__in=emp_ids).update(shift=shift_obj)
+                label = shift_obj.name if shift_obj else "Default / Auto-detect"
+                ActivityLog.log(request, "Roster shift assigned", f"{len(emp_ids)} staff -> {label}")
+                messages.success(request, f"Assigned '{label}' to {len(emp_ids)} employee(s).")
+            else:
+                messages.warning(request, "Select at least one employee first.")
+        elif action == "single_shift":
+            emp = get_object_or_404(Employee, pk=request.POST.get("employee_id"))
+            shift_id = request.POST.get("shift_id", "")
+            shift_obj = Shift.objects.filter(pk=shift_id).first() if shift_id.isdigit() else None
+            emp.shift = shift_obj
+            emp.save(update_fields=["shift"])
+            messages.success(request, f"Updated shift for {emp.name}.")
+        return redirect(qs_redirect)
+
+    employees = Employee.objects.filter(status="active").select_related("department", "shift", "location")
+    active_loc = str(request.session.get("active_location", "") or "")
+    if active_loc.isdigit():
+        employees = employees.filter(location_id=int(active_loc))
+    dept_id = request.GET.get("department", "").strip()
+    if dept_id.isdigit():
+        employees = employees.filter(department_id=int(dept_id))
+
+    employees = list(employees.order_by("name"))
+    wo_set = set(
+        EmployeeWeeklyOff.objects.filter(
+            employee__in=employees, date__range=(days[0], days[-1])
+        ).values_list("employee_id", "date")
+    )
+    default_shift = SystemSetting.get().default_shift
+    roster_rows = []
+    for e in employees:
+        eff_shift = e.shift or default_shift
+        shift_wos = eff_shift.weekly_off_set if eff_shift else set()
+        cells = []
+        for d in days:
+            is_adhoc_wo = (e.pk, d) in wo_set
+            is_shift_wo = d.weekday() in shift_wos
+            cells.append({
+                "date": d,
+                "is_adhoc_wo": is_adhoc_wo,
+                "is_shift_wo": is_shift_wo,
+                "is_wo": is_adhoc_wo or is_shift_wo,
+            })
+        roster_rows.append({"employee": e, "eff_shift": eff_shift, "cells": cells})
+
+    return render(request, "attendance/roster.html", {
+        "week_start": week_start,
+        "week_end": days[-1],
+        "prev_week": (week_start - dt.timedelta(days=7)).isoformat(),
+        "next_week": (week_start + dt.timedelta(days=7)).isoformat(),
+        "days": days,
+        "today": today,
+        "roster_rows": roster_rows,
+        "shifts": Shift.objects.all(),
+        "departments": Department.objects.all(),
+        "filter_dept": dept_id,
+    })
 
 
 shift_crud = SimpleCrud(

@@ -65,16 +65,29 @@ def _filtered(request):
 def employee_list(request):
     qs, q, status = _filtered(request)
     if request.GET.get("export") == "xlsx":
-        rows = [(e.device_user_id, e.name, e.department.name if e.department else "",
-                 e.designation.name if e.designation else "", e.get_employment_type_display(),
-                 str(e.shift or ""), e.email, e.phone,
-                 e.birthday, e.join_date, e.get_status_display(), e.card_number or "",
-                 e.get_privilege_display(), e.finger_total, e.device_total) for e in qs]
-        return xlsx_response("employees", "Employees",
-                             ["Employee ID", "Name", "Department", "Designation", "Employment type", "Shift", "Email",
-                              "Phone", "Birthday", "Join date", "Status", "Card", "Privilege", "Fingerprints",
-                              "Devices"], rows,
-                             col_widths={2: 28, 3: 18, 4: 18, 5: 16, 6: 22, 7: 24})
+        rows = [(
+            e.device_user_id, e.name, e.location.name if e.location else "",
+            e.department.name if e.department else "",
+            e.designation.name if e.designation else "", e.get_employment_type_display(),
+            str(e.shift or ""), e.email, e.phone, e.get_gender_display() if e.gender else "",
+            e.birthday, e.join_date, e.probation_end_date,
+            e.address, e.emergency_contact_name, e.emergency_contact_phone,
+            e.aadhaar_number, e.tax_id, e.bank_name, e.bank_account_number, e.bank_ifsc,
+            e.uan_number, e.esi_number, e.get_status_display(), e.card_number or "",
+            e.notes, e.get_privilege_display(), e.finger_total, e.device_total,
+        ) for e in qs.select_related("location", "department", "designation", "shift")]
+        return xlsx_response(
+            "employees", "Employees",
+            [
+                "Employee ID", "Name", "Branch", "Department", "Designation", "Employment type", "Shift",
+                "Email", "Phone", "Gender", "Birthday", "Join date", "Probation end date",
+                "Address", "Emergency contact", "Emergency phone",
+                "Aadhaar", "PAN", "Bank name", "Bank account", "IFSC", "PF / UAN", "ESI",
+                "Status", "Card", "Notes", "Privilege", "Fingerprints", "Devices",
+            ],
+            rows,
+            col_widths={1: 14, 2: 24, 3: 18, 4: 18, 5: 18, 6: 16, 7: 18, 8: 24, 9: 15, 14: 24, 17: 16, 20: 18},
+        )
     page = paginate(request, qs, 50)
     return render(request, "employees/list.html", {
         "page": page, "q": q, "status": status, "departments": Department.objects.all(),
@@ -447,12 +460,24 @@ def employee_bulk_update(request):
 @staff_required
 def employee_import(request):
     if request.GET.get("template") == "xlsx":
-        headers = ["Employee ID", "Name", "Department", "Designation", "Employment type", "Shift",
-                   "Email", "Phone", "Birthday", "Join date", "Status", "Card"]
-        sample = [("101", "Asha Sharma", "Nursing", "Staff Nurse", "Permanent", "",
-                   "asha@example.com", "9876543210", "1994-05-12", "2026-01-15", "Active", "")]
+        headers = [
+            "Employee ID", "Name", "Branch", "Department", "Designation", "Employment type", "Shift",
+            "Email", "Phone", "Gender", "Birthday", "Join date", "Probation end date",
+            "Address", "Emergency contact", "Emergency phone",
+            "Aadhaar", "PAN", "Bank name", "Bank account", "IFSC", "PF / UAN", "ESI",
+            "Status", "Card",
+        ]
+        sample = [(
+            "101", "Asha Sharma", "Main Branch", "Nursing", "Staff Nurse", "Permanent", "",
+            "asha@example.com", "9876543210", "Female", "1994-05-12", "2026-01-15", "2026-07-15",
+            "12 MG Road, Pune", "Ramesh Sharma", "9876500001",
+            "123456789012", "ABCDE1234F", "HDFC Bank", "50100123456789", "HDFC0001234", "100123456789", "3112345678",
+            "Active", "",
+        )]
         return xlsx_response("employee_import_template", "Employees", headers, sample,
-                             col_widths={1: 14, 2: 24, 3: 18, 4: 18, 5: 16, 6: 16, 7: 24, 8: 16, 9: 14, 10: 14})
+                             col_widths={1: 14, 2: 22, 3: 16, 4: 16, 5: 18, 6: 16, 7: 14, 8: 22, 9: 14, 10: 10,
+                                         11: 12, 12: 12, 13: 16, 14: 24, 15: 18, 16: 15, 17: 16, 18: 14,
+                                         19: 16, 20: 18, 21: 14, 22: 16, 23: 14, 24: 10, 25: 12})
 
     form = EmployeeImportForm(request.POST or None, request.FILES or None)
     summary = None
@@ -627,9 +652,21 @@ def letter_templates(request):
         n = seed_default_letter_templates()
         messages.success(request, f"Added {n} starter letter template(s)." if n else "Starter templates already exist.")
         return redirect("employees:letter_templates")
+    s = SystemSetting.get()
+    if request.method == "POST" and request.POST.get("save_letterhead"):
+        s.company_phone = (request.POST.get("company_phone") or "").strip()[:60]
+        s.company_email = (request.POST.get("company_email") or "").strip()[:254]
+        s.company_website = (request.POST.get("company_website") or "").strip()[:160]
+        s.company_address = (request.POST.get("company_address") or "").strip()
+        s.signatory_title = (request.POST.get("signatory_title") or "").strip()[:120]
+        s.save()
+        ActivityLog.log(request, "Letterhead contact updated")
+        messages.success(request, "Saved hospital / organization contact & signature details for letters.")
+        return redirect("employees:letter_templates")
     return render(request, "employees/letter_templates.html", {
         "templates": LetterTemplate.objects.all(),
         "recent_letters": IssuedLetter.objects.select_related("employee", "template")[:15],
+        "settings_obj": s,
     })
 
 
@@ -676,6 +713,7 @@ def issue_letter(request, pk):
             "rendered_body": render_letter_text(tpl.body, employee),
             "signatory_name": tpl.signatory_name,
             "signatory_title": tpl.signatory_title,
+            "footer_contact": tpl.footer_contact,
             "show_logo": tpl.show_logo,
         }
     form = IssueLetterForm(request.POST or None, initial=initial)

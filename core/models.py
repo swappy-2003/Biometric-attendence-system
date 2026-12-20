@@ -11,6 +11,14 @@ class SystemSetting(models.Model):
                                         help_text="Shown below company name on payslips and letters (e.g. Sanjivani Hospital, Virar).")
     signatory_title = models.CharField("Default signatory title", max_length=120, blank=True, default="Account Officer",
                                        help_text="Shown below the signature on payslips (e.g. Account Officer, HR Manager).")
+    company_phone = models.CharField("Hospital / Company phone", max_length=60, blank=True,
+                                     help_text="Phone number shown in letter signature / letterhead footer.")
+    company_email = models.EmailField("Hospital / Company email", blank=True,
+                                      help_text="Official contact email shown in letter signature / letterhead footer.")
+    company_website = models.CharField("Hospital / Company website", max_length=160, blank=True,
+                                       help_text="Website URL shown in letter signature / letterhead footer.")
+    company_address = models.TextField("Hospital / Company address", blank=True,
+                                       help_text="Full address shown in letter signature / letterhead footer.")
     theme_color = models.CharField("Theme color", max_length=7, default="#4f9a2c",
                                    help_text="Primary accent color for buttons, links, and sidebar.")
     company_logo = models.BinaryField(null=True, blank=True, editable=False)
@@ -114,9 +122,14 @@ class SystemSetting(models.Model):
     )
 
     # Written by the background worker only (via queryset.update so web saves never clobber them).
+    auto_send_celebration_wishes = models.BooleanField(
+        "Auto-send birthday & anniversary wishes", default=True,
+        help_text="Automatically email Happy Birthday and Work Anniversary wishes on the day when an employee has an email address and SMTP is configured.",
+    )
     worker_heartbeat = models.DateTimeField(null=True, blank=True, editable=False)
     last_auto_attendance_sync = models.DateTimeField(null=True, blank=True, editable=False)
     last_auto_user_sync = models.DateTimeField(null=True, blank=True, editable=False)
+    last_celebration_wish_date = models.DateField(null=True, blank=True, editable=False)
 
     class Meta:
         verbose_name = "System setting"

@@ -108,6 +108,90 @@ def run_detail(request, pk):
             title=f"Bank Transfer Sheet - {run.month:%B %Y}",
             col_widths={2: 24, 3: 20, 4: 22, 5: 16},
         )
+    if export in ("pf_xlsx", "pf_ecr", "esi_xlsx", "pt_xlsx"):
+        from django.http import HttpResponse
+
+        def _line_amt(ps, keywords):
+            total = Decimal("0.00")
+            for item in (ps.line_items or []):
+                label = f"{item.get('code', '')} {item.get('name', '')} {item.get('label', '')}".lower()
+                if any(k in label for k in keywords):
+                    try:
+                        total += Decimal(str(item.get("amount", 0) or 0))
+                    except Exception:
+                        pass
+            return total
+
+        if export in ("pf_xlsx", "pf_ecr"):
+            pf_rows = []
+            ecr_lines = []
+            for p in payslips:
+                gross = int(round(p.gross_earnings))
+                pf_wages = min(gross, 15000)
+                emp_pf = _line_amt(p, ("pf", "epf", "provident"))
+                ee_pf = int(round(emp_pf)) if emp_pf > 0 else int(round(pf_wages * 0.12))
+                eps_amt = int(round(pf_wages * 0.0833))
+                epf_diff = max(0, ee_pf - eps_amt)
+                ncp = int(round(p.lop_days))
+                pf_rows.append([
+                    p.employee.device_user_id, p.employee.name, p.employee.uan_number, p.employee.tax_id,
+                    gross, pf_wages, ee_pf, epf_diff, eps_amt, ncp,
+                ])
+                if p.employee.uan_number:
+                    ecr_lines.append("#~#".join([
+                        p.employee.uan_number.strip(), p.employee.name.strip(),
+                        str(gross), str(pf_wages), str(pf_wages), str(pf_wages),
+                        str(ee_pf), str(eps_amt), str(epf_diff), str(ncp), "0",
+                    ]))
+            if export == "pf_ecr":
+                resp = HttpResponse("\n".join(ecr_lines), content_type="text/plain; charset=utf-8")
+                resp["Content-Disposition"] = f'attachment; filename="pf_ecr_{run.month:%Y_%m}.txt"'
+                return resp
+            return xlsx_response(
+                f"pf_summary_{run.month:%Y_%m}", "PF Summary",
+                ["Employee ID", "Name", "UAN / PF No.", "PAN", "Gross Wages", "PF Wages",
+                 "Employee PF", "Employer EPF (3.67%)", "Employer EPS (8.33%)", "NCP / LOP Days"],
+                pf_rows,
+                title=f"PF / UAN Contribution Summary - {run.month:%B %Y}",
+                col_widths={2: 24, 3: 18, 4: 14},
+            )
+
+        if export == "esi_xlsx":
+            esi_rows = []
+            for p in payslips:
+                gross = float(p.gross_earnings)
+                emp_esi = _line_amt(p, ("esi", "esic"))
+                ee_esi = float(emp_esi) if emp_esi > 0 else (round(gross * 0.0075, 2) if gross <= 21000 else 0.0)
+                er_esi = round(gross * 0.0325, 2) if (emp_esi > 0 or gross <= 21000) else 0.0
+                esi_rows.append([
+                    p.employee.device_user_id, p.employee.name, p.employee.esi_number,
+                    float(p.payable_days), gross, ee_esi, er_esi, round(ee_esi + er_esi, 2),
+                ])
+            return xlsx_response(
+                f"esic_summary_{run.month:%Y_%m}", "ESIC Summary",
+                ["Employee ID", "Name", "ESI No.", "Payable Days", "Gross Wages",
+                 "Employee ESI (0.75%)", "Employer ESI (3.25%)", "Total ESI"],
+                esi_rows,
+                title=f"ESIC Contribution Summary - {run.month:%B %Y}",
+                col_widths={2: 24, 3: 18},
+            )
+
+        if export == "pt_xlsx":
+            pt_rows = []
+            for p in payslips:
+                pt_amt = _line_amt(p, ("pt", "prof tax", "professional tax"))
+                pt_rows.append([
+                    p.employee.device_user_id, p.employee.name,
+                    p.employee.department.name if p.employee.department_id else "",
+                    p.employee.tax_id, float(p.gross_earnings), float(pt_amt),
+                ])
+            return xlsx_response(
+                f"pt_summary_{run.month:%Y_%m}", "Professional Tax",
+                ["Employee ID", "Name", "Department", "PAN", "Gross Earnings", "Professional Tax"],
+                pt_rows,
+                title=f"Professional Tax Summary - {run.month:%B %Y}",
+                col_widths={2: 24, 3: 18, 4: 14},
+            )
 
     totals = {
         "count": len(payslips),

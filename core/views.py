@@ -93,6 +93,30 @@ def _upcoming_celebrations(employees, today, window_days=30):
     return birthdays, anniversaries
 
 
+def _upcoming_retirements(employees, today, retirement_age=58, window_days=365):
+    """Return active employees who have reached or are within `window_days` of `retirement_age`."""
+    retirements = []
+    for e in employees:
+        if not e.birthday:
+            continue
+        try:
+            retire_date = e.birthday.replace(year=e.birthday.year + retirement_age)
+        except ValueError:
+            retire_date = e.birthday.replace(year=e.birthday.year + retirement_age, day=28)
+        days = (retire_date - today).days
+        if days <= window_days:
+            age = today.year - e.birthday.year - ((today.month, today.day) < (e.birthday.month, e.birthday.day))
+            retirements.append({
+                "employee": e,
+                "date": retire_date,
+                "days": days,
+                "age": age,
+                "due": days <= 0,
+            })
+    retirements.sort(key=lambda x: (x["days"], x["employee"].name))
+    return retirements
+
+
 def _filtered_active_employees(request):
     """Return (queryset, filter_dept, filter_emp_type) for active employees matching GET filters."""
     filter_dept = request.GET.get("department", "").strip()
@@ -174,6 +198,7 @@ def dashboard(request):
 
     late_list.sort(key=lambda x: -x[1].late_minutes)
     upcoming_birthdays, upcoming_anniversaries = _upcoming_celebrations(employees, today)
+    upcoming_retirements = _upcoming_retirements(employees, today)
     unknown_punches = list(
         AttendanceLog.objects.filter(employee__isnull=True)
         .exclude(device_user_id__in=RemovedDeviceUser.objects.values("device_user_id"))
@@ -201,6 +226,7 @@ def dashboard(request):
         "recent_jobs": DeviceJob.objects.select_related("device", "employee")[:6],
         "upcoming_birthdays": upcoming_birthdays[:8],
         "upcoming_anniversaries": upcoming_anniversaries[:8],
+        "upcoming_retirements": upcoming_retirements[:8],
         "unknown_punch_ids": len(unknown_punches),
         "unknown_id_list": unknown_punches[:8],
         "departments": Department.objects.all(),
@@ -592,43 +618,111 @@ def user_guide(request):
 
 
 @staff_required
+def celebrations_calendar(request):
+    import calendar
+    from .mailer import is_email_configured
+
+    today = timezone.localdate()
+    employees, _, _ = _filtered_active_employees(request)
+    kind_filter = request.GET.get("kind", "all").strip()
+    if kind_filter not in ("all", "birthday", "anniversary"):
+        kind_filter = "all"
+    month_param = request.GET.get("month", "all").strip()
+    selected_month = int(month_param) if month_param.isdigit() and 1 <= int(month_param) <= 12 else None
+
+    all_events = []
+    for e in employees:
+        if e.birthday and kind_filter in ("all", "birthday"):
+            nxt = _next_occurrence(e.birthday, today)
+            delta = (nxt - today).days
+            all_events.append({
+                "employee": e,
+                "kind": "birthday",
+                "month": e.birthday.month,
+                "day": e.birthday.day,
+                "date": nxt,
+                "days": delta,
+                "years": nxt.year - e.birthday.year,
+                "is_today": delta == 0,
+            })
+        if e.join_date and e.join_date < today and kind_filter in ("all", "anniversary"):
+            nxt = _next_occurrence(e.join_date, today)
+            delta = (nxt - today).days
+            years = nxt.year - e.join_date.year
+            if years >= 1:
+                all_events.append({
+                    "employee": e,
+                    "kind": "anniversary",
+                    "month": e.join_date.month,
+                    "day": e.join_date.day,
+                    "date": nxt,
+                    "days": delta,
+                    "years": years,
+                    "is_today": delta == 0,
+                })
+
+    today_events = sorted([ev for ev in all_events if ev["is_today"]], key=lambda x: (x["kind"], x["employee"].name))
+    month_buckets = {m: [] for m in range(1, 13)}
+    for ev in all_events:
+        month_buckets[ev["month"]].append(ev)
+    for m in month_buckets:
+        month_buckets[m].sort(key=lambda x: (x["day"], x["kind"], x["employee"].name))
+
+    month_tabs = [
+        {"num": m, "short": calendar.month_abbr[m], "name": calendar.month_name[m], "count": len(month_buckets[m])}
+        for m in range(1, 13)
+    ]
+    visible_months = [
+        {"num": m, "name": calendar.month_name[m], "events": month_buckets[m], "is_current": m == today.month}
+        for m in range(1, 13)
+        if selected_month is None or m == selected_month
+    ]
+    if selected_month is None:
+        visible_months = [m for m in visible_months if m["events"]]
+
+    s = SystemSetting.get()
+    return render(request, "core/celebrations_calendar.html", {
+        "today": today,
+        "today_events": today_events,
+        "month_tabs": month_tabs,
+        "visible_months": visible_months,
+        "selected_month": selected_month,
+        "kind_filter": kind_filter,
+        "total_events": len(all_events),
+        "auto_wish_enabled": s.auto_send_celebration_wishes,
+        "email_configured": is_email_configured(),
+    })
+
+
+@staff_required
 def send_celebration_wish(request):
-    from django.views.decorators.http import require_POST
+    from django.utils.http import url_has_allowed_host_and_scheme
+    from .celebrations import build_wish_email
     from .mailer import is_email_configured, send_portal_email
 
+    next_url = request.POST.get("next") or request.GET.get("next") or ""
+    if not url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+        next_url = "dashboard"
+
     if request.method != "POST":
-        return redirect("dashboard")
+        return redirect(next_url)
     emp = get_object_or_404(Employee, pk=request.POST.get("employee_id"))
     kind = request.POST.get("kind", "birthday")
     if not is_email_configured():
         messages.error(request, "Email is not configured. Save your SMTP settings in Settings first.")
-        return redirect("dashboard")
+        return redirect(next_url)
     if not emp.email:
         messages.error(request, f"{emp.name} has no email address.")
-        return redirect("dashboard")
+        return redirect(next_url)
     s = SystemSetting.get()
-    if kind == "anniversary":
-        subject = f"Happy Work Anniversary, {emp.name}!"
-        body = (
-            f"Dear {emp.name},\n\n"
-            f"Thank you for your dedication and contributions to {s.company_name}. "
-            f"Wishing you a wonderful work anniversary!\n\n"
-            f"Warm regards,\n{s.company_name}"
-        )
-    else:
-        subject = f"Happy Birthday, {emp.name}!"
-        body = (
-            f"Dear {emp.name},\n\n"
-            f"Wishing you a very Happy Birthday and a wonderful year ahead!\n\n"
-            f"Warm regards,\n{s.company_name}"
-        )
+    subject, text_body, html_body = build_wish_email(emp, kind, s.company_name)
     try:
-        send_portal_email(subject=subject, body=body, to=[emp.email])
+        send_portal_email(subject=subject, body=text_body, html_body=html_body, to=[emp.email])
         ActivityLog.log(request, f"Sent {kind} wish", emp, emp.email)
         messages.success(request, f"Sent {kind} wish email to {emp.name} ({emp.email}).")
     except Exception as exc:
         messages.error(request, f"Could not send email: {exc}")
-    return redirect("dashboard")
+    return redirect(next_url)
 
 
 @staff_required

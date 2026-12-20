@@ -572,3 +572,30 @@ class ScheduledReportAndFilterTests(TestCase):
         s_custom = form_custom.save()
         self.assertEqual(s_custom.full_day_minutes, 450)
         self.assertEqual(s_custom.half_day_minutes, 210)
+
+    def test_shift_roster_and_weekly_off_toggle(self):
+        from attendance.models import EmployeeWeeklyOff
+        emp = Employee.objects.create(device_user_id="910", name="Roster Nurse")
+        s_night = Shift.objects.create(name="Night", start_time=dt.time(21, 0), end_time=dt.time(6, 0))
+        today = timezone.localdate()
+
+        resp = self.client.get(reverse("attendance:roster"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Roster Nurse")
+
+        # Toggle ad-hoc weekly off
+        self.client.post(reverse("attendance:roster"), {
+            "action": "toggle_wo",
+            "employee_id": emp.pk,
+            "date": today.isoformat(),
+        })
+        self.assertTrue(EmployeeWeeklyOff.objects.filter(employee=emp, date=today).exists())
+
+        # Bulk assign shift
+        self.client.post(reverse("attendance:roster"), {
+            "action": "assign_shift",
+            "employee_ids": [emp.pk],
+            "shift_id": s_night.pk,
+        })
+        emp.refresh_from_db()
+        self.assertEqual(emp.shift, s_night)

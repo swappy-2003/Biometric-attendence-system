@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load app_tags %}
 {% block title %}{{ letter.title }} · {{ letter.employee.name }}{% endblock %}
 {% block content %}
 <div class="page-head no-print">
@@ -11,6 +12,10 @@
     <form method="post" action="{% url 'employees:letter_email' letter.pk %}" class="d-inline" data-confirm="Email this letter PDF to {{ letter.employee.email|default:'employee' }}?">{% csrf_token %}
       <button class="btn btn-outline-primary" {% if not letter.employee.email %}disabled title="Employee has no email"{% endif %}><i class="bi bi-envelope me-1"></i>Email PDF</button>
     </form>
+    {% if letter.employee.phone %}
+      {% wa_link letter.employee.phone "Hello "|add:letter.employee.name|add:", your "|add:letter.title|add:" has been issued by "|add:company_name|add:"." as letter_wa %}
+      <a href="{{ letter_wa }}" target="_blank" rel="noopener" class="btn btn-outline-success"><i class="bi bi-whatsapp me-1"></i>WhatsApp</a>
+    {% endif %}
   </div>
 </div>
 
@@ -36,6 +41,20 @@
       {% if letter.signatory_name %}<div class="fw-bold {% if not company_signature_url %}mt-4{% endif %}">{{ letter.signatory_name }}</div>{% endif %}
       {% if letter.signatory_title %}<div class="small text-secondary">{{ letter.signatory_title }}</div>{% endif %}
     </div>
+    {% if letter.footer_contact or company_phone or company_email or company_website or company_address %}
+    <div class="mt-4 pt-3 border-top small text-secondary">
+      {% if letter.footer_contact %}
+        <div style="white-space:pre-line">{{ letter.footer_contact }}</div>
+      {% else %}
+        <div class="d-flex flex-wrap gap-3">
+          {% if company_phone %}<span><i class="bi bi-telephone me-1"></i>{{ company_phone }}</span>{% endif %}
+          {% if company_email %}<span><i class="bi bi-envelope me-1"></i>{{ company_email }}</span>{% endif %}
+          {% if company_website %}<span><i class="bi bi-globe me-1"></i>{{ company_website }}</span>{% endif %}
+        </div>
+        {% if company_address %}<div class="mt-1"><i class="bi bi-geo-alt me-1"></i>{{ company_address }}</div>{% endif %}
+      {% endif %}
+    </div>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

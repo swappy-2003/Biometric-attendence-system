@@ -53,6 +53,10 @@ def app_context(request):
     ctx["company_name"] = s.company_name
     ctx["company_subtitle"] = s.company_subtitle
     ctx["signatory_title"] = s.signatory_title
+    ctx["company_phone"] = s.company_phone
+    ctx["company_email"] = s.company_email
+    ctx["company_website"] = s.company_website
+    ctx["company_address"] = s.company_address
     ctx["time_12h"] = s.time_format == "12"
     ctx["theme"] = _theme_vars(s.theme_color)
     if s.company_logo and s.company_logo_type:

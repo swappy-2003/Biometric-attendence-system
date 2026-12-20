@@ -11,6 +11,7 @@ urlpatterns = [
     path("logs/<int:pk>/delete/", views.delete_manual_punch, name="delete_punch"),
     path("daily/", views.daily_report, name="daily"),
     path("monthly/", views.monthly_register, name="monthly"),
+    path("roster/", views.shift_roster, name="roster"),
     path("exceptions/", views.late_report, name="exceptions"),
     path("employee/<int:pk>/", views.employee_card, name="employee_card"),
     path("leaves/", views.leave_list, name="leaves"),

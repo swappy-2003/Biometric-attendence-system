@@ -2,6 +2,30 @@
 {% load static app_tags humanize %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
+<style>
+  .birthday-glare { position: relative; overflow: hidden; }
+  .birthday-glare::after {
+    content: "";
+    position: absolute;
+    top: -20%;
+    left: -75%;
+    width: 50%;
+    height: 140%;
+    background: linear-gradient(110deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.65) 50%, rgba(255,255,255,0) 100%);
+    transform: skewX(-20deg);
+    pointer-events: none;
+    z-index: 2;
+    animation: birthdayGlareSweep 3s ease-in-out infinite;
+  }
+  @keyframes birthdayGlareSweep {
+    0%, 55% { left: -75%; opacity: 0; }
+    62% { opacity: 1; }
+    100% { left: 135%; opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .birthday-glare::after { animation: none; display: none; }
+  }
+</style>
 <div class="page-head">
   <div><h1 class="page-title">Dashboard</h1><div class="text-secondary">{{ today|date:"l, d F Y" }}</div></div>
   <div class="actions">
@@ -121,6 +145,91 @@
     </div>
   </div>
   <div class="col-xl-4">
+    <div class="card mb-3 shadow-sm birthday-glare" style="border-color:#fda4af; border-left:4px solid #e11d48;">
+      <div class="card-header d-flex align-items-center" style="background: linear-gradient(135deg, #fff1f2 0%, #fffbeb 100%); border-bottom-color:#fecdd3;">
+        <span class="badge text-bg-danger me-2"><i class="bi bi-cake2-fill"></i></span>
+        <span class="fw-semibold text-dark">{{ "Upcoming birthdays"|tr:lang }}</span>
+        <a class="ms-auto small fw-semibold text-danger text-decoration-none" href="{% url 'celebrations_calendar' %}?kind=birthday">Open all →</a>
+      </div>
+      <ul class="list-group list-group-flush">
+        {% for item in upcoming_birthdays %}<li class="list-group-item d-flex align-items-center gap-2 small {% if item.days == 0 %}bg-soft-warning{% endif %}">
+          <a href="{{ item.employee.get_absolute_url }}" class="fw-semibold">{{ item.employee.name }}</a>
+          <span class="ms-auto">{% if item.days == 0 %}<span class="badge text-bg-success"><i class="bi bi-stars me-1"></i>Today</span>{% elif item.days == 1 %}<span class="badge bg-soft-info">Tomorrow</span>{% else %}<span class="text-secondary">{{ item.date|date:"d M" }}</span>{% endif %}</span>
+          <form method="post" action="{% url 'send_celebration_wish' %}" class="d-inline">{% csrf_token %}
+            <input type="hidden" name="employee_id" value="{{ item.employee.pk }}"><input type="hidden" name="kind" value="birthday">
+            <button class="btn btn-sm btn-outline-danger py-0 px-1" {% if not item.employee.email %}disabled title="No email address"{% else %}title="Send birthday wish to {{ item.employee.email }}"{% endif %}><i class="bi bi-envelope-heart"></i></button>
+          </form>
+          {% if item.employee.phone %}
+            {% wa_link item.employee.phone "Happy Birthday, "|add:item.employee.name|add:"! Wishing you a wonderful year ahead!" as bday_wa %}
+            <a href="{{ bday_wa }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success py-0 px-1" title="Send birthday wish on WhatsApp ({{ item.employee.phone }})"><i class="bi bi-whatsapp"></i></a>
+          {% endif %}
+        </li>
+        {% empty %}<li class="list-group-item text-secondary small">No upcoming birthdays in the next 30 days.</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="card mb-3 shadow-sm" style="border-color:#fcd34d; border-left:4px solid #d97706;">
+      <div class="card-header d-flex align-items-center" style="background: linear-gradient(135deg, #fef3c7 0%, #ecfdf5 100%); border-bottom-color:#fde68a;">
+        <span class="badge text-bg-warning me-2"><i class="bi bi-award-fill"></i></span>
+        <span class="fw-semibold text-dark">{{ "Work anniversaries"|tr:lang }}</span>
+        <a class="ms-auto small fw-semibold text-warning-emphasis text-decoration-none" href="{% url 'celebrations_calendar' %}?kind=anniversary">Open all →</a>
+      </div>
+      <ul class="list-group list-group-flush">
+        {% for item in upcoming_anniversaries %}<li class="list-group-item d-flex align-items-center gap-2 small {% if item.days == 0 %}bg-soft-warning{% endif %}">
+          <div><a href="{{ item.employee.get_absolute_url }}" class="fw-semibold">{{ item.employee.name }}</a>
+            <span class="text-secondary">· {{ item.years }} yr{{ item.years|pluralize }}</span></div>
+          <span class="ms-auto">{% if item.days == 0 %}<span class="badge text-bg-success"><i class="bi bi-stars me-1"></i>Today</span>{% elif item.days == 1 %}<span class="badge bg-soft-info">Tomorrow</span>{% else %}<span class="text-secondary">{{ item.date|date:"d M" }}</span>{% endif %}</span>
+          <form method="post" action="{% url 'send_celebration_wish' %}" class="d-inline">{% csrf_token %}
+            <input type="hidden" name="employee_id" value="{{ item.employee.pk }}"><input type="hidden" name="kind" value="anniversary">
+            <button class="btn btn-sm btn-outline-warning py-0 px-1" {% if not item.employee.email %}disabled title="No email address"{% else %}title="Send anniversary wish to {{ item.employee.email }}"{% endif %}><i class="bi bi-envelope-heart"></i></button>
+          </form>
+          {% if item.employee.phone %}
+            {% wa_link item.employee.phone "Happy Work Anniversary, "|add:item.employee.name|add:"! Thank you for being a valued part of our team!" as anniv_wa %}
+            <a href="{{ anniv_wa }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success py-0 px-1" title="Send anniversary wish on WhatsApp ({{ item.employee.phone }})"><i class="bi bi-whatsapp"></i></a>
+          {% endif %}
+        </li>
+        {% empty %}<li class="list-group-item text-secondary small">No work anniversaries in the next 30 days.</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="card mb-3 shadow-sm" style="border-color:#c7d2fe; border-left:4px solid #4f46e5;">
+      <div class="card-header d-flex align-items-center" style="background: linear-gradient(135deg, #eef2ff 0%, #f8fafc 100%); border-bottom-color:#e0e7ff;">
+        <span class="badge text-bg-primary me-2"><i class="bi bi-hourglass-split"></i></span>
+        <span class="fw-semibold text-dark">Retirement (58 yrs)</span>
+        <a class="ms-auto small fw-semibold text-primary text-decoration-none" href="{% url 'employees:list' %}">Employees →</a>
+      </div>
+      <ul class="list-group list-group-flush">
+        {% for item in upcoming_retirements %}<li class="list-group-item d-flex align-items-center gap-2 small {% if item.due %}bg-soft-danger{% endif %}">
+          <div><a href="{{ item.employee.get_absolute_url }}" class="fw-semibold">{{ item.employee.name }}</a>
+            {% if item.employee.department %}<span class="text-secondary">· {{ item.employee.department.name }}</span>{% endif %}</div>
+          <span class="ms-auto">
+            {% if item.days < 0 %}<span class="badge text-bg-danger">{{ item.age }} yrs · Due</span>
+            {% elif item.days == 0 %}<span class="badge text-bg-danger">58 today</span>
+            {% elif item.days <= 30 %}<span class="badge bg-soft-warning">In {{ item.days }} d</span>
+            {% else %}<span class="text-secondary">{{ item.date|date:"d M Y" }}</span>{% endif %}
+          </span>
+        </li>
+        {% empty %}<li class="list-group-item text-secondary small">No employees nearing retirement (58 yrs) in the next 12 months.</li>{% endfor %}
+      </ul>
+    </div>
+    {% if unknown_punch_ids %}
+    <div class="card mb-3 border-info">
+      <div class="card-header d-flex align-items-center bg-soft-info">
+        <i class="bi bi-person-exclamation me-2"></i>Unlinked device IDs ({{ unknown_punch_ids }})
+        <a class="ms-auto small" href="{% url 'attendance:logs' %}?unknown=1&from=2000-01-01">Review →</a>
+      </div>
+      <ul class="list-group list-group-flush">
+        {% for u in unknown_id_list %}
+        <li class="list-group-item d-flex align-items-center small gap-2">
+          <span class="mono fw-semibold">ID {{ u.device_user_id }}</span>
+          <span class="text-secondary">{{ u.punches }} punch{{ u.punches|pluralize:"es" }}</span>
+          <a class="btn btn-sm btn-outline-primary ms-auto py-0 px-2"
+             href="{% url 'employees:create' %}?device_user_id={{ u.device_user_id|urlencode }}">
+            <i class="bi bi-person-plus me-1"></i>Register
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
     <div class="card mb-3">
       <div class="card-header d-flex align-items-center">Devices<a class="ms-auto small" href="{% url 'devices:list' %}">Manage →</a></div>
       <ul class="list-group list-group-flush">
@@ -151,55 +260,6 @@
           {{ lr.start_date|date:"d M" }}{% if lr.end_date != lr.start_date %} → {{ lr.end_date|date:"d M" }}{% endif %} ({{ lr.days }} d)</li>
         {% empty %}<li class="list-group-item text-secondary small">No pending leave requests.</li>{% endfor %}
         {% if pending_regs %}<li class="list-group-item small"><a href="{% url 'attendance:regularizations' %}">{{ pending_regs }} missed-punch request{{ pending_regs|pluralize }} waiting</a></li>{% endif %}
-      </ul>
-    </div>
-    {% if unknown_punch_ids %}
-    <div class="card mb-3 border-info">
-      <div class="card-header d-flex align-items-center bg-soft-info">
-        <i class="bi bi-person-exclamation me-2"></i>Unlinked device IDs ({{ unknown_punch_ids }})
-        <a class="ms-auto small" href="{% url 'attendance:logs' %}?unknown=1&from=2000-01-01">Review →</a>
-      </div>
-      <ul class="list-group list-group-flush">
-        {% for u in unknown_id_list %}
-        <li class="list-group-item d-flex align-items-center small gap-2">
-          <span class="mono fw-semibold">ID {{ u.device_user_id }}</span>
-          <span class="text-secondary">{{ u.punches }} punch{{ u.punches|pluralize:"es" }}</span>
-          <a class="btn btn-sm btn-outline-primary ms-auto py-0 px-2"
-             href="{% url 'employees:create' %}?device_user_id={{ u.device_user_id|urlencode }}">
-            <i class="bi bi-person-plus me-1"></i>Register
-          </a>
-        </li>
-        {% endfor %}
-      </ul>
-    </div>
-    {% endif %}
-    <div class="card mb-3">
-      <div class="card-header d-flex align-items-center"><i class="bi bi-cake2 me-2"></i>{{ "Upcoming birthdays"|tr:lang }}<span class="ms-auto small text-secondary">Next 30 days</span></div>
-      <ul class="list-group list-group-flush">
-        {% for item in upcoming_birthdays %}<li class="list-group-item d-flex align-items-center gap-2 small">
-          <a href="{{ item.employee.get_absolute_url }}">{{ item.employee.name }}</a>
-          <span class="ms-auto">{% if item.days == 0 %}<span class="badge bg-soft-success">Today</span>{% elif item.days == 1 %}<span class="badge bg-soft-info">Tomorrow</span>{% else %}<span class="text-secondary">{{ item.date|date:"d M" }}</span>{% endif %}</span>
-          <form method="post" action="{% url 'send_celebration_wish' %}" class="d-inline">{% csrf_token %}
-            <input type="hidden" name="employee_id" value="{{ item.employee.pk }}"><input type="hidden" name="kind" value="birthday">
-            <button class="btn btn-sm btn-outline-primary py-0 px-1" {% if not item.employee.email %}disabled title="No email address"{% else %}title="Send birthday wish to {{ item.employee.email }}"{% endif %}><i class="bi bi-envelope-heart"></i></button>
-          </form>
-        </li>
-        {% empty %}<li class="list-group-item text-secondary small">No upcoming birthdays in the next 30 days.</li>{% endfor %}
-      </ul>
-    </div>
-    <div class="card mb-3">
-      <div class="card-header d-flex align-items-center"><i class="bi bi-award me-2"></i>{{ "Work anniversaries"|tr:lang }}<span class="ms-auto small text-secondary">Next 30 days</span></div>
-      <ul class="list-group list-group-flush">
-        {% for item in upcoming_anniversaries %}<li class="list-group-item d-flex align-items-center gap-2 small">
-          <div><a href="{{ item.employee.get_absolute_url }}">{{ item.employee.name }}</a>
-            <span class="text-secondary">· {{ item.years }} yr{{ item.years|pluralize }}</span></div>
-          <span class="ms-auto">{% if item.days == 0 %}<span class="badge bg-soft-success">Today</span>{% elif item.days == 1 %}<span class="badge bg-soft-info">Tomorrow</span>{% else %}<span class="text-secondary">{{ item.date|date:"d M" }}</span>{% endif %}</span>
-          <form method="post" action="{% url 'send_celebration_wish' %}" class="d-inline">{% csrf_token %}
-            <input type="hidden" name="employee_id" value="{{ item.employee.pk }}"><input type="hidden" name="kind" value="anniversary">
-            <button class="btn btn-sm btn-outline-primary py-0 px-1" {% if not item.employee.email %}disabled title="No email address"{% else %}title="Send anniversary wish to {{ item.employee.email }}"{% endif %}><i class="bi bi-envelope-heart"></i></button>
-          </form>
-        </li>
-        {% empty %}<li class="list-group-item text-secondary small">No work anniversaries in the next 30 days.</li>{% endfor %}
       </ul>
     </div>
     <div class="card">

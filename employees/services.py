@@ -140,17 +140,44 @@ _IMPORT_ALIASES = {
     "employee id": "device_user_id", "emp id": "device_user_id", "id": "device_user_id",
     "pin": "device_user_id", "device user id": "device_user_id", "device_user_id": "device_user_id",
     "name": "name", "full name": "name",
+    "branch": "location", "location": "location", "branch / location": "location",
     "department": "department", "dept": "department",
     "designation": "designation", "role": "designation", "title": "designation",
     "employment type": "employment_type", "employment_type": "employment_type", "type": "employment_type",
     "shift": "shift",
-    "email": "email",
-    "phone": "phone", "mobile": "phone",
+    "email": "email", "email address": "email",
+    "phone": "phone", "mobile": "phone", "mobile number": "phone",
+    "gender": "gender", "sex": "gender",
     "birthday": "birthday", "dob": "birthday", "date of birth": "birthday",
     "join date": "join_date", "join_date": "join_date", "joining date": "join_date",
+    "probation end date": "probation_end_date", "probation_end_date": "probation_end_date", "probation": "probation_end_date",
+    "address": "address",
+    "emergency contact": "emergency_contact_name", "emergency contact name": "emergency_contact_name",
+    "emergency_contact_name": "emergency_contact_name",
+    "emergency phone": "emergency_contact_phone", "emergency contact phone": "emergency_contact_phone",
+    "emergency_contact_phone": "emergency_contact_phone",
+    "aadhaar": "aadhaar_number", "aadhar": "aadhaar_number", "aadhaar number": "aadhaar_number",
+    "aadhar number": "aadhaar_number", "aadhaar_number": "aadhaar_number", "aadhar_number": "aadhaar_number",
+    "pan": "tax_id", "pan number": "tax_id", "tax id": "tax_id", "tax_id": "tax_id",
+    "bank": "bank_name", "bank name": "bank_name", "bank_name": "bank_name",
+    "bank account": "bank_account_number", "bank account number": "bank_account_number",
+    "account number": "bank_account_number", "account no": "bank_account_number",
+    "bank acc": "bank_account_number", "bank_account_number": "bank_account_number",
+    "ifsc": "bank_ifsc", "ifsc code": "bank_ifsc", "bank_ifsc": "bank_ifsc",
+    "uan": "uan_number", "pf": "uan_number", "pf number": "uan_number", "pf / uan": "uan_number", "pf/uan": "uan_number",
+    "uan number": "uan_number", "uan_number": "uan_number",
+    "esi": "esi_number", "esi number": "esi_number", "esi_number": "esi_number",
     "status": "status",
     "card": "card_number", "card number": "card_number", "card_number": "card_number", "rfid": "card_number",
+    "notes": "notes",
 }
+
+
+def _clean_import_str(val, max_len=None, strip_dot_zero=False):
+    s = str(val if val is not None else "").strip()
+    if strip_dot_zero and s.endswith(".0") and s[:-2].lstrip("-").isdigit():
+        s = s[:-2]
+    return s[:max_len] if max_len else s
 
 
 def _parse_import_date(val):
@@ -222,19 +249,18 @@ def import_employees_from_file(uploaded_file, update_existing=False):
     Returns dict(created=int, updated=int, skipped=int, errors=[str]).
     """
     from attendance.models import Shift
-    from .models import Department, Designation
+    from .models import Department, Designation, Location
 
     rows = _read_tabular_rows(uploaded_file)
     dept_map = {d.name.strip().lower(): d for d in Department.objects.all()}
     desig_map = {d.name.strip().lower(): d for d in Designation.objects.all()}
+    loc_map = {l.name.strip().lower(): l for l in Location.objects.all()}
     shift_map = {s.name.strip().lower(): s for s in Shift.objects.all()}
 
     created = updated = skipped = 0
     errors = []
     for row_num, row in rows:
-        uid = str(row.get("device_user_id") or "").strip()
-        if uid.endswith(".0") and uid[:-2].isdigit():  # Excel numeric ID like 101.0
-            uid = uid[:-2]
+        uid = _clean_import_str(row.get("device_user_id"), strip_dot_zero=True)
         name = " ".join(str(row.get("name") or "").split())
         if not uid or not name:
             errors.append(f"Row {row_num}: Employee ID and Name are required.")
@@ -250,57 +276,92 @@ def import_employees_from_file(uploaded_file, update_existing=False):
             skipped += 1
             continue
 
+        defaults = {"name": name[:120]}
         try:
-            birthday = _parse_import_date(row.get("birthday"))
-            join_date = _parse_import_date(row.get("join_date"))
+            if "birthday" in row:
+                defaults["birthday"] = _parse_import_date(row.get("birthday"))
+            if "join_date" in row:
+                defaults["join_date"] = _parse_import_date(row.get("join_date"))
+            if "probation_end_date" in row:
+                defaults["probation_end_date"] = _parse_import_date(row.get("probation_end_date"))
         except ValueError as exc:
             errors.append(f"Row {row_num} ({uid}): {exc}")
             skipped += 1
             continue
 
-        card_raw = str(row.get("card_number") or "").strip()
-        if card_raw.endswith(".0") and card_raw[:-2].isdigit():
-            card_raw = card_raw[:-2]
-        card_number = int(card_raw) if card_raw.isdigit() else 0
+        if "card_number" in row:
+            card_raw = _clean_import_str(row.get("card_number"), strip_dot_zero=True)
+            defaults["card_number"] = int(card_raw) if card_raw.isdigit() else 0
 
-        dept_name = " ".join(str(row.get("department") or "").split())
-        dept = None
-        if dept_name:
-            dept = dept_map.get(dept_name.lower())
-            if dept is None:
-                dept, _ = Department.objects.get_or_create(name=dept_name)
-                dept_map[dept_name.lower()] = dept
+        if "location" in row:
+            loc_name = " ".join(str(row.get("location") or "").split())
+            loc = None
+            if loc_name:
+                loc = loc_map.get(loc_name.lower())
+                if loc is None:
+                    loc, _ = Location.objects.get_or_create(name=loc_name)
+                    loc_map[loc_name.lower()] = loc
+            defaults["location"] = loc
 
-        desig_name = " ".join(str(row.get("designation") or "").split())
-        desig = None
-        if desig_name:
-            desig = desig_map.get(desig_name.lower())
-            if desig is None:
-                desig, _ = Designation.objects.get_or_create(name=desig_name)
-                desig_map[desig_name.lower()] = desig
+        if "department" in row:
+            dept_name = " ".join(str(row.get("department") or "").split())
+            dept = None
+            if dept_name:
+                dept = dept_map.get(dept_name.lower())
+                if dept is None:
+                    dept, _ = Department.objects.get_or_create(name=dept_name)
+                    dept_map[dept_name.lower()] = dept
+            defaults["department"] = dept
 
-        shift_name = " ".join(str(row.get("shift") or "").split())
-        shift = shift_map.get(shift_name.lower()) if shift_name else None
+        if "designation" in row:
+            desig_name = " ".join(str(row.get("designation") or "").split())
+            desig = None
+            if desig_name:
+                desig = desig_map.get(desig_name.lower())
+                if desig is None:
+                    desig, _ = Designation.objects.get_or_create(name=desig_name)
+                    desig_map[desig_name.lower()] = desig
+            defaults["designation"] = desig
 
-        emp_type_raw = str(row.get("employment_type") or "").strip().lower()
-        emp_type = Employee.TYPE_TEMPORARY if emp_type_raw in ("temporary", "temp") else Employee.TYPE_PERMANENT
+        if "shift" in row:
+            shift_name = " ".join(str(row.get("shift") or "").split())
+            defaults["shift"] = shift_map.get(shift_name.lower()) if shift_name else None
 
-        status_raw = str(row.get("status") or "").strip().lower()
-        status = Employee.STATUS_INACTIVE if status_raw in ("inactive", "left") else Employee.STATUS_ACTIVE
+        if "employment_type" in row:
+            emp_type_raw = _clean_import_str(row.get("employment_type")).lower()
+            defaults["employment_type"] = (
+                Employee.TYPE_TEMPORARY if emp_type_raw in ("temporary", "temp") else Employee.TYPE_PERMANENT
+            )
 
-        defaults = dict(
-            name=name[:120],
-            department=dept,
-            designation=desig,
-            employment_type=emp_type,
-            shift=shift,
-            email=str(row.get("email") or "").strip()[:254],
-            phone=str(row.get("phone") or "").strip()[:30],
-            birthday=birthday,
-            join_date=join_date,
-            status=status,
-            card_number=card_number,
-        )
+        if "status" in row:
+            status_raw = _clean_import_str(row.get("status")).lower()
+            defaults["status"] = (
+                Employee.STATUS_INACTIVE if status_raw in ("inactive", "left") else Employee.STATUS_ACTIVE
+            )
+
+        if "gender" in row:
+            g_raw = _clean_import_str(row.get("gender")).lower()
+            defaults["gender"] = g_raw if g_raw in ("male", "female", "other") else ""
+
+        text_fields = [
+            ("email", 254, False),
+            ("phone", 30, True),
+            ("address", None, False),
+            ("emergency_contact_name", 120, False),
+            ("emergency_contact_phone", 30, True),
+            ("aadhaar_number", 20, True),
+            ("tax_id", 30, False),
+            ("bank_name", 120, False),
+            ("bank_account_number", 40, True),
+            ("bank_ifsc", 20, False),
+            ("uan_number", 30, True),
+            ("esi_number", 30, True),
+            ("notes", None, False),
+        ]
+        for field_name, max_len, strip_dot in text_fields:
+            if field_name in row:
+                defaults[field_name] = _clean_import_str(row.get(field_name), max_len=max_len, strip_dot_zero=strip_dot)
+
         if existing:
             for k, v in defaults.items():
                 setattr(existing, k, v)

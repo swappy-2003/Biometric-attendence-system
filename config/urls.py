@@ -21,6 +21,7 @@ urlpatterns = [
     path("password/", auth_views.PasswordChangeView.as_view(success_url="/"), name="password_change"),
     path("dashboard/", core_views.dashboard, name="dashboard"),
     path("dashboard/live.json", core_views.live_feed, name="live_feed"),
+    path("celebrations/", core_views.celebrations_calendar, name="celebrations_calendar"),
     path("celebrations/wish/", core_views.send_celebration_wish, name="send_celebration_wish"),
     path("live/", core_views.live_monitor, name="live_monitor"),
     path("settings/", core_views.settings_view, name="settings"),

@@ -110,7 +110,9 @@ class Command(BaseCommand):
         # Housekeeping & scheduled reports: run once per minute.
         if now.second < 2:
             from attendance.reports import run_due_scheduled_reports
+            from core.celebrations import run_auto_celebration_wishes
             run_due_scheduled_reports()
+            run_auto_celebration_wishes()
         if now.minute == 0 and now.second < 5:
             DeviceJob.objects.filter(
                 is_automatic=True, status="success", created_at__lt=now - dt.timedelta(days=7)

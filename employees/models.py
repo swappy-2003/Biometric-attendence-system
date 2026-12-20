@@ -114,6 +114,7 @@ class Employee(models.Model):
     bank_name = models.CharField("Bank name", max_length=120, blank=True)
     bank_account_number = models.CharField("Bank account number", max_length=40, blank=True)
     bank_ifsc = models.CharField("IFSC / Routing code", max_length=20, blank=True)
+    aadhaar_number = models.CharField("Aadhaar number", max_length=20, blank=True)
     tax_id = models.CharField("PAN / Tax ID", max_length=30, blank=True)
     uan_number = models.CharField("PF / UAN number", max_length=30, blank=True)
     esi_number = models.CharField("ESI / Insurance number", max_length=30, blank=True)
@@ -262,6 +263,10 @@ class LetterTemplate(models.Model):
     body = models.TextField(help_text="Use placeholders like {{ employee.name }}, {{ employee.designation }}, {{ company_name }}.")
     signatory_name = models.CharField(max_length=120, blank=True, default="HR Manager")
     signatory_title = models.CharField(max_length=120, blank=True, default="Human Resources")
+    footer_contact = models.TextField(
+        "Hospital / Company contact footer", blank=True,
+        help_text="Optional phone, email, website & address for the letter signature/footer. Leave blank to use your saved Letters & Settings contact details.",
+    )
     show_logo = models.BooleanField(
         "Show company logo on letterhead", default=True,
         help_text="Include your uploaded company logo in the letter header (uncheck if printing on pre-printed letterhead).",
@@ -285,6 +290,10 @@ class IssuedLetter(models.Model):
     rendered_body = models.TextField()
     signatory_name = models.CharField(max_length=120, blank=True)
     signatory_title = models.CharField(max_length=120, blank=True)
+    footer_contact = models.TextField(
+        "Hospital / Company contact footer", blank=True,
+        help_text="Optional phone, email, website & address shown in the letter signature/footer. Leave blank to use your saved contact details.",
+    )
     show_logo = models.BooleanField(
         "Show company logo on letterhead", default=True,
         help_text="Include your uploaded company logo in the letter header.",

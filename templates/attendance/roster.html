@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Shift Roster &amp; Weekly-Off Planner{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-calendar2-week me-2 text-primary"></i>Shift Roster &amp; Weekly-Off Planner</h1>
+    <div class="text-secondary">Week of {{ week_start|date:"d M Y" }} – {{ week_end|date:"d M Y" }}. Click any day cell to toggle an extra weekly off, or bulk-assign shifts below.</div>
+  </div>
+  <div class="actions d-flex align-items-center gap-2">
+    <a class="btn btn-sm btn-outline-secondary" href="?week={{ prev_week }}{% if filter_dept %}&department={{ filter_dept }}{% endif %}"><i class="bi bi-chevron-left"></i> Prev</a>
+    <a class="btn btn-sm btn-outline-primary" href="?{% if filter_dept %}department={{ filter_dept }}{% endif %}">This week</a>
+    <a class="btn btn-sm btn-outline-secondary" href="?week={{ next_week }}{% if filter_dept %}&department={{ filter_dept }}{% endif %}">Next <i class="bi bi-chevron-right"></i></a>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
+    <form method="get" class="d-flex align-items-center gap-2">
+      <input type="hidden" name="week" value="{{ week_start|date:'Y-m-d' }}">
+      <select name="department" class="form-select form-select-sm" style="width:auto" onchange="this.form.submit()">
+        <option value="">All departments</option>
+        {% for d in departments %}
+          <option value="{{ d.pk }}" {% if filter_dept == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    <div class="vr mx-1 d-none d-md-block"></div>
+    <form method="post" id="bulkRosterForm" class="d-flex align-items-center gap-2 flex-wrap">{% csrf_token %}
+      <input type="hidden" name="action" value="assign_shift">
+      <input type="hidden" name="week" value="{{ week_start|date:'Y-m-d' }}">
+      <input type="hidden" name="dept" value="{{ filter_dept }}">
+      <select name="shift_id" class="form-select form-select-sm" style="width:auto">
+        <option value="">Default / Auto-detect</option>
+        {% for s in shifts %}
+          <option value="{{ s.pk }}">{{ s.name }}</option>
+        {% endfor %}
+      </select>
+      <button class="btn btn-sm btn-primary" type="submit"><i class="bi bi-check2-square me-1"></i>Assign shift to selected</button>
+    </form>
+    <div class="ms-auto small text-secondary d-flex gap-3">
+      <span><span class="badge bg-soft-success">Shift</span> Working</span>
+      <span><span class="badge bg-soft-secondary">WO</span> Shift off</span>
+      <span><span class="badge bg-soft-warning">Extra WO</span> Ad-hoc off (click to toggle)</span>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th style="width:30px"><input type="checkbox" id="rosterCheckAll" onclick="document.querySelectorAll('.roster-chk').forEach(c=>c.checked=this.checked)"></th>
+          <th>Employee</th>
+          <th>Assigned shift</th>
+          {% for d in days %}
+            <th class="text-center {% if d == today %}bg-soft-primary{% endif %}">
+              <div>{{ d|date:"D" }}</div>
+              <div class="small fw-normal text-secondary">{{ d|date:"d M" }}</div>
+            </th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in roster_rows %}
+        <tr>
+          <td><input type="checkbox" class="roster-chk" name="employee_ids" value="{{ row.employee.pk }}" form="bulkRosterForm"></td>
+          <td>
+            <a href="{{ row.employee.get_absolute_url }}" class="fw-semibold">{{ row.employee.name }}</a>
+            <div class="small text-secondary">{{ row.employee.department.name|default:"—" }}</div>
+          </td>
+          <td>
+            <form method="post" class="d-inline">{% csrf_token %}
+              <input type="hidden" name="action" value="single_shift">
+              <input type="hidden" name="employee_id" value="{{ row.employee.pk }}">
+              <input type="hidden" name="week" value="{{ week_start|date:'Y-m-d' }}">
+              <input type="hidden" name="dept" value="{{ filter_dept }}">
+              <select name="shift_id" class="form-select form-select-sm" style="min-width:140px" onchange="this.form.submit()">
+                <option value="">Default / Auto</option>
+                {% for s in shifts %}
+                  <option value="{{ s.pk }}" {% if row.employee.shift_id == s.pk %}selected{% endif %}>{{ s.name }}</option>
+                {% endfor %}
+              </select>
+            </form>
+          </td>
+          {% for c in row.cells %}
+          <td class="text-center {% if c.date == today %}bg-soft-primary{% endif %}">
+            <form method="post" class="d-inline">{% csrf_token %}
+              <input type="hidden" name="action" value="toggle_wo">
+              <input type="hidden" name="employee_id" value="{{ row.employee.pk }}">
+              <input type="hidden" name="date" value="{{ c.date|date:'Y-m-d' }}">
+              <input type="hidden" name="week" value="{{ week_start|date:'Y-m-d' }}">
+              <input type="hidden" name="dept" value="{{ filter_dept }}">
+              <button type="submit" class="btn btn-sm py-0 px-2 {% if c.is_adhoc_wo %}btn-warning{% elif c.is_shift_wo %}btn-outline-secondary{% else %}btn-outline-success{% endif %}"
+                      title="{% if c.is_adhoc_wo %}Extra Weekly Off (click to remove){% elif c.is_shift_wo %}Shift Weekly Off (click to add override){% else %}Working day (click to mark Extra Weekly Off){% endif %}">
+                {% if c.is_adhoc_wo %}Extra WO{% elif c.is_shift_wo %}WO{% else %}{{ row.eff_shift.name|default:"Work"|truncatechars:8 }}{% endif %}
+              </button>
+            </form>
+          </td>
+          {% endfor %}
+        </tr>
+        {% empty %}
+        <tr><td colspan="10" class="text-center text-secondary py-4">No active employees match this filter.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
