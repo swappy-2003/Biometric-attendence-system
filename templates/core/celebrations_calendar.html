@@ -42,14 +42,18 @@
               {% if ev.employee.department %} · {{ ev.employee.department.name }}{% endif %}
             </div>
           </div>
-          <form method="post" action="{% url 'send_celebration_wish' %}" class="d-inline">{% csrf_token %}
-            <input type="hidden" name="employee_id" value="{{ ev.employee.pk }}">
-            <input type="hidden" name="kind" value="{{ ev.kind }}">
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <button class="btn btn-sm btn-outline-danger" {% if not ev.employee.email %}disabled title="No email address"{% else %}title="Send wish to {{ ev.employee.email }}"{% endif %}>
-              <i class="bi bi-envelope-heart me-1"></i>Wish
-            </button>
-          </form>
+          {% if ev.wished_today %}
+            <span class="badge bg-soft-success py-1 px-2" title="Wish already sent today"><i class="bi bi-check2-all me-1"></i>Wished</span>
+          {% else %}
+            <form method="post" action="{% url 'send_celebration_wish' %}" class="d-inline">{% csrf_token %}
+              <input type="hidden" name="employee_id" value="{{ ev.employee.pk }}">
+              <input type="hidden" name="kind" value="{{ ev.kind }}">
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button class="btn btn-sm btn-outline-danger" {% if not ev.employee.email %}disabled title="No email address"{% else %}title="Send wish to {{ ev.employee.email }}"{% endif %}>
+                <i class="bi bi-envelope-heart me-1"></i>Wish
+              </button>
+            </form>
+          {% endif %}
         </div>
       </div>
       {% endfor %}
@@ -62,19 +66,35 @@
   <div class="card-body d-flex flex-wrap align-items-center gap-2 py-2">
     <div class="btn-group btn-group-sm" role="group">
       <a class="btn {% if kind_filter == 'all' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
-         href="?kind=all{% if selected_month %}&month={{ selected_month }}{% endif %}">All</a>
+         href="?kind=all{% if selected_month %}&month={{ selected_month }}{% endif %}{% if filter_qs %}&{{ filter_qs }}{% endif %}">All</a>
       <a class="btn {% if kind_filter == 'birthday' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
-         href="?kind=birthday{% if selected_month %}&month={{ selected_month }}{% endif %}"><i class="bi bi-cake2 me-1"></i>Birthdays</a>
+         href="?kind=birthday{% if selected_month %}&month={{ selected_month }}{% endif %}{% if filter_qs %}&{{ filter_qs }}{% endif %}"><i class="bi bi-cake2 me-1"></i>Birthdays</a>
       <a class="btn {% if kind_filter == 'anniversary' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
-         href="?kind=anniversary{% if selected_month %}&month={{ selected_month }}{% endif %}"><i class="bi bi-award me-1"></i>Anniversaries</a>
+         href="?kind=anniversary{% if selected_month %}&month={{ selected_month }}{% endif %}{% if filter_qs %}&{{ filter_qs }}{% endif %}"><i class="bi bi-award me-1"></i>Anniversaries</a>
     </div>
+    <div class="vr mx-1 d-none d-md-block"></div>
+    <form method="get" class="d-flex flex-wrap align-items-center gap-2">
+      <input type="hidden" name="kind" value="{{ kind_filter }}">
+      {% if selected_month %}<input type="hidden" name="month" value="{{ selected_month }}">{% endif %}
+      {% if filter_emp_type %}<input type="hidden" name="employment_type" value="{{ filter_emp_type }}">{% endif %}
+      <select name="department" class="form-select form-select-sm" style="width:auto" onchange="this.form.submit()">
+        <option value="">All departments</option>
+        {% for d in departments %}
+          <option value="{{ d.pk }}" {% if filter_dept == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>
+        {% endfor %}
+      </select>
+      <div class="input-group input-group-sm" style="width:190px">
+        <input type="search" name="q" value="{{ q }}" class="form-control" placeholder="Search employee…">
+        <button class="btn btn-outline-secondary" type="submit" title="Search"><i class="bi bi-search"></i></button>
+      </div>
+    </form>
     <div class="vr mx-1 d-none d-md-block"></div>
     <div class="d-flex flex-wrap gap-1">
       <a class="btn btn-sm {% if not selected_month %}btn-dark{% else %}btn-outline-secondary{% endif %}"
-         href="?kind={{ kind_filter }}&month=all">All months</a>
+         href="?kind={{ kind_filter }}&month=all{% if filter_qs %}&{{ filter_qs }}{% endif %}">All months</a>
       {% for mt in month_tabs %}
       <a class="btn btn-sm {% if selected_month == mt.num %}btn-dark{% else %}btn-outline-secondary{% endif %}"
-         href="?kind={{ kind_filter }}&month={{ mt.num }}">
+         href="?kind={{ kind_filter }}&month={{ mt.num }}{% if filter_qs %}&{{ filter_qs }}{% endif %}">
         {{ mt.short }}{% if mt.count %} <span class="badge bg-secondary-subtle text-dark ms-1">{{ mt.count }}</span>{% endif %}
       </a>
       {% endfor %}
@@ -112,15 +132,19 @@
           {% elif ev.days == 1 %}
             <span class="badge bg-soft-info">Tomorrow</span>
           {% endif %}
-          <form method="post" action="{% url 'send_celebration_wish' %}" class="d-inline">{% csrf_token %}
-            <input type="hidden" name="employee_id" value="{{ ev.employee.pk }}">
-            <input type="hidden" name="kind" value="{{ ev.kind }}">
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <button class="btn btn-sm btn-outline-primary py-0 px-2"
-                    {% if not ev.employee.email %}disabled title="No email address"{% else %}title="Send wish to {{ ev.employee.email }}"{% endif %}>
-              <i class="bi bi-envelope-heart"></i>
-            </button>
-          </form>
+          {% if ev.wished_today %}
+            <span class="badge bg-soft-success" title="Wish already sent today"><i class="bi bi-check2-all me-1"></i>Wished</span>
+          {% else %}
+            <form method="post" action="{% url 'send_celebration_wish' %}" class="d-inline">{% csrf_token %}
+              <input type="hidden" name="employee_id" value="{{ ev.employee.pk }}">
+              <input type="hidden" name="kind" value="{{ ev.kind }}">
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button class="btn btn-sm btn-outline-primary py-0 px-2"
+                      {% if not ev.employee.email %}disabled title="No email address"{% else %}title="Send wish to {{ ev.employee.email }}"{% endif %}>
+                <i class="bi bi-envelope-heart"></i>
+              </button>
+            </form>
+          {% endif %}
           {% if ev.employee.phone %}
             {% wa_link ev.employee.phone "Warm wishes on your special day, "|add:ev.employee.name|add:"!" as ev_wa %}
             <a href="{{ ev_wa }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success py-0 px-2" title="Send wish on WhatsApp"><i class="bi bi-whatsapp"></i></a>

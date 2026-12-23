@@ -17,8 +17,26 @@ def _matches_month_day(base_date, target_date):
         return target_date.month == 2 and target_date.day == 28
 
 
+def wish_dedup_key(employee_id, kind, on_date=None):
+    """Return the ActivityLog deduplication key for a celebration wish on `on_date`."""
+    on_date = on_date or timezone.localdate()
+    return f"emp:{employee_id}:{kind}:{on_date.isoformat()}"
+
+
+def wished_today_keys(today=None):
+    """Return the set of `wish_dedup_key` strings already logged for `today`."""
+    from .models import ActivityLog
+
+    today = today or timezone.localdate()
+    suffix = f":{today.isoformat()}"
+    return set(
+        ActivityLog.objects.filter(details__startswith="emp:", details__endswith=suffix)
+        .values_list("details", flat=True)
+    )
+
+
 def _build_celebration_card_html(employee_name, kind, company_name):
-    """Return an HTML greeting card with colorful balloons and festive headline."""
+    """Return an email-client-safe HTML greeting card with festive balloon banner."""
     safe_name = escape(employee_name)
     safe_company = escape(company_name)
     if kind == "anniversary":
@@ -30,7 +48,9 @@ def _build_celebration_card_html(employee_name, kind, company_name):
         )
         accent = "#d97706"
         bg_grad = "linear-gradient(135deg, #fef3c7 0%, #ecfdf5 100%)"
+        bg_solid = "#fef3c7"
         border_col = "#fcd34d"
+        center_icon = "&#127942;"
     else:
         headline = "Happy Birthday!"
         subtitle = "Wishing you joy, health &amp; success"
@@ -40,36 +60,31 @@ def _build_celebration_card_html(employee_name, kind, company_name):
         )
         accent = "#e11d48"
         bg_grad = "linear-gradient(135deg, #fff1f2 0%, #fffbeb 100%)"
+        bg_solid = "#fff1f2"
         border_col = "#fda4af"
+        center_icon = "&#127874;"
 
-    balloons_svg = """
-    <svg width="320" height="110" viewBox="0 0 320 110" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Celebration Balloons">
-      <circle cx="28" cy="22" r="4" fill="#f59e0b"/>
-      <circle cx="292" cy="26" r="4" fill="#10b981"/>
-      <circle cx="62" cy="82" r="3" fill="#3b82f6"/>
-      <circle cx="260" cy="84" r="3" fill="#ec4899"/>
-      <circle cx="160" cy="14" r="3" fill="#8b5cf6"/>
-      <!-- Left Balloon (Coral) -->
-      <path d="M80 68 C78 86, 86 96, 82 108" stroke="#9ca3af" stroke-width="1.5" fill="none"/>
-      <ellipse cx="80" cy="42" rx="22" ry="27" fill="#f43f5e"/>
-      <ellipse cx="73" cy="33" rx="5" ry="9" fill="#fda4af" opacity="0.65"/>
-      <polygon points="76,68 84,68 80,73" fill="#e11d48"/>
-      <!-- Center-Left Balloon (Gold) -->
-      <path d="M132 62 C134 82, 128 94, 132 108" stroke="#9ca3af" stroke-width="1.5" fill="none"/>
-      <ellipse cx="132" cy="35" rx="23" ry="28" fill="#f59e0b"/>
-      <ellipse cx="124" cy="26" rx="5" ry="9" fill="#fde68a" opacity="0.7"/>
-      <polygon points="128,62 136,62 132,67" fill="#d97706"/>
-      <!-- Center-Right Balloon (Sky Blue) -->
-      <path d="M188 64 C186 84, 192 94, 188 108" stroke="#9ca3af" stroke-width="1.5" fill="none"/>
-      <ellipse cx="188" cy="37" rx="23" ry="28" fill="#0ea5e9"/>
-      <ellipse cx="180" cy="28" rx="5" ry="9" fill="#bae6fd" opacity="0.7"/>
-      <polygon points="184,64 192,64 188,69" fill="#0284c7"/>
-      <!-- Right Balloon (Emerald) -->
-      <path d="M240 68 C242 86, 234 96, 238 108" stroke="#9ca3af" stroke-width="1.5" fill="none"/>
-      <ellipse cx="240" cy="42" rx="22" ry="27" fill="#10b981"/>
-      <ellipse cx="233" cy="33" rx="5" ry="9" fill="#a7f3d0" opacity="0.65"/>
-      <polygon points="236,68 244,68 240,73" fill="#059669"/>
-    </svg>
+    # Pure HTML/CSS table banner (no inline <svg>, which Gmail and Outlook strip)
+    banner_html = f"""
+    <table role="presentation" cellspacing="0" cellpadding="0" aria-label="Celebration Balloons" style="margin:0 auto;">
+      <tr>
+        <td align="center" style="padding:0 6px;">
+          <div style="width:44px;height:44px;line-height:44px;border-radius:50%;background:#f43f5e;color:#ffffff;font-size:22px;text-align:center;">&#127880;</div>
+        </td>
+        <td align="center" style="padding:0 6px;">
+          <div style="width:48px;height:48px;line-height:48px;border-radius:50%;background:#f59e0b;color:#ffffff;font-size:24px;text-align:center;">&#127881;</div>
+        </td>
+        <td align="center" style="padding:0 6px;">
+          <div style="width:54px;height:54px;line-height:54px;border-radius:50%;background:#ffffff;border:2px solid {border_col};font-size:28px;text-align:center;">{center_icon}</div>
+        </td>
+        <td align="center" style="padding:0 6px;">
+          <div style="width:48px;height:48px;line-height:48px;border-radius:50%;background:#0ea5e9;color:#ffffff;font-size:24px;text-align:center;">&#127881;</div>
+        </td>
+        <td align="center" style="padding:0 6px;">
+          <div style="width:44px;height:44px;line-height:44px;border-radius:50%;background:#10b981;color:#ffffff;font-size:22px;text-align:center;">&#127880;</div>
+        </td>
+      </tr>
+    </table>
     """.strip()
 
     return f"""<!DOCTYPE html>
@@ -77,10 +92,10 @@ def _build_celebration_card_html(employee_name, kind, company_name):
 <body style="margin:0;padding:24px;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#1e293b;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
     <tr><td align="center">
-      <table role="presentation" width="560" cellspacing="0" cellpadding="0" style="max-width:560px;width:100%;background:{bg_grad};border:2px solid {border_col};border-radius:18px;overflow:hidden;">
+      <table role="presentation" width="560" cellspacing="0" cellpadding="0" style="max-width:560px;width:100%;background-color:{bg_solid};background:{bg_grad};border:2px solid {border_col};border-radius:18px;overflow:hidden;">
         <tr>
-          <td align="center" style="padding:24px 20px 8px;">
-            {balloons_svg}
+          <td align="center" style="padding:24px 20px 14px;">
+            {banner_html}
           </td>
         </tr>
         <tr>
@@ -100,7 +115,7 @@ def _build_celebration_card_html(employee_name, kind, company_name):
                   <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#475569;">
                     {message}
                   </p>
-                  <div style="display:inline-block;padding:10px 20px;border-radius:999px;background:{bg_grad};border:1px solid {border_col};font-size:14px;font-weight:600;color:#1e293b;">
+                  <div style="display:inline-block;padding:10px 20px;border-radius:999px;background-color:{bg_solid};background:{bg_grad};border:1px solid {border_col};font-size:14px;font-weight:600;color:#1e293b;">
                     Warm regards, {safe_company}
                   </div>
                 </td>
@@ -150,6 +165,7 @@ def run_auto_celebration_wishes(today=None):
         return 0
 
     sent = 0
+    had_error = False
     employees = Employee.objects.filter(status="active").exclude(email="")
     for emp in employees:
         checks = []
@@ -160,7 +176,7 @@ def run_auto_celebration_wishes(today=None):
                 checks.append("anniversary")
 
         for kind in checks:
-            dedup_key = f"emp:{emp.pk}:{kind}:{today.isoformat()}"
+            dedup_key = wish_dedup_key(emp.pk, kind, today)
             if ActivityLog.objects.filter(details=dedup_key).exists():
                 continue
             subject, text_body, html_body = build_wish_email(emp, kind, s.company_name)
@@ -173,7 +189,9 @@ def run_auto_celebration_wishes(today=None):
                 )
                 sent += 1
             except Exception:
+                had_error = True
                 logger.warning("Auto %s wish failed for %s", kind, emp.email, exc_info=True)
 
-    SystemSetting.objects.filter(pk=1).update(last_celebration_wish_date=today)
+    if not had_error:
+        SystemSetting.objects.filter(pk=1).update(last_celebration_wish_date=today)
     return sent

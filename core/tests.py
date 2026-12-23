@@ -402,7 +402,12 @@ class DashboardCelebrationsTests(TestCase):
             resp = self.client.post(reverse("send_celebration_wish"), {
                 "employee_id": emp.pk, "kind": "birthday",
             }, follow=True)
+            # Duplicate same-day wish is prevented
+            resp2 = self.client.post(reverse("send_celebration_wish"), {
+                "employee_id": emp.pk, "kind": "birthday",
+            }, follow=True)
         self.assertContains(resp, "Sent birthday wish email")
+        self.assertContains(resp2, "already sent")
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("Happy Birthday, Birthday Star!", mail.outbox[0].subject)
         self.assertEqual(len(mail.outbox[0].alternatives), 1)
@@ -410,6 +415,7 @@ class DashboardCelebrationsTests(TestCase):
         self.assertEqual(mime, "text/html")
         self.assertIn("Happy Birthday!", html_part)
         self.assertIn("Celebration Balloons", html_part)
+        self.assertNotIn("<svg", html_part)
 
     def test_celebrations_calendar_and_auto_wishes(self):
         from django.core import mail
@@ -461,6 +467,31 @@ class DashboardCelebrationsTests(TestCase):
         recipients = {m.to[0] for m in mail.outbox}
         self.assertEqual(recipients, {"ishita@example.com", "rohan@example.com"})
 
+        # Calendar shows "Wished" state after wishes are sent and supports name search
+        cal_after = self.client.get(reverse("celebrations_calendar"))
+        self.assertContains(cal_after, "Wished")
+        cal_search = self.client.get(reverse("celebrations_calendar") + "?q=Ishita")
+        self.assertContains(cal_search, bday_with_email.name)
+        self.assertNotContains(cal_search, anniv_emp.name)
+
+        # Transient SMTP failure does not mark the day complete so retry succeeds
+        from unittest.mock import patch
+        tomorrow = today + dt.timedelta(days=1)
+        Employee.objects.create(
+            device_user_id="404", name="Retry Emp", email="retry@example.com",
+            birthday=tomorrow.replace(year=1994),
+        )
+        cfg = SystemSetting.get()
+        cfg.last_celebration_wish_date = None
+        cfg.save()
+        mail.outbox.clear()
+        with override_settings(EMAIL_HOST="localhost", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            with patch("core.mailer.send_portal_email", side_effect=RuntimeError("SMTP down")):
+                self.assertEqual(run_auto_celebration_wishes(today=tomorrow), 0)
+            self.assertIsNone(SystemSetting.get().last_celebration_wish_date)
+            self.assertEqual(run_auto_celebration_wishes(today=tomorrow), 1)
+            self.assertEqual(SystemSetting.get().last_celebration_wish_date, tomorrow)
+
         # Respects auto_send_celebration_wishes=False
         cfg = SystemSetting.get()
         cfg.auto_send_celebration_wishes = False
@@ -468,7 +499,7 @@ class DashboardCelebrationsTests(TestCase):
         cfg.save()
         mail.outbox.clear()
         with override_settings(EMAIL_HOST="localhost", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
-            self.assertEqual(run_auto_celebration_wishes(today=today + dt.timedelta(days=1)), 0)
+            self.assertEqual(run_auto_celebration_wishes(today=today + dt.timedelta(days=2)), 0)
         self.assertEqual(len(mail.outbox), 0)
 
     def test_upcoming_retirements_58_years(self):

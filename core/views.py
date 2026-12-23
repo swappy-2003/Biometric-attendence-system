@@ -620,15 +620,21 @@ def user_guide(request):
 @staff_required
 def celebrations_calendar(request):
     import calendar
+    from urllib.parse import urlencode
+    from .celebrations import wish_dedup_key, wished_today_keys
     from .mailer import is_email_configured
 
     today = timezone.localdate()
-    employees, _, _ = _filtered_active_employees(request)
+    employees, filter_dept, filter_emp_type = _filtered_active_employees(request)
+    q = request.GET.get("q", "").strip()
+    if q:
+        employees = employees.filter(name__icontains=q)
     kind_filter = request.GET.get("kind", "all").strip()
     if kind_filter not in ("all", "birthday", "anniversary"):
         kind_filter = "all"
     month_param = request.GET.get("month", "all").strip()
     selected_month = int(month_param) if month_param.isdigit() and 1 <= int(month_param) <= 12 else None
+    wished_keys = wished_today_keys(today)
 
     all_events = []
     for e in employees:
@@ -644,6 +650,7 @@ def celebrations_calendar(request):
                 "days": delta,
                 "years": nxt.year - e.birthday.year,
                 "is_today": delta == 0,
+                "wished_today": delta == 0 and wish_dedup_key(e.pk, "birthday", today) in wished_keys,
             })
         if e.join_date and e.join_date < today and kind_filter in ("all", "anniversary"):
             nxt = _next_occurrence(e.join_date, today)
@@ -659,6 +666,7 @@ def celebrations_calendar(request):
                     "days": delta,
                     "years": years,
                     "is_today": delta == 0,
+                    "wished_today": delta == 0 and wish_dedup_key(e.pk, "anniversary", today) in wished_keys,
                 })
 
     today_events = sorted([ev for ev in all_events if ev["is_today"]], key=lambda x: (x["kind"], x["employee"].name))
@@ -680,6 +688,15 @@ def celebrations_calendar(request):
     if selected_month is None:
         visible_months = [m for m in visible_months if m["events"]]
 
+    filter_params = {}
+    if filter_dept:
+        filter_params["department"] = filter_dept
+    if filter_emp_type:
+        filter_params["employment_type"] = filter_emp_type
+    if q:
+        filter_params["q"] = q
+    filter_qs = urlencode(filter_params)
+
     s = SystemSetting.get()
     return render(request, "core/celebrations_calendar.html", {
         "today": today,
@@ -691,13 +708,18 @@ def celebrations_calendar(request):
         "total_events": len(all_events),
         "auto_wish_enabled": s.auto_send_celebration_wishes,
         "email_configured": is_email_configured(),
+        "departments": Department.objects.order_by("name"),
+        "filter_dept": filter_dept,
+        "filter_emp_type": filter_emp_type,
+        "q": q,
+        "filter_qs": filter_qs,
     })
 
 
 @staff_required
 def send_celebration_wish(request):
     from django.utils.http import url_has_allowed_host_and_scheme
-    from .celebrations import build_wish_email
+    from .celebrations import build_wish_email, wish_dedup_key
     from .mailer import is_email_configured, send_portal_email
 
     next_url = request.POST.get("next") or request.GET.get("next") or ""
@@ -708,17 +730,26 @@ def send_celebration_wish(request):
         return redirect(next_url)
     emp = get_object_or_404(Employee, pk=request.POST.get("employee_id"))
     kind = request.POST.get("kind", "birthday")
+    if kind not in ("birthday", "anniversary"):
+        kind = "birthday"
     if not is_email_configured():
         messages.error(request, "Email is not configured. Save your SMTP settings in Settings first.")
         return redirect(next_url)
     if not emp.email:
         messages.error(request, f"{emp.name} has no email address.")
         return redirect(next_url)
+
+    today = timezone.localdate()
+    dedup_key = wish_dedup_key(emp.pk, kind, today)
+    if ActivityLog.objects.filter(details=dedup_key).exists() and request.POST.get("force") != "1":
+        messages.info(request, f"A {kind} wish email was already sent to {emp.name} today.")
+        return redirect(next_url)
+
     s = SystemSetting.get()
     subject, text_body, html_body = build_wish_email(emp, kind, s.company_name)
     try:
         send_portal_email(subject=subject, body=text_body, html_body=html_body, to=[emp.email])
-        ActivityLog.log(request, f"Sent {kind} wish", emp, emp.email)
+        ActivityLog.log(request, f"Sent {kind} wish", f"{emp.name} ({emp.email})", dedup_key)
         messages.success(request, f"Sent {kind} wish email to {emp.name} ({emp.email}).")
     except Exception as exc:
         messages.error(request, f"Could not send email: {exc}")
