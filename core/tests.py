@@ -628,3 +628,9 @@ class DashboardCelebrationsTests(TestCase):
             )
             self.assertContains(resp_custom, "Queued on server speaker")
             mocked.assert_called_with("कृपया मीटिंग रूम में आएं", lang="mr")
+
+        from .speaker import _windows_tts_script
+        ps_mr = _windows_tts_script("mr-IN")
+        self.assertIn("Windows.Media.SpeechSynthesis.SpeechSynthesizer", ps_mr)
+        self.assertIn("'mr-IN', 'hi-IN', 'en-IN'", ps_mr)
+        self.assertIn("System.Speech.Synthesis.SpeechSynthesizer", ps_mr)

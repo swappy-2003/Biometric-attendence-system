@@ -105,6 +105,62 @@ def build_punch_announcement(employee, punch_time, punch_state=0, settings=None)
     return phrase
 
 
+def _windows_tts_script(culture):
+    """Return a PowerShell script that prefers Windows 10/11 OneCore voices (for hi-IN / mr-IN) and falls back to SAPI5."""
+    prefs = [culture]
+    for fb in ("hi-IN", "en-IN"):
+        if fb not in prefs:
+            prefs.append(fb)
+    pref_list = ", ".join(f"'{p}'" for p in prefs)
+    return (
+        "$text = $env:BIOATTEND_TTS_TEXT; "
+        f"$prefs = @({pref_list}); "
+        "$spoken = $false; "
+        "try { "
+        "  Add-Type -AssemblyName System.Runtime.WindowsRuntime; "
+        "  $null = [Windows.Media.SpeechSynthesis.SpeechSynthesizer, Windows.Media.SpeechSynthesis, ContentType=WindowsRuntime]; "
+        "  $null = [Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType=WindowsRuntime]; "
+        "  $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]; "
+        "  function Await-WinRT($op, $resType) { "
+        "    $t = $asTaskGeneric.MakeGenericMethod($resType).Invoke($null, @($op)); "
+        "    $t.Wait(-1) | Out-Null; "
+        "    return $t.Result "
+        "  }; "
+        "  $synth = New-Object Windows.Media.SpeechSynthesis.SpeechSynthesizer; "
+        "  $allVoices = [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::AllVoices; "
+        "  $picked = $null; "
+        "  foreach ($p in $prefs) { "
+        "    $picked = $allVoices | Where-Object { $_.Language -eq $p -or $_.Language -like ($p.Split('-')[0] + '-*') } | Select-Object -First 1; "
+        "    if ($picked) { break } "
+        "  }; "
+        "  if ($picked) { $synth.Voice = $picked }; "
+        "  $stream = Await-WinRT ($synth.SynthesizeTextToStreamAsync($text)) ([Windows.Media.SpeechSynthesis.SpeechSynthesisStream]); "
+        "  $size = [uint32]$stream.Size; "
+        "  $reader = New-Object Windows.Storage.Streams.DataReader($stream.GetInputStreamAt(0)); "
+        "  $null = Await-WinRT ($reader.LoadAsync($size)) ([uint32]); "
+        "  $bytes = New-Object byte[] $size; "
+        "  $reader.ReadBytes($bytes); "
+        "  $ms = New-Object System.IO.MemoryStream(,$bytes); "
+        "  $player = New-Object System.Media.SoundPlayer($ms); "
+        "  $player.PlaySync(); "
+        "  $player.Dispose(); $ms.Dispose(); $reader.Dispose(); $stream.Dispose(); $synth.Dispose(); "
+        "  $spoken = $true "
+        "} catch { $spoken = $false }; "
+        "if (-not $spoken) { "
+        "  Add-Type -AssemblyName System.Speech; "
+        "  $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+        "  $voices = $s.GetInstalledVoices(); "
+        "  $v = $null; "
+        "  foreach ($p in $prefs) { "
+        "    $v = $voices | Where-Object { $_.VoiceInfo.Culture.Name -eq $p } | Select-Object -First 1; "
+        "    if ($v) { break } "
+        "  }; "
+        "  if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }; "
+        "  $s.Speak($text) "
+        "}"
+    )
+
+
 def speak_text(text, lang="en"):
     """Speak `text` synchronously using the OS built-in offline TTS engine."""
     if not text or "test" in sys.argv:
@@ -112,22 +168,17 @@ def speak_text(text, lang="en"):
     culture = _CULTURE_MAP.get(lang, "en-IN")
     try:
         if sys.platform == "win32":
-            ps = (
-                "Add-Type -AssemblyName System.Speech; "
-                "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-                "$voices = $s.GetInstalledVoices(); "
-                f"$v = $voices | Where-Object {{ $_.VoiceInfo.Culture.Name -eq '{culture}' }} | Select-Object -First 1; "
-                "if (-not $v) { $v = $voices | Where-Object { $_.VoiceInfo.Culture.Name -eq 'en-IN' } | Select-Object -First 1 }; "
-                "if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }; "
-                "$s.Speak($env:BIOATTEND_TTS_TEXT)"
-            )
+            ps = _windows_tts_script(culture)
             env = dict(os.environ, BIOATTEND_TTS_TEXT=text)
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            subprocess.run(
+            proc = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-                env=env, timeout=15, check=False, creationflags=creationflags,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                env=env, timeout=20, check=False, creationflags=creationflags,
+                capture_output=True, text=True,
             )
+            if proc.returncode != 0:
+                logger.warning("Windows TTS exited %s: %s", proc.returncode, (proc.stderr or "").strip())
+                return False
             return True
         if sys.platform == "darwin":
             subprocess.run(
