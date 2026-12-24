@@ -2,13 +2,29 @@
 {% load app_tags %}
 {% block title %}Monthly register{% endblock %}
 {% block content %}
+<style>@media print { @page { size: A4 landscape; margin: 6mm; } }</style>
 <div class="page-head"><div><h1 class="page-title">Monthly attendance register</h1><div class="text-secondary">{{ first|date:"F Y" }}</div></div>
   <div class="actions no-print">
     <a class="btn btn-light" href="?{% query_replace month=prev_month|date:'Y-m' %}"><i class="bi bi-chevron-left"></i></a>
     <a class="btn btn-light" href="?{% query_replace month=next_month|date:'Y-m' %}"><i class="bi bi-chevron-right"></i></a>
     <button type="button" class="btn btn-outline-secondary" id="togglePunchDetails" aria-pressed="false" title="Toggle a row below each employee showing daily In time, Out time, and Total hours"><i class="bi bi-clock-history me-1"></i><span>Show In / Out &amp; Hours</span></button>
     <button class="btn btn-light" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
-    <a class="btn btn-light" href="?{% query_replace export='xlsx' %}"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+    <div class="btn-group">
+      <button type="button" class="btn btn-light dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+        <i class="bi bi-download me-1"></i>Export
+      </button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        <li><h6 class="dropdown-header">Excel (.xlsx)</h6></li>
+        <li><a class="dropdown-item" href="?{% query_replace export='xlsx_inout' %}"><i class="bi bi-file-earmark-excel text-success me-2"></i>Excel — With In / Out &amp; Hours</a></li>
+        <li><a class="dropdown-item" href="?{% query_replace export='xlsx_daily' %}"><i class="bi bi-table text-success me-2"></i>Excel — Daily In / Out Log</a></li>
+        <li><a class="dropdown-item" href="?{% query_replace export='xlsx' %}"><i class="bi bi-grid-3x3 text-success me-2"></i>Excel — Summary Codes Only</a></li>
+        <li><hr class="dropdown-divider"></li>
+        <li><h6 class="dropdown-header">CSV &amp; PDF</h6></li>
+        <li><a class="dropdown-item" href="?{% query_replace export='csv_inout' %}"><i class="bi bi-filetype-csv me-2"></i>CSV — With In / Out &amp; Hours</a></li>
+        <li><a class="dropdown-item" href="?{% query_replace export='csv' %}"><i class="bi bi-filetype-csv me-2"></i>CSV — Summary Codes Only</a></li>
+        <li><a class="dropdown-item" href="?{% query_replace export='pdf' %}"><i class="bi bi-file-earmark-pdf text-danger me-2"></i>PDF — Monthly Summary</a></li>
+      </ul>
+    </div>
     <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#emailReportModal"><i class="bi bi-envelope me-1"></i>Email</button></div></div>
 <form class="filter-bar row g-2 align-items-end">
   <div class="col-md-2"><input type="month" class="form-control" name="month" value="{{ first|date:'Y-m' }}"></div>

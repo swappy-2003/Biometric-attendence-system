@@ -599,3 +599,70 @@ class ScheduledReportAndFilterTests(TestCase):
         })
         emp.refresh_from_db()
         self.assertEqual(emp.shift, s_night)
+
+    def test_monthly_register_exports(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        shift = Shift.objects.create(name="Day", start_time=dt.time(9, 0), end_time=dt.time(18, 0))
+        emp = Employee.objects.create(device_user_id="920", name="Export Tester", shift=shift)
+        d = dt.date(2026, 12, 10)
+        AttendanceLog.objects.create(
+            employee=emp, device_user_id=emp.device_user_id,
+            punch_time=timezone.make_aware(dt.datetime.combine(d, dt.time(9, 5))),
+            source="manual",
+        )
+        AttendanceLog.objects.create(
+            employee=emp, device_user_id=emp.device_user_id,
+            punch_time=timezone.make_aware(dt.datetime.combine(d, dt.time(18, 15))),
+            source="manual",
+        )
+
+        base_url = reverse("attendance:monthly") + "?month=2026-12"
+        page = self.client.get(base_url)
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "export=xlsx_inout")
+        self.assertContains(page, "export=xlsx_daily")
+        self.assertContains(page, "export=csv_inout")
+        self.assertContains(page, "export=pdf")
+
+        # Excel with In/Out & Hours
+        resp_inout = self.client.get(base_url + "&export=xlsx_inout")
+        self.assertEqual(resp_inout.status_code, 200)
+        self.assertIn("spreadsheetml", resp_inout["Content-Type"])
+        wb = load_workbook(BytesIO(resp_inout.content))
+        ws = wb.active
+        self.assertTrue(ws.sheet_properties.pageSetUpPr.fitToPage)
+        self.assertEqual(ws.page_setup.fitToWidth, 1)
+        self.assertEqual(ws.page_setup.orientation, ws.ORIENTATION_LANDSCAPE)
+        all_vals = [str(cell.value or "") for row in ws.iter_rows() for cell in row]
+        self.assertIn("09:05", all_vals)
+        self.assertIn("18:15", all_vals)
+        self.assertIn("9:10", all_vals)
+
+        # Excel daily log
+        resp_daily = self.client.get(base_url + "&export=xlsx_daily")
+        self.assertEqual(resp_daily.status_code, 200)
+        wb_daily = load_workbook(BytesIO(resp_daily.content))
+        ws_daily = wb_daily.active
+        daily_vals = [str(cell.value or "") for row in ws_daily.iter_rows() for cell in row]
+        self.assertIn("09:05", daily_vals)
+        self.assertIn("18:15", daily_vals)
+
+        # CSV summary & CSV In/Out
+        resp_csv = self.client.get(base_url + "&export=csv")
+        self.assertEqual(resp_csv.status_code, 200)
+        self.assertIn("text/csv", resp_csv["Content-Type"])
+        self.assertIn("Export Tester", resp_csv.content.decode())
+
+        resp_csv_io = self.client.get(base_url + "&export=csv_inout")
+        self.assertEqual(resp_csv_io.status_code, 200)
+        csv_text = resp_csv_io.content.decode()
+        self.assertIn("09:05", csv_text)
+        self.assertIn("18:15", csv_text)
+
+        # PDF summary
+        resp_pdf = self.client.get(base_url + "&export=pdf")
+        self.assertEqual(resp_pdf.status_code, 200)
+        self.assertEqual(resp_pdf["Content-Type"], "application/pdf")
+        self.assertTrue(resp_pdf.content.startswith(b"%PDF-"))

@@ -362,6 +362,45 @@ def daily_report(request):
     })
 
 
+def _monthly_summary_matrix(days, rows):
+    headers = ["Employee ID", "Name", "Department", "Employment type"] + [d.strftime("%d") for d in days] + [
+        "Present", "Absent", "Half day", "OUT missing", "Leave", "Holiday", "Weekly off", "Late", "Worked (h:m)", "Overtime (h:m)"]
+    out = []
+    for e, recs, s in rows:
+        out.append([e.device_user_id, e.name, e.department.name if e.department else "",
+                    e.get_employment_type_display()] + [r.code for r in recs] + [
+            s["present_days"], s.get("A", 0), s.get("HD", 0), s.get("out_missing", 0), s.get("L", 0), s.get("H", 0),
+            s.get("WO", 0), s["late"], s["worked"], s["overtime"]])
+    widths = {2: 26, 3: 16, 4: 16}
+    widths.update({i: 5 for i in range(5, 5 + len(days))})
+    return headers, out, widths
+
+
+def _monthly_inout_matrix(days, rows):
+    summary_headers = [
+        "Present", "Absent", "Half day", "OUT missing", "Leave", "Holiday",
+        "Weekly off", "Late", "Worked (h:m)", "Overtime (h:m)",
+    ]
+    headers = ["Employee ID", "Name", "Department", "Employment type", "Row"] + [d.strftime("%d %a") for d in days] + summary_headers
+    blank_summary = [""] * len(summary_headers)
+    out = []
+    for e, recs, s in rows:
+        dept = e.department.name if e.department else ""
+        emp_type = e.get_employment_type_display()
+        out.append([e.device_user_id, e.name, dept, emp_type, "Status"] + [r.code for r in recs] + [
+            s["present_days"], s.get("A", 0), s.get("HD", 0), s.get("out_missing", 0), s.get("L", 0),
+            s.get("H", 0), s.get("WO", 0), s["late"], s["worked"], s["overtime"],
+        ])
+        out.append(["", "", "", "", "In"] + [fmt_t(r.first_in) for r in recs] + blank_summary)
+        out.append(["", "", "", "", "Out"] + [
+            fmt_t(r.last_out) or ("MISSING" if r.out_missing else "") for r in recs
+        ] + blank_summary)
+        out.append(["", "", "", "", "Hours"] + [r.worked for r in recs] + blank_summary)
+    widths = {1: 12, 2: 24, 3: 16, 4: 16, 5: 8}
+    widths.update({i: 10 for i in range(6, 6 + len(days))})
+    return headers, out, widths
+
+
 @staff_required
 def monthly_register(request):
     first = parse_month(request.GET.get("month"))
@@ -374,22 +413,66 @@ def monthly_register(request):
         recs = [data[e.pk][d] for d in days]
         rows.append((e, recs, summarize(recs)))
     holidays = set(Holiday.objects.filter(date__range=(first, last)).values_list("date", flat=True))
-    if request.GET.get("export") == "xlsx" or (request.method == "POST" and "email_to" in request.POST):
-        headers = ["Employee ID", "Name", "Department", "Employment type"] + [d.strftime("%d") for d in days] + [
-            "Present", "Absent", "Half day", "OUT missing", "Leave", "Holiday", "Weekly off", "Late", "Worked (h:m)", "Overtime (h:m)"]
-        out = []
-        for e, recs, s in rows:
-            out.append([e.device_user_id, e.name, e.department.name if e.department else "",
-                        e.get_employment_type_display()] + [r.code for r in recs] + [
-                s["present_days"], s.get("A", 0), s.get("HD", 0), s.get("out_missing", 0), s.get("L", 0), s.get("H", 0),
-                s.get("WO", 0), s["late"], s["worked"], s["overtime"]])
-        widths = {2: 26, 3: 16, 4: 16}
-        widths.update({i: 5 for i in range(5, 5 + len(days))})
-        resp = xlsx_response(f"register_{first:%Y_%m}", first.strftime("%b %Y"), headers, out,
-                             title=f"Attendance register - {first:%B %Y}", col_widths=widths)
-        if request.method == "POST" and "email_to" in request.POST:
-            return _send_report_email(request, f"Monthly Register - {first:%B %Y}", f"register_{first:%Y_%m}", resp)
-        return resp
+
+    export = request.GET.get("export")
+    is_email = request.method == "POST" and "email_to" in request.POST
+    if export in ("xlsx", "xlsx_inout", "xlsx_daily", "csv", "csv_inout", "pdf") or is_email:
+        fname = f"register_{first:%Y_%m}"
+        sheet_title = first.strftime("%b %Y")
+        if is_email or export == "xlsx":
+            headers, out, widths = _monthly_summary_matrix(days, rows)
+            resp = xlsx_response(fname, sheet_title, headers, out,
+                                 title=f"Attendance register - {first:%B %Y}", col_widths=widths)
+            if is_email:
+                return _send_report_email(request, f"Monthly Register - {first:%B %Y}", fname, resp)
+            return resp
+        if export == "xlsx_inout":
+            headers, out, widths = _monthly_inout_matrix(days, rows)
+            return xlsx_response(f"{fname}_inout", sheet_title, headers, out,
+                                 title=f"Attendance register (In / Out & Hours) - {first:%B %Y}", col_widths=widths)
+        if export == "xlsx_daily":
+            headers = ["Employee ID", "Name", "Department", "Employment type", "Date", "Day", "Shift",
+                       "Status", "In", "Out", "Worked", "Late", "Early leave", "Overtime"]
+            out = []
+            for e, recs, _ in rows:
+                dept = e.department.name if e.department else ""
+                emp_type = e.get_employment_type_display()
+                for r in recs:
+                    out.append([
+                        e.device_user_id, e.name, dept, emp_type,
+                        r.date.isoformat(), r.date.strftime("%a"), r.shift_name,
+                        r.label if r.status else "-",
+                        fmt_t(r.first_in),
+                        fmt_t(r.last_out) or ("MISSING" if r.out_missing else ""),
+                        r.worked,
+                        fmt_minutes(r.late_minutes) if r.is_late else "",
+                        fmt_minutes(r.early_minutes) if r.is_early else "",
+                        r.overtime,
+                    ])
+            return xlsx_response(f"{fname}_daily", sheet_title, headers, out,
+                                 title=f"Daily In/Out Log - {first:%B %Y}",
+                                 col_widths={1: 12, 2: 24, 3: 16, 4: 16, 5: 12, 7: 16, 8: 16})
+        if export == "csv":
+            headers, out, _ = _monthly_summary_matrix(days, rows)
+            return csv_response(fname, headers, out)
+        if export == "csv_inout":
+            headers, out, _ = _monthly_inout_matrix(days, rows)
+            return csv_response(f"{fname}_inout", headers, out)
+        if export == "pdf":
+            headers = ["ID", "Name", "Dept", "P", "A", "HD", "L", "H", "WO", "Late", "No OUT", "Hours", "OT"]
+            out = [
+                [e.device_user_id, e.name, e.department.name if e.department else "",
+                 s["present_days"], s.get("A", 0), s.get("HD", 0), s.get("L", 0), s.get("H", 0),
+                 s.get("WO", 0), s["late"], s.get("out_missing", 0), s["worked"], s["overtime"]]
+                for e, _, s in rows
+            ]
+            return pdf_table_response(
+                fname,
+                f"Monthly Attendance Summary - {first:%B %Y}",
+                f"{len(rows)} employee(s)",
+                headers, out,
+                col_widths=[10, 24, 18, 6, 6, 6, 6, 6, 6, 7, 8, 10, 10],
+            )
     prev_month = (first - dt.timedelta(days=1)).replace(day=1)
     next_month = last + dt.timedelta(days=1)
     return render(request, "attendance/monthly_register.html", {

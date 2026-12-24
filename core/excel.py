@@ -36,6 +36,12 @@ def xlsx_response(filename, sheet_title, headers, rows, title=None, col_widths=N
         width = (col_widths or {}).get(col) or max(8, min(40, len(str(h)) + 4))
         ws.column_dimensions[get_column_letter(col)].width = width
     ws.freeze_panes = ws.cell(row=start_row + 1, column=1)
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    if len(headers) > 8:
+        ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+        ws.page_setup.paperSize = ws.PAPERSIZE_A4
     resp = HttpResponse(content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     resp["Content-Disposition"] = f'attachment; filename="{filename}.xlsx"'
     wb.save(resp)

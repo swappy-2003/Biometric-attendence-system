@@ -139,6 +139,14 @@ body { background: #f4f6f2; color: var(--ink); font-size: .925rem; }
 @media print {
   .app-sidebar, .app-topbar, .no-print, .filter-bar { display: none !important; }
   .app-main { margin: 0; } .app-content { padding: 0; } body { background: #fff; }
+  .card { border: none !important; box-shadow: none !important; }
+  .table-responsive { overflow: visible !important; }
+  .register { width: 100% !important; table-layout: fixed; font-size: 6.2pt !important; }
+  .register th, .register td { padding: 2px 1px !important; }
+  .register th.name, .register td.name { position: static !important; width: 95px !important; max-width: 95px !important; overflow: hidden; text-overflow: ellipsis; }
+  .register .st { min-width: 0 !important; padding: 1px 2px !important; font-size: 5.8pt !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .register .punch-detail-row div, .register .punch-detail-row span { font-size: 5pt !important; }
+  .register tr { break-inside: avoid; page-break-inside: avoid; }
 }
 
 /* ---- fingerprint registration dialog ---- */
