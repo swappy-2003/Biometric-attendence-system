@@ -3,7 +3,7 @@ from collections import Counter
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count, Max
+from django.db.models import Count, Max, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -760,10 +760,63 @@ def send_celebration_wish(request):
 def activity_log(request):
     qs = ActivityLog.objects.select_related("user")
     q = request.GET.get("q", "").strip()
+    user_filter = request.GET.get("user", "").strip()
+    action_filter = request.GET.get("action", "").strip()
+    target_filter = request.GET.get("target", "").strip()
+    date_from = request.GET.get("from", "").strip()
+    date_to = request.GET.get("to", "").strip()
+
     if q:
-        qs = qs.filter(action__icontains=q) | qs.filter(target__icontains=q)
+        qs = qs.filter(
+            Q(action__icontains=q)
+            | Q(target__icontains=q)
+            | Q(details__icontains=q)
+            | Q(user__username__icontains=q)
+            | Q(user__first_name__icontains=q)
+            | Q(user__last_name__icontains=q)
+            | Q(ip_address__icontains=q)
+        )
+    if user_filter == "system":
+        qs = qs.filter(user__isnull=True)
+    elif user_filter.isdigit():
+        qs = qs.filter(user_id=int(user_filter))
+    if action_filter:
+        qs = qs.filter(action=action_filter)
+    if target_filter:
+        qs = qs.filter(target__icontains=target_filter)
+    if date_from:
+        try:
+            qs = qs.filter(created_at__date__gte=dt.date.fromisoformat(date_from))
+        except ValueError:
+            date_from = ""
+    if date_to:
+        try:
+            qs = qs.filter(created_at__date__lte=dt.date.fromisoformat(date_to))
+        except ValueError:
+            date_to = ""
+
+    users = (
+        ActivityLog.objects.exclude(user__isnull=True)
+        .values("user_id", "user__username", "user__first_name", "user__last_name")
+        .distinct()
+        .order_by("user__username")
+    )
+    actions = ActivityLog.objects.values_list("action", flat=True).distinct().order_by("action")
+    has_filters = any([q, user_filter, action_filter, target_filter, date_from, date_to])
+
     page = paginate(request, qs, 50)
-    return render(request, "core/activity_log.html", {"page": page, "q": q})
+    return render(request, "core/activity_log.html", {
+        "page": page,
+        "q": q,
+        "user_filter": user_filter,
+        "action_filter": action_filter,
+        "target_filter": target_filter,
+        "date_from": date_from,
+        "date_to": date_to,
+        "users": users,
+        "actions": actions,
+        "has_filters": has_filters,
+    })
 
 
 def healthz(request):

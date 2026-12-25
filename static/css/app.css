@@ -258,6 +258,15 @@ body { background: #f4f6f2; color: var(--ink); font-size: .925rem; }
 /* Confirmation dialog (static/js/app.js showConfirm) - above everything, including other dialogs */
 .confirm-dialog .modal { z-index: 2010; }
 .confirm-dialog .modal-backdrop { z-index: 2000; }
+
+/* Searchable select dropdown (static/js/app.js) */
+.searchable-select { position: relative; }
+.searchable-select-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; inset: 0 auto auto 0; }
+.searchable-select-btn { padding-right: 2.25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.searchable-select-menu { max-width: 100%; z-index: 1060; }
+.searchable-select-list { max-height: 240px; overflow-y: auto; }
+.searchable-select-list .dropdown-item.active,
+.searchable-select-list .dropdown-item:active { background-color: var(--brand); color: #fff; }
 .confirm-dialog .modal-body { white-space: pre-line; }
 .confirm-dialog .modal-content { box-shadow: 0 1rem 3rem rgba(0, 0, 0, .25); }
 body.confirm-open { overflow: hidden; }

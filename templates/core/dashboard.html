@@ -78,8 +78,8 @@
     <div><div class="value" data-count="absent">{{ counts.absent|default:0 }}</div><div class="label">{{ "Not punched / absent"|tr:lang }}</div></div></div></a></div>
   <div class="col-6 col-xl"><a class="text-decoration-none text-reset" href="{% url 'attendance:daily' %}?status=late{% if filter_dept %}&department={{ filter_dept }}{% endif %}{% if filter_emp_type %}&employment_type={{ filter_emp_type }}{% endif %}"><div class="card stat-card"><div class="icon bg-soft-warning"><i class="bi bi-alarm"></i></div>
     <div><div class="value" data-count="late">{{ counts.late|default:0 }}</div><div class="label">{{ "Late today"|tr:lang }}</div></div></div></a></div>
-  <div class="col-6 col-xl"><div class="card stat-card"><div class="icon bg-soft-info"><i class="bi bi-airplane"></i></div>
-    <div><div class="value" data-count="leave">{{ counts.leave|default:0 }}</div><div class="label">{{ "On leave"|tr:lang }}</div></div></div></div>
+  <div class="col-6 col-xl"><a class="text-decoration-none text-reset" href="{% url 'attendance:daily' %}?status=L{% if filter_dept %}&department={{ filter_dept }}{% endif %}{% if filter_emp_type %}&employment_type={{ filter_emp_type }}{% endif %}"><div class="card stat-card"><div class="icon bg-soft-info"><i class="bi bi-airplane"></i></div>
+    <div><div class="value" data-count="leave">{{ counts.leave|default:0 }}</div><div class="label">{{ "On leave"|tr:lang }}</div></div></div></a></div>
 </div>
 
 <div class="row g-3">

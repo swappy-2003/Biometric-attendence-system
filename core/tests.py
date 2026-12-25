@@ -634,3 +634,93 @@ class DashboardCelebrationsTests(TestCase):
         self.assertIn("Windows.Media.SpeechSynthesis.SpeechSynthesizer", ps_mr)
         self.assertIn("'mr-IN', 'hi-IN', 'en-IN'", ps_mr)
         self.assertIn("System.Speech.Synthesis.SpeechSynthesizer", ps_mr)
+
+
+class ActivityLogFilterTests(TestCase):
+    def setUp(self):
+        from .models import ActivityLog
+
+        User = get_user_model()
+        self.admin = User.objects.create_superuser("admin1", "", "pw123456")
+        self.hr = User.objects.create_user("hr_riya", "", "pw123456", first_name="Riya", last_name="Sen", is_staff=True)
+        self.client.force_login(self.admin)
+
+        today = timezone.localdate()
+        yesterday = today - dt.timedelta(days=1)
+
+        self.log1 = ActivityLog.objects.create(
+            user=self.hr,
+            action="Employee updated",
+            target="Asha Verma (101)",
+            details="Changed department to Finance",
+            ip_address="192.168.1.50",
+        )
+        self.log2 = ActivityLog.objects.create(
+            user=self.admin,
+            action="Leave approved",
+            target="Rahul Nair (102)",
+            details="Annual leave for 2 days",
+            ip_address="10.0.0.15",
+        )
+        self.log3 = ActivityLog.objects.create(
+            user=None,
+            action="Auto birthday wish sent",
+            target="Meera Pillai (103)",
+            details="emp:3:birthday:2026-12-25",
+            ip_address=None,
+        )
+        # Backdate log2 to yesterday
+        ActivityLog.objects.filter(pk=self.log2.pk).update(
+            created_at=timezone.make_aware(dt.datetime.combine(yesterday, dt.time(10, 0)))
+        )
+        self.today = today
+        self.yesterday = yesterday
+
+    def test_search_across_fields(self):
+        url = reverse("activity_log")
+        # Search by details
+        resp = self.client.get(url, {"q": "Finance"})
+        self.assertEqual([a.pk for a in resp.context["page"]], [self.log1.pk])
+        # Search by user first name
+        resp = self.client.get(url, {"q": "Riya"})
+        self.assertEqual([a.pk for a in resp.context["page"]], [self.log1.pk])
+        # Search by IP
+        resp = self.client.get(url, {"q": "10.0.0.15"})
+        self.assertEqual([a.pk for a in resp.context["page"]], [self.log2.pk])
+
+    def test_who_what_record_and_date_filters(self):
+        url = reverse("activity_log")
+        # Filter by user (who)
+        resp = self.client.get(url, {"user": str(self.hr.pk)})
+        self.assertEqual([a.pk for a in resp.context["page"]], [self.log1.pk])
+        self.assertContains(resp, "Clear")
+
+        # Filter by system user
+        resp = self.client.get(url, {"user": "system"})
+        self.assertEqual([a.pk for a in resp.context["page"]], [self.log3.pk])
+
+        # Filter by action (what)
+        resp = self.client.get(url, {"action": "Leave approved"})
+        self.assertEqual([a.pk for a in resp.context["page"]], [self.log2.pk])
+
+        # Filter by target (record)
+        resp = self.client.get(url, {"target": "Meera"})
+        self.assertEqual([a.pk for a in resp.context["page"]], [self.log3.pk])
+
+        # Filter by date range
+        resp = self.client.get(url, {"from": self.today.isoformat(), "to": self.today.isoformat()})
+        self.assertEqual({a.pk for a in resp.context["page"]}, {self.log1.pk, self.log3.pk})
+
+        # Invalid dates are safely ignored
+        resp = self.client.get(url, {"from": "not-a-date", "to": "bad"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(resp.context["page"]), 3)
+
+    def test_searchable_employee_select_attr_on_forms(self):
+        from employees.forms import CompanyAssetForm
+        from payroll.forms import EmployeeLoanForm
+
+        asset_form = CompanyAssetForm()
+        self.assertEqual(asset_form.fields["assigned_to"].widget.attrs.get("data-searchable"), "true")
+        loan_form = EmployeeLoanForm()
+        self.assertEqual(loan_form.fields["employee"].widget.attrs.get("data-searchable"), "true")

@@ -3,12 +3,56 @@
 {% block title %}Activity log{% endblock %}
 {% block content %}
 <div class="page-head"><h1 class="page-title">Activity log</h1></div>
-<form class="filter-bar row g-2"><div class="col-md-4"><input class="form-control" name="q" value="{{ q }}" placeholder="Search action or target"></div>
-  <div class="col-auto"><button class="btn btn-outline-primary">Search</button></div></form>
+<form method="get" class="filter-bar row g-2 align-items-end">
+  <div class="col-md-3">
+    <label class="form-label small mb-0">Search</label>
+    <input class="form-control" name="q" value="{{ q }}" placeholder="Action, record, details, user, IP">
+  </div>
+  <div class="col-6 col-md-2">
+    <label class="form-label small mb-0">User (who)</label>
+    <select class="form-select" name="user" aria-label="Filter by user">
+      <option value="">All users</option>
+      <option value="system" {% if user_filter == "system" %}selected{% endif %}>System</option>
+      {% for u in users %}
+        <option value="{{ u.user_id }}" {% if user_filter == u.user_id|stringformat:"s" %}selected{% endif %}>
+          {{ u.user__username }}{% if u.user__first_name or u.user__last_name %} ({{ u.user__first_name }} {{ u.user__last_name }}){% endif %}
+        </option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-6 col-md-2">
+    <label class="form-label small mb-0">Action (what)</label>
+    <select class="form-select" name="action" aria-label="Filter by action">
+      <option value="">All actions</option>
+      {% for act in actions %}
+        <option value="{{ act }}" {% if action_filter == act %}selected{% endif %}>{{ act }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-md-2">
+    <label class="form-label small mb-0">Record</label>
+    <input class="form-control" name="target" value="{{ target_filter }}" placeholder="Employee, device, etc.">
+  </div>
+  <div class="col-6 col-md-auto">
+    <label class="form-label small mb-0">From</label>
+    <input type="date" class="form-control" name="from" value="{{ date_from }}">
+  </div>
+  <div class="col-6 col-md-auto">
+    <label class="form-label small mb-0">To</label>
+    <input type="date" class="form-control" name="to" value="{{ date_to }}">
+  </div>
+  <div class="col-auto d-flex gap-2">
+    <button class="btn btn-outline-primary"><i class="bi bi-funnel me-1"></i>Filter</button>
+    {% if has_filters %}
+      <a class="btn btn-light" href="{% url 'activity_log' %}">Clear</a>
+    {% endif %}
+  </div>
+</form>
+{% with top=1 %}{% include "partials/pagination.html" %}{% endwith %}
 <div class="card"><div class="table-responsive"><table class="table table-sm table-hover mb-0">
 <thead><tr><th>When</th><th>User</th><th>Action</th><th>Target</th><th>Details</th><th>IP</th></tr></thead>
 <tbody>{% for a in page %}<tr><td class="text-nowrap">{{ a.created_at|dtime:"d M Y" }}</td><td>{{ a.user|default:"system" }}</td>
-<td>{{ a.action }}</td><td>{{ a.target }}</td><td class="small text-secondary">{{ a.details|truncatechars:120 }}</td><td class="small">{{ a.ip_address|default:"" }}</td></tr>
-{% empty %}<tr><td colspan="6"><div class="empty-state">No activity yet.</div></td></tr>{% endfor %}</tbody></table></div></div>
+<td>{{ a.action }}</td><td>{{ a.target }}</td><td class="small text-secondary" title="{{ a.details }}">{{ a.details|truncatechars:120 }}</td><td class="small">{{ a.ip_address|default:"" }}</td></tr>
+{% empty %}<tr><td colspan="6"><div class="empty-state">{% if has_filters %}No matching activity found.{% else %}No activity yet.{% endif %}</div></td></tr>{% endfor %}</tbody></table></div></div>
 {% include "partials/pagination.html" %}
 {% endblock %}

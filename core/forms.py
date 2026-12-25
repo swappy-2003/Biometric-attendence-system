@@ -11,9 +11,11 @@ _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 class BootstrapMixin:
     """Adds Bootstrap 5 classes to every widget."""
 
+    SEARCHABLE_FIELD_NAMES = {"employee", "assigned_to", "reviewer", "manager", "user"}
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        for field in self.fields.values():
+        for name, field in self.fields.items():
             w = field.widget
             if isinstance(w, (forms.CheckboxInput,)):
                 w.attrs.setdefault("class", "form-check-input")
@@ -21,6 +23,13 @@ class BootstrapMixin:
                 pass
             elif isinstance(w, (forms.Select, forms.SelectMultiple)):
                 w.attrs.setdefault("class", "form-select")
+                if not isinstance(w, forms.SelectMultiple):
+                    qs_model = getattr(getattr(field, "queryset", None), "model", None)
+                    model_name = getattr(qs_model, "__name__", "")
+                    if name in self.SEARCHABLE_FIELD_NAMES or model_name in {"Employee", "User"}:
+                        w.attrs.setdefault("data-searchable", "true")
+                        label = (field.label or name.replace("_", " ")).lower()
+                        w.attrs.setdefault("data-search-placeholder", f"Search {label}…")
             else:
                 w.attrs.setdefault("class", "form-control")
 
