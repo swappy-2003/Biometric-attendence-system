@@ -2,8 +2,22 @@
 {% load app_tags %}
 {% block title %}My dashboard{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1 class="page-title">Hello, {{ employee.name }}</h1>
-  <div class="text-secondary">ID {{ employee.device_user_id }} · {{ employee.department|default:"" }} · Shift {{ employee.shift_label }}</div></div></div>
+<div class="page-head">
+  <div class="d-flex align-items-center gap-3">
+    <div class="rounded-circle overflow-hidden d-grid flex-shrink-0 border bg-light text-secondary" style="width:68px;height:68px;place-items:center">
+      {% if employee.photo_url %}
+        <img src="{{ employee.photo_url }}" alt="{{ employee.name }}" style="width:100%;height:100%;object-fit:cover">
+      {% else %}
+        <i class="bi bi-person fs-2"></i>
+      {% endif %}
+    </div>
+    <div><h1 class="page-title">Hello, {{ employee.name }}</h1>
+      <div class="text-secondary">ID {{ employee.device_user_id }} · {{ employee.department|default:"" }} · Shift {{ employee.shift_label }}</div></div>
+  </div>
+  <div class="actions">
+    <a class="btn btn-outline-primary" href="{% url 'selfservice:profile' %}"><i class="bi bi-person-circle me-1"></i>My profile &amp; docs</a>
+  </div>
+</div>
 <div class="row g-3 mb-3">
   <div class="col-md-4"><div class="card stat-card"><div class="icon bg-soft-{{ today_rec.css }}"><i class="bi bi-calendar-check"></i></div>
     <div><div class="value fs-5">{{ today_rec.label }}</div><div class="label">Today{% if today_rec.first_in %} · in {{ today_rec.first_in|hm }}{% endif %}{% if today_rec.last_out %} · out {{ today_rec.last_out|hm }}{% endif %}</div></div></div></div>

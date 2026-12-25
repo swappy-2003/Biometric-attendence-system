@@ -28,6 +28,53 @@ class SystemSetting(models.Model):
         "Show company logo on payslips", default=True,
         help_text="Print the uploaded company logo in payslip headers and PDFs.",
     )
+    PAYSLIP_STYLE_CLASSIC = "classic"
+    PAYSLIP_STYLE_MODERN = "modern"
+    PAYSLIP_STYLE_COMPACT = "compact"
+    PAYSLIP_STYLE_CHOICES = [
+        (PAYSLIP_STYLE_CLASSIC, "Classic Branded (Filled accent header & net pay banner)"),
+        (PAYSLIP_STYLE_MODERN, "Modern Clean (White header with accent bar & subtle net pay box)"),
+        (PAYSLIP_STYLE_COMPACT, "Compact Monochrome (Ink-friendly black & white layout)"),
+    ]
+    payslip_style = models.CharField(
+        "Payslip layout style", max_length=16, choices=PAYSLIP_STYLE_CHOICES, default=PAYSLIP_STYLE_CLASSIC,
+    )
+    payslip_title = models.CharField(
+        "Payslip heading", max_length=60, default="PAY SLIP",
+        help_text="Heading printed in the payslip header (e.g. PAY SLIP, SALARY SLIP).",
+    )
+    payslip_accent_color = models.CharField(
+        "Payslip accent color", max_length=7, blank=True, default="",
+        help_text="Optional hex color (e.g. #1e40af). Leave blank to use the portal theme color.",
+    )
+    payslip_currency_label = models.CharField(
+        "Currency label", max_length=10, default="RS.",
+        help_text="Prefix shown on rounded net pay (e.g. RS., INR, USD).",
+    )
+    payslip_show_bank_details = models.BooleanField(
+        "Show bank, PF & PAN details", default=True,
+        help_text="Include employee bank account, PF/UAN, and PAN in the payslip header box.",
+    )
+    payslip_show_leave_summary = models.BooleanField(
+        "Show attendance & leave breakdown", default=True,
+        help_text="Include Basic, D.A., worked days, CL/SL/PL/ML, absent, and extra hours strip.",
+    )
+    payslip_show_ytd = models.BooleanField(
+        "Show Year-to-Date (YTD) summary", default=True,
+        help_text="Show FY gross, deductions, PF, TDS, and net paid summary on the web/print payslip.",
+    )
+    payslip_show_amount_in_words = models.BooleanField(
+        "Show net pay in words", default=True,
+        help_text="Print the net pay amount in words inside the net pay box.",
+    )
+    payslip_show_signature = models.BooleanField(
+        "Show signature & signatory block", default=True,
+        help_text="Include the authorized signature image and signatory title at the bottom.",
+    )
+    payslip_footer_note = models.CharField(
+        "Footer note / disclaimer", max_length=240, blank=True, default="",
+        help_text="Optional note at the bottom of every payslip (e.g. Computer-generated payslip).",
+    )
     company_signature = models.BinaryField(null=True, blank=True, editable=False)
     company_signature_type = models.CharField(max_length=50, blank=True, editable=False)
     company_signature_updated_at = models.DateTimeField(null=True, blank=True, editable=False)

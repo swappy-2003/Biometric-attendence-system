@@ -89,6 +89,30 @@ class EmployeeForm(BootstrapMixin, forms.ModelForm):
         return name
 
 
+class SelfServiceProfileForm(BootstrapMixin, forms.ModelForm):
+    photo_upload = forms.FileField(
+        label="Profile photo",
+        required=False,
+        widget=forms.ClearableFileInput(attrs={"accept": "image/png,image/jpeg,image/webp,image/gif"}),
+        help_text="PNG, JPG, WebP or GIF (max 1 MB).",
+    )
+    clear_photo = forms.BooleanField(label="Remove current photo", required=False)
+
+    class Meta:
+        model = Employee
+        fields = [
+            "email", "phone", "birthday", "gender",
+            "emergency_contact_name", "emergency_contact_phone", "address",
+        ]
+        widgets = {
+            "birthday": forms.DateInput(attrs={"type": "date"}),
+            "address": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def clean_photo_upload(self):
+        return validate_uploaded_image(self.cleaned_data.get("photo_upload"), label="Photo")
+
+
 def suggest_next_user_id():
     numbers = [int(x) for x in Employee.objects.values_list("device_user_id", flat=True) if x.isdigit()]
     return str(max(numbers, default=0) + 1)

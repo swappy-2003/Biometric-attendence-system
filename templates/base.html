@@ -116,6 +116,7 @@
   <a class="nav-link {% if url == 'payslips' %}active{% endif %}" href="{% url 'selfservice:payslips' %}"><i class="bi bi-file-earmark-text"></i>{{ "My payslips"|tr:lang }}</a>
   <a class="nav-link {% if url == 'expenses' %}active{% endif %}" href="{% url 'selfservice:expenses' %}"><i class="bi bi-receipt"></i>{{ "My expenses"|tr:lang }}</a>
   <a class="nav-link {% if url == 'records' %}active{% endif %}" href="{% url 'selfservice:records' %}"><i class="bi bi-folder-check"></i>{{ "My letters & assets"|tr:lang }}</a>
+  <a class="nav-link {% if url == 'profile' %}active{% endif %}" href="{% url 'selfservice:profile' %}"><i class="bi bi-person-circle"></i>{{ "My profile & docs"|tr:lang }}</a>
   <a class="nav-link {% if url == 'helpdesk' %}active{% endif %}" href="{% url 'selfservice:helpdesk' %}"><i class="bi bi-life-preserver"></i>{{ "Helpdesk"|tr:lang }}</a>
 </aside>
 <script>

@@ -457,6 +457,20 @@ def sample_payslip(request):
 
 
 @staff_required
+def payslip_template(request):
+    from core.models import SystemSetting
+    from .forms import PayslipTemplateForm
+    s = SystemSetting.get()
+    form = PayslipTemplateForm(request.POST or None, instance=s)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        ActivityLog.log(request, "Payslip template updated", s.payslip_style, s.payslip_title)
+        messages.success(request, "Payslip template settings saved.")
+        return redirect("payroll:payslip_template")
+    return render(request, "payroll/payslip_template.html", {"form": form, "settings_obj": s})
+
+
+@staff_required
 def run_bulk_payslips_zip(request, pk):
     run = get_object_or_404(PayrollRun, pk=pk)
     payslips = list(run.payslips.select_related("employee", "employee__department", "employee__designation"))

@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Payslip template{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Payslip template</h1>
+    <div class="text-secondary">Customize the layout, colors, visible sections, and footer note for all web &amp; PDF payslips.</div></div>
+  <div class="actions">
+    <a class="btn btn-light" href="{% url 'payroll:run_list' %}">Back to payroll</a>
+    <a class="btn btn-outline-primary" href="{% url 'payroll:sample_payslip' %}"><i class="bi bi-eye me-1"></i>Preview sample</a>
+    <a class="btn btn-primary" href="{% url 'payroll:sample_payslip' %}?format=pdf"><i class="bi bi-file-earmark-pdf me-1"></i>Sample PDF</a>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header"><i class="bi bi-palette me-1"></i>Template settings</div>
+      <div class="card-body">
+        <form method="post">{% csrf_token %}
+          <div class="row g-3">
+            {% for field in form %}
+              {% if field.field.widget.input_type == "checkbox" %}
+                <div class="col-md-6">
+                  <div class="form-check mt-1">
+                    {{ field }}
+                    <label class="form-check-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                  </div>
+                </div>
+              {% else %}
+                <div class="{% if field.name == 'payslip_footer_note' or field.name == 'payslip_style' %}col-12{% else %}col-md-6{% endif %}">
+                  <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                  {{ field }}
+                  {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                  {% if field.errors %}<div class="text-danger small mt-1">{{ field.errors|join:", " }}</div>{% endif %}
+                </div>
+              {% endif %}
+            {% endfor %}
+          </div>
+          <div class="mt-4 d-flex gap-2">
+            <button type="submit" class="btn btn-primary"><i class="bi bi-check2 me-1"></i>Save template</button>
+            <a class="btn btn-outline-secondary" href="{% url 'payroll:sample_payslip' %}">Preview sample payslip</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card mb-3">
+      <div class="card-header"><i class="bi bi-info-circle me-1"></i>Tips</div>
+      <div class="card-body small text-secondary">
+        <p class="mb-2"><strong>Layout styles:</strong></p>
+        <ul class="ps-3 mb-2">
+          <li><strong>Classic Branded:</strong> Full accent header &amp; net pay banner.</li>
+          <li><strong>Modern Clean:</strong> White header with an accent top border &amp; light tinted net pay box.</li>
+          <li><strong>Compact Monochrome:</strong> Ink-friendly black &amp; white layout for laser printing.</li>
+        </ul>
+        <p class="mb-0">Company name, logo, and signature image can be updated anytime under <a href="{% url 'settings' %}">Settings</a>.</p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

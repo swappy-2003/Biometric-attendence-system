@@ -3,6 +3,7 @@ import datetime as dt
 
 from django.contrib import messages
 from django.db.models import Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path
 from django.utils import timezone
@@ -202,6 +203,80 @@ def my_helpdesk(request):
     })
 
 
+@employee_required
+def my_profile(request):
+    from core.models import ActivityLog
+    from employees.forms import EmployeeDocumentForm, SelfServiceProfileForm
+    emp = request.employee
+    action = request.POST.get("action") if request.method == "POST" else None
+    profile_form = SelfServiceProfileForm(
+        request.POST if action == "update_profile" else None,
+        request.FILES if action == "update_profile" else None,
+        instance=emp,
+    )
+    doc_form = EmployeeDocumentForm(
+        request.POST if action == "upload_document" else None,
+        request.FILES if action == "upload_document" else None,
+    )
+    if request.method == "POST":
+        if action == "update_profile" and profile_form.is_valid():
+            emp = profile_form.save(commit=False)
+            if profile_form.cleaned_data.get("clear_photo"):
+                emp.photo = None
+                emp.photo_type = ""
+                emp.photo_updated_at = timezone.now()
+            elif profile_form.cleaned_data.get("photo_upload"):
+                raw_bytes, mime = profile_form.cleaned_data["photo_upload"]
+                emp.photo = raw_bytes
+                emp.photo_type = mime
+                emp.photo_updated_at = timezone.now()
+            emp.save()
+            ActivityLog.log(request, "Self-service profile updated", emp)
+            messages.success(request, "Profile updated.")
+            return redirect("selfservice:profile")
+        if action == "upload_document" and doc_form.is_valid():
+            doc = doc_form.save(commit=False)
+            fname, raw, mime = doc_form.cleaned_data["upload"]
+            doc.employee = emp
+            doc.file_name = fname[:160]
+            doc.file_data = raw
+            doc.content_type = mime
+            doc.uploaded_by = request.user
+            doc.save()
+            ActivityLog.log(request, "Document uploaded", emp, doc.title)
+            messages.success(request, f"Uploaded '{doc.title}'.")
+            return redirect("selfservice:profile")
+    return render(request, "selfservice/profile.html", {
+        "employee": emp,
+        "profile_form": profile_form,
+        "doc_form": doc_form,
+        "documents": emp.documents.all(),
+    })
+
+
+@employee_required
+def my_document_download(request, pk):
+    from employees.models import EmployeeDocument
+    doc = get_object_or_404(EmployeeDocument, pk=pk, employee=request.employee)
+    resp = HttpResponse(bytes(doc.file_data), content_type=doc.content_type)
+    resp["Content-Disposition"] = f'attachment; filename="{doc.file_name}"'
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@employee_required
+@require_POST
+def my_document_delete(request, pk):
+    from core.models import ActivityLog
+    from employees.models import EmployeeDocument
+    doc = get_object_or_404(EmployeeDocument, pk=pk, employee=request.employee)
+    title = doc.title
+    doc.delete()
+    ActivityLog.log(request, "Document deleted", request.employee, title)
+    messages.success(request, f"Deleted '{title}'.")
+    return redirect("selfservice:profile")
+
+
 app_name = "selfservice"
 urlpatterns = [
     path("", home, name="home"),
@@ -215,4 +290,7 @@ urlpatterns = [
     path("records/", my_records, name="records"),
     path("letters/<int:pk>/pdf/", my_letter_pdf, name="letter_pdf"),
     path("helpdesk/", my_helpdesk, name="helpdesk"),
+    path("profile/", my_profile, name="profile"),
+    path("documents/<int:pk>/download/", my_document_download, name="document_download"),
+    path("documents/<int:pk>/delete/", my_document_delete, name="document_delete"),
 ]

@@ -385,6 +385,39 @@ class PayrollEngineAndViewsTests(TestCase):
         self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
         self.assertTrue(pdf_resp.content.startswith(b"%PDF-1.4"))
 
+    def test_payslip_template_customization(self):
+        from core.models import SystemSetting
+
+        self.assertEqual(self.client.get(reverse("payroll:payslip_template")).status_code, 200)
+        for style in ("classic", "modern", "compact"):
+            resp = self.client.post(reverse("payroll:payslip_template"), {
+                "payslip_style": style,
+                "payslip_title": "SALARY SLIP",
+                "payslip_accent_color": "#1e40af",
+                "payslip_currency_label": "INR",
+                "signatory_title": "Finance Director",
+                "payslip_footer_note": "Computer-generated payslip.",
+            })
+            self.assertEqual(resp.status_code, 302)
+            s = SystemSetting.get()
+            self.assertEqual(s.payslip_style, style)
+            self.assertEqual(s.payslip_title, "SALARY SLIP")
+            self.assertEqual(s.payslip_currency_label, "INR")
+            self.assertFalse(s.payslip_show_bank_details)
+            self.assertFalse(s.payslip_show_leave_summary)
+
+            html_resp = self.client.get(reverse("payroll:sample_payslip"))
+            self.assertContains(html_resp, "SALARY SLIP")
+            self.assertContains(html_resp, "PAY ROUNDED INR")
+            self.assertContains(html_resp, "Computer-generated payslip.")
+            self.assertNotContains(html_resp, "PF / PAN:")
+
+            pdf_resp = self.client.get(reverse("payroll:sample_payslip"), {"format": "pdf"})
+            self.assertEqual(pdf_resp.status_code, 200)
+            self.assertTrue(pdf_resp.content.startswith(b"%PDF-1.4"))
+            self.assertIn(b"SALARY SLIP", pdf_resp.content)
+            self.assertIn(b"PAY ROUNDED INR", pdf_resp.content)
+
     def test_statutory_exports_pf_esi_pt(self):
         self.emp.uan_number = "100123456789"
         self.emp.esi_number = "3112345678"

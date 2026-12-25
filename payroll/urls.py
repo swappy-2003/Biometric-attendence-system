@@ -6,6 +6,7 @@ app_name = "payroll"
 
 urlpatterns = [
     path("", views.run_list, name="run_list"),
+    path("template/", views.payslip_template, name="payslip_template"),
     path("sample-payslip/", views.sample_payslip, name="sample_payslip"),
     path("runs/<int:pk>/", views.run_detail, name="run_detail"),
     path("runs/<int:pk>/action/", views.run_action, name="run_action"),

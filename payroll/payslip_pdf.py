@@ -59,9 +59,13 @@ def _item_amount(line_items, code):
 
 
 def build_payslip_pdf_bytes(payslip):
-    """Build a structured, branded A4 PDF payslip with logo, leave breakdown, and signature."""
+    """Build a structured, branded A4 PDF payslip respecting SystemSetting template options."""
     s = SystemSetting.get()
-    r, g, b = _hex_to_rgb_floats(s.theme_color)
+    style = getattr(s, "payslip_style", "classic") or "classic"
+    if style == "compact":
+        r, g, b = 0.18, 0.18, 0.18
+    else:
+        r, g, b = _hex_to_rgb_floats(s.payslip_accent_color or s.theme_color)
     emp = payslip.employee
     run = payslip.run
     page_w, page_h = 595, 842
@@ -69,13 +73,25 @@ def build_payslip_pdf_bytes(payslip):
     usable_w = page_w - margin * 2
 
     logo_xobj = pdf_image_xobject(s.company_logo, s.company_logo_type) if s.show_logo_on_payslip else None
-    sign_xobj = pdf_image_xobject(s.company_signature, s.company_signature_type)
+    sign_xobj = pdf_image_xobject(s.company_signature, s.company_signature_type) if s.payslip_show_signature else None
 
     cmds = []
     # Top brand header box
     header_h = 62
     header_y = page_h - 32 - header_h
-    cmds.append(f"{r:.3f} {g:.3f} {b:.3f} rg {margin} {header_y} {usable_w} {header_h} re f 0 0 0 rg")
+    title_text = (s.payslip_title or "PAY SLIP").strip().upper()
+    header_sub = f"{title_text}  |  {run.month:%B %Y}".upper()
+
+    if style == "classic":
+        cmds.append(f"{r:.3f} {g:.3f} {b:.3f} rg {margin} {header_y} {usable_w} {header_h} re f 0 0 0 rg")
+        hdr_fg = "1 1 1 rg"
+    elif style == "modern":
+        cmds.append(f"0.98 0.99 0.98 rg {margin} {header_y} {usable_w} {header_h} re f 0.85 0.87 0.85 RG 0.6 w {margin} {header_y} {usable_w} {header_h} re S 0 0 0 RG")
+        cmds.append(f"{r:.3f} {g:.3f} {b:.3f} rg {margin} {header_y + header_h - 4} {usable_w} 4 re f 0 0 0 rg")
+        hdr_fg = "0.10 0.12 0.10 rg"
+    else:  # compact
+        cmds.append(f"1 1 1 rg {margin} {header_y} {usable_w} {header_h} re f 0.25 0.25 0.25 RG 0.8 w {margin} {header_y} {usable_w} {header_h} re S 0 0 0 RG")
+        hdr_fg = "0.10 0.10 0.10 rg"
 
     text_x = margin + 14
     if logo_xobj:
@@ -89,14 +105,16 @@ def build_payslip_pdf_bytes(payslip):
         cmds.append(f"q {dw:.2f} 0 0 {dh:.2f} {ix:.2f} {iy:.2f} cm /ImLogo Do Q")
         text_x = margin + 64
 
-    cmds.append(f"1 1 1 rg BT /F2 13.5 Tf {text_x} {header_y + 40} Td ({_pdf_escape(s.company_name.upper())}) Tj ET 0 0 0 rg")
+    cmds.append(f"{hdr_fg} BT /F2 13.5 Tf {text_x} {header_y + 40} Td ({_pdf_escape(s.company_name.upper())}) Tj ET 0 0 0 rg")
     if s.company_subtitle:
-        cmds.append(f"1 1 1 rg BT /F1 9.5 Tf {text_x} {header_y + 25} Td ({_pdf_escape(s.company_subtitle)}) Tj ET 0 0 0 rg")
-    cmds.append(f"1 1 1 rg BT /F2 9.5 Tf {text_x} {header_y + 10} Td ({_pdf_escape(f'PAY SLIP  |  {run.month:%B %Y}'.upper())}) Tj ET 0 0 0 rg")
+        cmds.append(f"{hdr_fg} BT /F1 9.5 Tf {text_x} {header_y + 25} Td ({_pdf_escape(s.company_subtitle)}) Tj ET 0 0 0 rg")
+    cmds.append(f"{hdr_fg} BT /F2 9.5 Tf {text_x} {header_y + 10} Td ({_pdf_escape(header_sub)}) Tj ET 0 0 0 rg")
 
     # Employee info bar
     y = header_y - 12
-    cmds.append(f"0.95 0.96 0.94 rg {margin} {y - 42} {usable_w} 42 re f 0.80 0.83 0.79 RG 0.6 w {margin} {y - 42} {usable_w} 42 re S 0 0 0 rg 0 0 0 RG")
+    info_h = 58 if s.payslip_show_bank_details else 42
+    bg_info = "1 1 1 rg" if style == "compact" else "0.95 0.96 0.94 rg"
+    cmds.append(f"{bg_info} {margin} {y - info_h} {usable_w} {info_h} re f 0.80 0.83 0.79 RG 0.6 w {margin} {y - info_h} {usable_w} {info_h} re S 0 0 0 rg 0 0 0 RG")
     desig = emp.designation.name if emp.designation_id else "-"
     dept = emp.department.name if emp.department_id else "-"
     cmds.append(f"BT /F2 8.5 Tf {margin + 10} {y - 16} Td (EMPLOYEE NO:) Tj ET")
@@ -107,39 +125,52 @@ def build_payslip_pdf_bytes(payslip):
     cmds.append(f"BT /F1 9 Tf {margin + 86} {y - 33} Td ({_pdf_escape(desig[:26])}) Tj ET")
     cmds.append(f"BT /F2 8.5 Tf {margin + 260} {y - 33} Td (DEPARTMENT:) Tj ET")
     cmds.append(f"BT /F1 9 Tf {margin + 332} {y - 33} Td ({_pdf_escape(dept[:24])}) Tj ET")
+    if s.payslip_show_bank_details:
+        bank_str = f"{emp.bank_name or '-'} {emp.bank_account_number or ''}".strip()
+        pf_pan = f"{emp.uan_number or '-'} / {emp.tax_id or '-'}"
+        cmds.append(f"BT /F2 8.5 Tf {margin + 10} {y - 49} Td (BANK:) Tj ET")
+        cmds.append(f"BT /F1 8.5 Tf {margin + 86} {y - 49} Td ({_pdf_escape(bank_str[:28])}) Tj ET")
+        cmds.append(f"BT /F2 8.5 Tf {margin + 260} {y - 49} Td (PF / PAN:) Tj ET")
+        cmds.append(f"BT /F1 8.5 Tf {margin + 332} {y - 49} Td ({_pdf_escape(pf_pan[:26])}) Tj ET")
 
     # Attendance & Leave Breakdown grid
-    y -= 52
-    lb = payslip.leave_breakdown or {}
-    basic_val = _item_amount(payslip.line_items or [], "BASIC")
-    da_val = _item_amount(payslip.line_items or [], "DA")
-    ot_hrs = f"{payslip.overtime_minutes / 60:.2f}"
-    grid_cols = [
-        ("BASIC", basic_val),
-        ("D.A.", da_val),
-        ("WORKED", str(payslip.payable_days)),
-        ("CL", f"{lb.get('CL', 0):.1f}"),
-        ("SL", f"{lb.get('SL', 0):.1f}"),
-        ("PL", f"{lb.get('PL', 0):.1f}"),
-        ("ML", f"{lb.get('ML', 0):.1f}"),
-        ("ENCASHED", str(payslip.leave_encashed_days)),
-        ("ABSENT", str(payslip.absent_days)),
-        ("EXTRA HRS", ot_hrs),
-    ]
-    cmds.append(f"0.98 0.99 0.98 rg {margin} {y - 34} {usable_w} 34 re f 0.80 0.83 0.79 RG 0.6 w {margin} {y - 34} {usable_w} 34 re S 0 0 0 rg 0 0 0 RG")
-    col_w = usable_w / len(grid_cols)
-    for idx, (lbl, val) in enumerate(grid_cols):
-        cx = margin + idx * col_w + 5
-        cmds.append(f"BT /F2 7 Tf {cx:.1f} {y - 12} Td ({_pdf_escape(lbl)}) Tj ET")
-        cmds.append(f"BT /F1 8.5 Tf {cx:.1f} {y - 27} Td ({_pdf_escape(val)}) Tj ET")
+    y -= (info_h + 10)
+    if s.payslip_show_leave_summary:
+        lb = payslip.leave_breakdown or {}
+        basic_val = _item_amount(payslip.line_items or [], "BASIC")
+        da_val = _item_amount(payslip.line_items or [], "DA")
+        ot_hrs = f"{payslip.overtime_minutes / 60:.2f}"
+        grid_cols = [
+            ("BASIC", basic_val),
+            ("D.A.", da_val),
+            ("WORKED", str(payslip.payable_days)),
+            ("CL", f"{lb.get('CL', 0):.1f}"),
+            ("SL", f"{lb.get('SL', 0):.1f}"),
+            ("PL", f"{lb.get('PL', 0):.1f}"),
+            ("ML", f"{lb.get('ML', 0):.1f}"),
+            ("ENCASHED", str(payslip.leave_encashed_days)),
+            ("ABSENT", str(payslip.absent_days)),
+            ("EXTRA HRS", ot_hrs),
+        ]
+        cmds.append(f"0.98 0.99 0.98 rg {margin} {y - 34} {usable_w} 34 re f 0.80 0.83 0.79 RG 0.6 w {margin} {y - 34} {usable_w} 34 re S 0 0 0 rg 0 0 0 RG")
+        col_w = usable_w / len(grid_cols)
+        for idx, (lbl, val) in enumerate(grid_cols):
+            cx = margin + idx * col_w + 5
+            cmds.append(f"BT /F2 7 Tf {cx:.1f} {y - 12} Td ({_pdf_escape(lbl)}) Tj ET")
+            cmds.append(f"BT /F1 8.5 Tf {cx:.1f} {y - 27} Td ({_pdf_escape(val)}) Tj ET")
+        y -= 48
 
     # Earnings & Deductions 2-column table
-    y -= 48
-    cmds.append(f"{r:.3f} {g:.3f} {b:.3f} rg {margin} {y - 20} {usable_w} 20 re f 0 0 0 rg")
-    cmds.append(f"1 1 1 rg BT /F2 9 Tf {margin + 10} {y - 14} Td (EARNINGS) Tj ET 0 0 0 rg")
-    cmds.append(f"1 1 1 rg BT /F2 9 Tf {margin + 205} {y - 14} Td (AMOUNT) Tj ET 0 0 0 rg")
-    cmds.append(f"1 1 1 rg BT /F2 9 Tf {margin + 275} {y - 14} Td (DEDUCTIONS) Tj ET 0 0 0 rg")
-    cmds.append(f"1 1 1 rg BT /F2 9 Tf {margin + 465} {y - 14} Td (AMOUNT) Tj ET 0 0 0 rg")
+    if style == "compact":
+        cmds.append(f"0.90 0.90 0.90 rg {margin} {y - 20} {usable_w} 20 re f 0 0 0 rg")
+        tbl_hdr_fg = "0.10 0.10 0.10 rg"
+    else:
+        cmds.append(f"{r:.3f} {g:.3f} {b:.3f} rg {margin} {y - 20} {usable_w} 20 re f 0 0 0 rg")
+        tbl_hdr_fg = "1 1 1 rg"
+    cmds.append(f"{tbl_hdr_fg} BT /F2 9 Tf {margin + 10} {y - 14} Td (EARNINGS) Tj ET 0 0 0 rg")
+    cmds.append(f"{tbl_hdr_fg} BT /F2 9 Tf {margin + 205} {y - 14} Td (AMOUNT) Tj ET 0 0 0 rg")
+    cmds.append(f"{tbl_hdr_fg} BT /F2 9 Tf {margin + 275} {y - 14} Td (DEDUCTIONS) Tj ET 0 0 0 rg")
+    cmds.append(f"{tbl_hdr_fg} BT /F2 9 Tf {margin + 465} {y - 14} Td (AMOUNT) Tj ET 0 0 0 rg")
 
     earnings = [x for x in (payslip.line_items or []) if x.get("kind") == "earning"]
     deductions = [x for x in (payslip.line_items or []) if x.get("kind") == "deduction"]
@@ -173,28 +204,43 @@ def build_payslip_pdf_bytes(payslip):
     # Net Pay & Rounded Pay box
     y -= 22
     net_rounded = rounded_rupees(payslip.net_pay)
-    cmds.append(f"{r:.3f} {g:.3f} {b:.3f} rg {margin} {y - 36} {usable_w} 40 re f 0 0 0 rg")
-    cmds.append(f"1 1 1 rg BT /F2 11 Tf {margin + 12} {y - 12} Td ({_pdf_escape(f'NET PAY: {payslip.net_pay:,.2f}')}) Tj ET 0 0 0 rg")
-    cmds.append(f"1 1 1 rg BT /F2 11 Tf {margin + 275} {y - 12} Td ({_pdf_escape(f'PAY ROUNDED RS.  *{net_rounded:,.2f}')}) Tj ET 0 0 0 rg")
-    cmds.append(f"1 1 1 rg BT /F1 8.5 Tf {margin + 12} {y - 28} Td ({_pdf_escape('In words: ' + amount_in_words(net_rounded))}) Tj ET 0 0 0 rg")
+    curr = (s.payslip_currency_label or "RS.").strip()
+    net_h = 40 if s.payslip_show_amount_in_words else 26
+    if style == "classic":
+        cmds.append(f"{r:.3f} {g:.3f} {b:.3f} rg {margin} {y - net_h + 4} {usable_w} {net_h} re f 0 0 0 rg")
+        net_fg = "1 1 1 rg"
+    elif style == "modern":
+        cmds.append(f"0.95 0.97 0.95 rg {margin} {y - net_h + 4} {usable_w} {net_h} re f {r:.3f} {g:.3f} {b:.3f} RG 1.0 w {margin} {y - net_h + 4} {usable_w} {net_h} re S 0 0 0 rg 0 0 0 RG")
+        net_fg = "0.10 0.12 0.10 rg"
+    else:  # compact
+        cmds.append(f"0.94 0.94 0.94 rg {margin} {y - net_h + 4} {usable_w} {net_h} re f 0.25 0.25 0.25 RG 0.8 w {margin} {y - net_h + 4} {usable_w} {net_h} re S 0 0 0 rg 0 0 0 RG")
+        net_fg = "0.10 0.10 0.10 rg"
+    cmds.append(f"{net_fg} BT /F2 11 Tf {margin + 12} {y - 12} Td ({_pdf_escape(f'NET PAY: {payslip.net_pay:,.2f}')}) Tj ET 0 0 0 rg")
+    cmds.append(f"{net_fg} BT /F2 11 Tf {margin + 275} {y - 12} Td ({_pdf_escape(f'PAY ROUNDED {curr}  *{net_rounded:,.2f}')}) Tj ET 0 0 0 rg")
+    if s.payslip_show_amount_in_words:
+        cmds.append(f"{net_fg} BT /F1 8.5 Tf {margin + 12} {y - 28} Td ({_pdf_escape('In words: ' + amount_in_words(net_rounded))}) Tj ET 0 0 0 rg")
 
     if payslip.remarks:
-        y -= 52
+        y -= (net_h + 12)
         cmds.append(f"BT /F1 8.5 Tf {margin} {y} Td ({_pdf_escape('Remarks: ' + payslip.remarks)}) Tj ET")
 
     # Bottom-right Signature block
-    sig_y = max(72, y - 92)
-    sig_x = page_w - margin - 180
-    if sign_xobj:
-        sw, sh, _ = sign_xobj
-        scale = min(120 / sw, 38 / sh)
-        dw, dh = sw * scale, sh * scale
-        cmds.append(f"q {dw:.2f} 0 0 {dh:.2f} {sig_x:.2f} {sig_y + 26:.2f} cm /ImSign Do Q")
-    if s.signatory_title:
-        cmds.append(f"BT /F2 9.5 Tf {sig_x} {sig_y + 12} Td ({_pdf_escape(s.signatory_title)}) Tj ET")
-    cmds.append(f"BT /F2 8.5 Tf {sig_x} {sig_y} Td ({_pdf_escape(s.company_name)}) Tj ET")
-    if s.company_subtitle:
-        cmds.append(f"BT /F1 8 Tf {sig_x} {sig_y - 11} Td ({_pdf_escape(s.company_subtitle)}) Tj ET")
+    if s.payslip_show_signature:
+        sig_y = max(72, y - 92)
+        sig_x = page_w - margin - 180
+        if sign_xobj:
+            sw, sh, _ = sign_xobj
+            scale = min(120 / sw, 38 / sh)
+            dw, dh = sw * scale, sh * scale
+            cmds.append(f"q {dw:.2f} 0 0 {dh:.2f} {sig_x:.2f} {sig_y + 26:.2f} cm /ImSign Do Q")
+        if s.signatory_title:
+            cmds.append(f"BT /F2 9.5 Tf {sig_x} {sig_y + 12} Td ({_pdf_escape(s.signatory_title)}) Tj ET")
+        cmds.append(f"BT /F2 8.5 Tf {sig_x} {sig_y} Td ({_pdf_escape(s.company_name)}) Tj ET")
+        if s.company_subtitle:
+            cmds.append(f"BT /F1 8 Tf {sig_x} {sig_y - 11} Td ({_pdf_escape(s.company_subtitle)}) Tj ET")
+
+    if s.payslip_footer_note:
+        cmds.append(f"0.40 0.42 0.40 rg BT /F1 8 Tf {margin} 28 Td ({_pdf_escape(s.payslip_footer_note[:110])}) Tj ET 0 0 0 rg")
 
     stream_bytes = "\n".join(cmds).encode("latin-1", "replace")
     objects = [

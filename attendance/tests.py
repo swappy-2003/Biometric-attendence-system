@@ -242,6 +242,75 @@ class PageTests(TestCase):
         self.assertEqual(reg.status, "approved")
         self.assertTrue(AttendanceLog.objects.filter(employee=self.emp, source="regularization").exists())
 
+    def test_self_service_profile_photo_and_documents(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from employees.models import EmployeeDocument
+
+        User = get_user_model()
+        u1 = User.objects.create_user("emp_one", password="pass12345")
+        self.emp.user = u1
+        self.emp.save()
+
+        u2 = User.objects.create_user("emp_two", password="pass12345")
+        other_emp = Employee.objects.create(device_user_id="99", name="Other Emp", user=u2)
+
+        self.client.force_login(u1)
+        resp = self.client.get(reverse("selfservice:profile"))
+        self.assertEqual(resp.status_code, 200)
+
+        # Update personal info + upload photo
+        png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+        self.client.post(reverse("selfservice:profile"), {
+            "action": "update_profile",
+            "email": "eve@example.com",
+            "phone": "9876543210",
+            "address": "123 Main St",
+            "emergency_contact_name": "Bob",
+            "emergency_contact_phone": "9999999999",
+            "photo_upload": SimpleUploadedFile("me.png", png_bytes, content_type="image/png"),
+        })
+        self.emp.refresh_from_db()
+        self.assertEqual(self.emp.email, "eve@example.com")
+        self.assertEqual(self.emp.phone, "9876543210")
+        self.assertEqual(self.emp.photo_type, "image/png")
+        self.assertEqual(bytes(self.emp.photo), png_bytes)
+
+        # Clear photo
+        self.client.post(reverse("selfservice:profile"), {
+            "action": "update_profile",
+            "email": "eve@example.com",
+            "clear_photo": "on",
+        })
+        self.emp.refresh_from_db()
+        self.assertFalse(self.emp.photo)
+        self.assertEqual(self.emp.photo_type, "")
+
+        # Upload document
+        pdf_bytes = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF"
+        self.client.post(reverse("selfservice:profile"), {
+            "action": "upload_document",
+            "title": "Aadhaar Card",
+            "doc_type": "id",
+            "upload": SimpleUploadedFile("aadhaar.pdf", pdf_bytes, content_type="application/pdf"),
+        })
+        doc = EmployeeDocument.objects.get(employee=self.emp, title="Aadhaar Card")
+        dl = self.client.get(reverse("selfservice:document_download", args=[doc.pk]))
+        self.assertEqual(dl.status_code, 200)
+        self.assertEqual(dl["Content-Type"], "application/pdf")
+        self.assertEqual(dl.content, pdf_bytes)
+
+        # Another employee cannot download or delete this document
+        self.client.force_login(u2)
+        self.assertEqual(self.client.get(reverse("selfservice:document_download", args=[doc.pk])).status_code, 404)
+        self.assertEqual(self.client.post(reverse("selfservice:document_delete", args=[doc.pk])).status_code, 404)
+        self.assertTrue(EmployeeDocument.objects.filter(pk=doc.pk).exists())
+
+        # Owner can delete
+        self.client.force_login(u1)
+        self.client.post(reverse("selfservice:document_delete", args=[doc.pk]))
+        self.assertFalse(EmployeeDocument.objects.filter(pk=doc.pk).exists())
+        self.assertTrue(other_emp.is_active)
+
 
 class AttendancePageTests(TestCase):
     def setUp(self):
