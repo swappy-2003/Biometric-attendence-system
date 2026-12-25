@@ -490,6 +490,34 @@ class ScheduledReportAndFilterTests(TestCase):
         }, employee=self.perm, enforce_quota=True)
         self.assertFalse(form.is_valid())
 
+    def test_monthly_leave_quota_enforcement(self):
+        from .forms import LeaveRequestForm
+
+        lt = LeaveType.objects.create(name="Casual Leave", code="CL", annual_quota=12, monthly_quota=2)
+        # 1 approved day in March 2026
+        LeaveRequest.objects.create(
+            employee=self.perm, leave_type=lt,
+            start_date=dt.date(2026, 3, 5), end_date=dt.date(2026, 3, 5),
+            status=LeaveRequest.STATUS_APPROVED,
+        )
+        # Requesting 2 more days in March 2026 (total 3 > 2) fails
+        bad = LeaveRequestForm({
+            "leave_type": lt.pk,
+            "start_date": "2026-03-10",
+            "end_date": "2026-03-11",
+            "reason": "Personal",
+        }, employee=self.perm, enforce_quota=True)
+        self.assertFalse(bad.is_valid())
+
+        # Cross-month request: Mar 31 (1 day in Mar, total 2) + Apr 1-2 (2 days in Apr, total 2) succeeds
+        cross = LeaveRequestForm({
+            "leave_type": lt.pk,
+            "start_date": "2026-03-31",
+            "end_date": "2026-04-02",
+            "reason": "Trip",
+        }, employee=self.perm, enforce_quota=True)
+        self.assertTrue(cross.is_valid(), cross.errors)
+
     def test_email_daily_report_to_multiple_recipients(self):
         from django.core import mail
 

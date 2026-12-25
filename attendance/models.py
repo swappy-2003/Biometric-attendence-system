@@ -27,6 +27,10 @@ class Shift(models.Model):
     overtime_after_minutes = models.PositiveIntegerField(
         "Overtime threshold (min)", default=30, help_text="Extra minutes after shift length before overtime counts.",
     )
+    shift_allowance = models.DecimalField(
+        "Shift allowance (per worked day)", max_digits=10, decimal_places=2, default=0,
+        help_text="Extra pay per worked day on this shift (e.g. night-shift allowance; 0 = none). Half days receive 50%.",
+    )
     weekly_offs = models.CharField(
         max_length=20, default="6", blank=True, help_text="Comma separated weekday numbers (0=Mon … 6=Sun).",
     )
@@ -164,6 +168,7 @@ class LeaveType(models.Model):
     name = models.CharField(max_length=60, unique=True)
     code = models.CharField(max_length=10, unique=True)
     annual_quota = models.PositiveIntegerField(default=0, help_text="Days per year (0 = unlimited).")
+    monthly_quota = models.PositiveIntegerField(default=0, help_text="Max days per month (0 = unlimited).")
     is_paid = models.BooleanField(default=True)
 
     class Meta:

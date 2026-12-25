@@ -24,6 +24,18 @@ class SalaryComponent(models.Model):
     kind = models.CharField(max_length=12, choices=KIND_CHOICES, default=KIND_EARNING)
     calc_type = models.CharField("Calculation", max_length=12, choices=CALC_CHOICES, default=CALC_FIXED)
     default_amount = models.DecimalField("Default amount / %", max_digits=12, decimal_places=2, default=0)
+    wage_cap = models.DecimalField(
+        "Wage cap (max base)", max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Optional: cap the % calculation base at this amount (e.g. 15000 for PF).",
+    )
+    min_gross = models.DecimalField(
+        "Minimum gross threshold", max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Optional: apply this deduction only when Gross earnings are at or above this amount (e.g. PT slab).",
+    )
+    gross_limit = models.DecimalField(
+        "Maximum gross eligibility limit", max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Optional: apply this deduction only when Gross earnings are at or below this limit (e.g. 21000 for ESIC).",
+    )
     is_pro_rata = models.BooleanField(
         "Pro-rata by payable days", default=True,
         help_text="Scale proportionally when an employee has LOP / unpaid days.",
@@ -149,6 +161,10 @@ class Payslip(models.Model):
     gross_earnings = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     total_deductions = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     overtime_pay = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    arrears = models.DecimalField(
+        "Arrears / Retroactive pay", max_digits=12, decimal_places=2, default=0,
+        help_text="Back-pay from prior months' salary revisions.",
+    )
     bonus = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     other_deduction = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     net_pay = models.DecimalField(max_digits=12, decimal_places=2, default=0)

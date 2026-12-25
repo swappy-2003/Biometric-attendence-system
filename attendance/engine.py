@@ -63,6 +63,7 @@ class DayRecord:
     out_missing: bool = False   # one punch and the shift is over
     short_hours: bool = False   # in + out, but worked less than the shift's full-day minutes
     shift_name: str = ""
+    shift_allowance: float = 0.0
     shift_auto: bool = False    # shift was auto-detected from the first punch
     expected_in: dt.datetime | None = None
     expected_out: dt.datetime | None = None
@@ -275,6 +276,7 @@ def _compute_day(d, shift, offs, punches, holiday, leave_code, today, first_date
         date=d, punches=punches, holiday_name=holiday, leave_code=leave_code,
         leave_type_name=leave_type_name, leave_reason=leave_reason, leave_is_paid=leave_is_paid,
         shift_name=shift.name,
+        shift_allowance=float(shift.shift_allowance or 0),
     )
     off = "H" if holiday else ("WO" if (d.weekday() in offs or custom_wo) else "")
     rec.expected_in, rec.expected_out = shift.expected_window(d)

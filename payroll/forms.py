@@ -9,7 +9,11 @@ from .models import EmployeeLoan, EmployeeSalary, ExpenseClaim, Payslip, SalaryC
 class SalaryComponentForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = SalaryComponent
-        fields = ["name", "code", "kind", "calc_type", "default_amount", "is_pro_rata", "sort_order", "is_active"]
+        fields = [
+            "name", "code", "kind", "calc_type", "default_amount",
+            "wage_cap", "min_gross", "gross_limit",
+            "is_pro_rata", "sort_order", "is_active",
+        ]
 
     def clean_code(self):
         return self.cleaned_data["code"].strip().upper()
@@ -36,14 +40,18 @@ class EmployeeSalaryForm(BootstrapMixin, forms.ModelForm):
 class PayslipAdjustForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Payslip
-        fields = ["bonus", "other_deduction", "leave_encashed_days", "remarks"]
+        fields = ["bonus", "arrears", "other_deduction", "leave_encashed_days", "remarks"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["leave_encashed_days"].required = False
+        self.fields["arrears"].required = False
 
     def clean_leave_encashed_days(self):
         return self.cleaned_data.get("leave_encashed_days") or 0
+
+    def clean_arrears(self):
+        return self.cleaned_data.get("arrears") or 0
 
 
 class EmployeeLoanForm(BootstrapMixin, forms.ModelForm):

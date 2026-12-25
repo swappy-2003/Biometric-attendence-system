@@ -91,7 +91,10 @@ def seed_hospital_payslip_preset():
     return created
 
 
-def calculate_payslip_data(assignment, recs, total_days, bonus=Decimal("0.00"), other_deduction=Decimal("0.00"), run_month=None):
+def calculate_payslip_data(
+    assignment, recs, total_days,
+    bonus=Decimal("0.00"), other_deduction=Decimal("0.00"), arrears=Decimal("0.00"), run_month=None,
+):
     """Compute attendance counts, line items, and totals for one employee's month."""
     present_days = Decimal("0.0")
     paid_leave_days = Decimal("0.0")
@@ -99,15 +102,27 @@ def calculate_payslip_data(assignment, recs, total_days, bonus=Decimal("0.00"), 
     off_days = Decimal("0.0")
     late_count = 0
     overtime_minutes = 0
+    shift_allowance_pay = Decimal("0.00")
     leave_breakdown = {}
+
+    emp = assignment.employee
+    join_date = getattr(emp, "join_date", None)
+    exit_date = getattr(emp, "exit_date", None)
 
     for r in recs:
         if not r.status:
             continue
+        if join_date and r.date < join_date:
+            continue
+        if exit_date and r.date > exit_date:
+            continue
+        day_allow = Decimal(str(getattr(r, "shift_allowance", 0) or 0))
         if r.status == "P":
             present_days += Decimal("1.0")
+            shift_allowance_pay += day_allow
         elif r.status == "HD":
             present_days += Decimal("0.5")
+            shift_allowance_pay += day_allow * Decimal("0.5")
         elif r.status == "A":
             absent_days += Decimal("1.0")
         elif r.status == "L":
@@ -156,15 +171,24 @@ def calculate_payslip_data(assignment, recs, total_days, bonus=Decimal("0.00"), 
         if comp.calc_type == SalaryComponent.CALC_FIXED:
             amt = _q2(item.amount * pro_rata) if comp.is_pro_rata else _q2(item.amount)
         elif comp.calc_type == SalaryComponent.CALC_PCT_BASIC:
-            amt = _q2(basic_amount * item.amount / Decimal("100"))
+            base = min(basic_amount, comp.wage_cap) if comp.wage_cap is not None else basic_amount
+            amt = _q2(base * item.amount / Decimal("100"))
         else:
             amt = Decimal("0.00")
         earnings.append({"code": comp.code, "name": comp.name, "kind": comp.kind, "amount": str(amt)})
+
+    shift_allowance_pay = _q2(shift_allowance_pay)
+    if shift_allowance_pay > 0:
+        earnings.append({"code": "SHIFT_ALLOW", "name": "Shift Allowance", "kind": "earning", "amount": str(shift_allowance_pay)})
 
     ot_rate = assignment.overtime_hourly_rate if assignment.overtime_hourly_rate is not None else structure.overtime_hourly_rate
     overtime_pay = _q2((Decimal(overtime_minutes) / Decimal("60")) * (ot_rate or Decimal("0")))
     if overtime_pay > 0:
         earnings.append({"code": "OT", "name": "Overtime Pay", "kind": "earning", "amount": str(overtime_pay)})
+
+    arrears = _q2(arrears or 0)
+    if arrears > 0:
+        earnings.append({"code": "ARREARS", "name": "Arrears / Retro Pay", "kind": "earning", "amount": str(arrears)})
 
     bonus = _q2(bonus or 0)
     if bonus > 0:
@@ -178,17 +202,23 @@ def calculate_payslip_data(assignment, recs, total_days, bonus=Decimal("0.00"), 
 
     gross_earnings = _q2(sum(Decimal(x["amount"]) for x in earnings))
 
-    # Pass 3: deductions (fixed, % of Basic, % of Gross)
+    # Pass 3: deductions (fixed, % of Basic, % of Gross) with optional wage caps & gross thresholds
     for item in items:
         comp = item.component
         if not comp.is_active or comp.kind != SalaryComponent.KIND_DEDUCTION:
             continue
-        if comp.calc_type == SalaryComponent.CALC_FIXED:
+        if comp.min_gross is not None and gross_earnings < comp.min_gross:
+            amt = Decimal("0.00")
+        elif comp.gross_limit is not None and gross_earnings > comp.gross_limit:
+            amt = Decimal("0.00")
+        elif comp.calc_type == SalaryComponent.CALC_FIXED:
             amt = _q2(item.amount * pro_rata) if comp.is_pro_rata else _q2(item.amount)
         elif comp.calc_type == SalaryComponent.CALC_PCT_BASIC:
-            amt = _q2(basic_amount * item.amount / Decimal("100"))
+            base = min(basic_amount, comp.wage_cap) if comp.wage_cap is not None else basic_amount
+            amt = _q2(base * item.amount / Decimal("100"))
         elif comp.calc_type == SalaryComponent.CALC_PCT_GROSS:
-            amt = _q2(gross_earnings * item.amount / Decimal("100"))
+            base = min(gross_earnings, comp.wage_cap) if comp.wage_cap is not None else gross_earnings
+            amt = _q2(base * item.amount / Decimal("100"))
         else:
             amt = Decimal("0.00")
         deductions.append({"code": comp.code, "name": comp.name, "kind": comp.kind, "amount": str(amt)})
@@ -226,6 +256,7 @@ def calculate_payslip_data(assignment, recs, total_days, bonus=Decimal("0.00"), 
         "gross_earnings": gross_earnings,
         "total_deductions": total_deductions,
         "overtime_pay": overtime_pay,
+        "arrears": arrears,
         "bonus": bonus,
         "other_deduction": other_deduction,
         "net_pay": net_pay,
@@ -255,10 +286,14 @@ def generate_payroll_for_run(run):
         kept_ids.add(a.employee_id)
         prev = existing.get(a.employee_id)
         bonus = prev.bonus if prev else Decimal("0.00")
+        arrears = prev.arrears if prev else Decimal("0.00")
         other_ded = prev.other_deduction if prev else Decimal("0.00")
         remarks = prev.remarks if prev else ""
         recs = [att[a.employee_id][first + dt.timedelta(days=i)] for i in range(total_days)]
-        data = calculate_payslip_data(a, recs, total_days, bonus=bonus, other_deduction=other_ded, run_month=first)
+        data = calculate_payslip_data(
+            a, recs, total_days,
+            bonus=bonus, other_deduction=other_ded, arrears=arrears, run_month=first,
+        )
         data["remarks"] = remarks
         Payslip.objects.update_or_create(run=run, employee=a.employee, defaults=data)
 

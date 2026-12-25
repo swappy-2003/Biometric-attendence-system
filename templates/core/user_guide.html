@@ -68,10 +68,28 @@
             <div class="p-3 rounded border bg-light h-100">
               <div class="fw-bold mb-1">Step 4 &amp; 5: Run, Adjust, Lock &amp; Email <a href="{% url 'payroll:run_list' %}" class="ms-1">Open →</a></div>
               <ul class="mb-0 ps-3">
-                <li>Pick the month and click <strong>Create &amp; calculate</strong>. BioAttend pulls attendance, LOP days, overtime, active loan EMIs, and approved expense claims into a <strong>Draft</strong> run.</li>
+                <li>Pick the month and click <strong>Generate payroll</strong>. BioAttend pulls attendance, LOP days, overtime, active loan EMIs, and approved expense claims into a <strong>Draft</strong> run.</li>
                 <li>Need a one-off bonus or deduction? Click <strong>Adjust</strong> on that employee's row. Fixed a punch or leave? Click <strong>Recalculate</strong>.</li>
                 <li>Click <strong>Lock payroll</strong> when final (deducts loan EMIs &amp; marks expenses Paid), then export <strong>Bank Transfer Excel</strong> or click <strong>Email payslips</strong> (or the envelope icon on any row).</li>
               </ul>
+            </div>
+          </div>
+          <div class="col-12">
+            <div class="p-3 rounded border bg-light">
+              <div class="fw-bold mb-1">How Payroll Calculates &amp; Special Pay (Night Shift / Special Duty)</div>
+              <ul class="mb-2 ps-3">
+                <li><strong>Payable days &amp; Pro-rata:</strong> <code>Present (P=1, HD=0.5) + Paid Leaves + Weekly Offs + Holidays − Late Penalty</code>. Days before an employee's <strong>Join date</strong> or after their <strong>Exit date</strong> are excluded automatically. Components with <strong>Pro-rata = Yes</strong> scale by <code>Payable days ÷ Total days in month</code>.</li>
+                <li><strong>Statutory caps &amp; slabs:</strong> On any deduction component, set optional <strong>Wage cap</strong> (e.g. <code>15000</code> for PF) or <strong>Min / Max gross</strong> limits (e.g. <code>21000</code> max gross for ESIC).</li>
+                <li><strong>Overtime, Arrears &amp; YTD:</strong> Overtime is <code>(OT mins ÷ 60) × OT rate/hr</code>. Use <strong>Adjust</strong> on a Draft payslip for <strong>Bonus</strong> or <strong>Arrears</strong>. Each payslip shows Financial Year <strong>YTD</strong> totals, and <strong>Statutory</strong> exports include PF, PF ECR, ESIC, PT, and TDS.</li>
+              </ul>
+              <div class="mb-0">
+                <strong>Handling Night Shift or Special Pay:</strong>
+                <ul class="mb-0 ps-3 mt-1">
+                  <li><strong>Automatic per-shift allowance:</strong> Set <strong>Shift allowance (per worked day)</strong> on a Night Shift under <a href="{% url 'shift_list' %}">Shifts</a> (e.g. <code>₹250</code>). Every Present day on that shift adds ₹250 (Half-day adds ₹125) automatically as <em>Shift Allowance</em>.</li>
+                  <li><strong>Fixed monthly structure allowance:</strong> Create an Earning component <code>NIGHT_ALLOW</code> (<em>Fixed</em>, <em>Pro-rata: Yes</em>) and attach it to a <em>Night Shift</em> salary structure.</li>
+                  <li><strong>One-off adjustments:</strong> Use <strong>Adjust → Bonus</strong> on any Draft payslip before locking.</li>
+                </ul>
+              </div>
             </div>
           </div>
         </div>

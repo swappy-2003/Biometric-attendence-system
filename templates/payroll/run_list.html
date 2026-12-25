@@ -15,12 +15,32 @@
 
 <div class="alert alert-info small d-flex gap-2 mb-3">
   <i class="bi bi-info-circle-fill mt-1"></i>
-  <div>
-    <strong>How payroll works (3 simple steps):</strong>
-    <strong>1.</strong> Set up <strong>Pay components</strong> &amp; <strong>Structures</strong> →
-    <strong>2.</strong> Assign salaries under <strong>Employee salaries</strong> →
-    <strong>3.</strong> Pick a month on the right and click <strong>Create &amp; calculate</strong>.
-    Review the <strong>Draft</strong>, make any manual bonus/deduction edits, then <strong>Lock</strong> and <strong>Mark Paid</strong> to finalize EMIs &amp; expense reimbursements.
+  <div class="flex-grow-1">
+    <div>
+      <strong>How payroll works (3 simple steps):</strong>
+      <strong>1.</strong> Set up <strong>Pay components</strong> &amp; <strong>Structures</strong> →
+      <strong>2.</strong> Assign salaries under <strong>Employee salaries</strong> →
+      <strong>3.</strong> Pick a month on the right and click <strong>Generate payroll</strong>.
+      Review the <strong>Draft</strong>, make any manual bonus/deduction edits, then <strong>Lock</strong> and <strong>Mark Paid</strong> to finalize EMIs &amp; expense reimbursements.
+      <a href="{% url 'user_guide' %}#payroll" class="ms-1 fw-semibold">Full guide →</a>
+    </div>
+    <details class="mt-2">
+      <summary class="fw-semibold" style="cursor:pointer">How calculation &amp; special pay (Night Shift / Allowances) work</summary>
+      <div class="mt-2 pt-2 border-top border-info-subtle">
+        <ul class="mb-2 ps-3">
+          <li><strong>Payable days &amp; Pro-rata:</strong> <code>Present (P=1, HD=0.5) + Paid Leaves + Weekly Offs + Holidays − Late Penalty</code> (0.5 day per <em>N</em> lates if configured on the structure). Days before an employee's <strong>Join date</strong> or after their <strong>Exit date</strong> are excluded automatically for mid-month joiners/leavers. Components marked <strong>Pro-rata = Yes</strong> scale by <code>Payable days / Total days in month</code>.</li>
+          <li><strong>Calculation order:</strong> <code>BASIC</code> (or Basic override) → <code>% of Basic</code> earnings → <code>Fixed</code> earnings → <code>Shift Allowance</code> (automatic per worked day on shifts with an allowance) → <code>Overtime Pay</code> (<code>OT mins / 60 × OT rate</code>) + <code>Arrears</code> + <code>Bonus</code> + approved <code>Expense Reimbursements</code> → Deductions (respecting optional <strong>Wage cap</strong> &amp; <strong>Min/Max Gross</strong> limits) + <code>Loan EMIs</code>.</li>
+        </ul>
+        <div class="mb-0">
+          <strong>Special pay for Night Shift / Special Duty:</strong>
+          <ul class="mb-0 ps-3 mt-1">
+            <li><strong>Automatic per-shift allowance (recommended for rotating shifts):</strong> Set <strong>Shift allowance (per worked day)</strong> on a Night Shift under <strong>Setup → Shifts</strong> (e.g. <code>₹250</code>). Every Present day on that shift adds ₹250 (and Half-day adds ₹125) automatically as <em>Shift Allowance</em>.</li>
+            <li><strong>Fixed monthly allowance:</strong> Create an Earning component under <a href="{% url 'payroll:component_list' %}">Pay components</a> (e.g. <code>NIGHT_ALLOW</code>, <em>Pro-rata: Yes</em>) and add it to a <em>Night Shift</em> <a href="{% url 'payroll:structure_list' %}">Salary structure</a>.</li>
+            <li><strong>One-off / Back-pay:</strong> Click <strong>Adjust</strong> on any <strong>Draft</strong> payslip to enter <strong>Bonus</strong> or <strong>Arrears / Retroactive pay</strong>.</li>
+          </ul>
+        </div>
+      </div>
+    </details>
   </div>
 </div>
 

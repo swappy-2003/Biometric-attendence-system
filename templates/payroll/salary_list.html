@@ -1,6 +1,56 @@
 {% extends "base.html" %}
 {% load humanize %}
 {% block title %}Employee salaries{% endblock %}
+{% block head %}
+<style>
+  .salary-scroll {
+    max-height: 440px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    container-type: scroll-state;
+  }
+  .salary-scroll--compact {
+    max-height: 360px;
+  }
+  .salary-scroll thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    box-shadow: inset 0 -1px 0 #e3e8df;
+  }
+  .salary-scroll::before,
+  .salary-scroll::after {
+    content: "";
+    display: block;
+    position: sticky;
+    block-size: .75rem;
+    z-index: 3;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .2s;
+  }
+  .salary-scroll::before {
+    inset-block-start: 0;
+    margin-block-end: -.75rem;
+    background: radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / .12), transparent);
+  }
+  .salary-scroll::after {
+    inset-block-end: 0;
+    margin-block-start: -.75rem;
+    background: radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / .12), transparent);
+  }
+  @container scroll-state(scrollable: block-start) {
+    .salary-scroll::before { opacity: 1; }
+  }
+  @container scroll-state(scrollable: block-end) {
+    .salary-scroll::after { opacity: 1; }
+  }
+  .salary-search {
+    min-width: 210px;
+    max-width: 280px;
+  }
+</style>
+{% endblock %}
 {% block content %}
 <div class="page-head">
   <div><h1 class="page-title">Employee salaries</h1>
@@ -13,45 +63,194 @@
 <div class="alert alert-info small d-flex gap-2 mb-3">
   <i class="bi bi-info-circle-fill mt-1"></i>
   <div>
-    <strong>How it works:</strong> Link each employee to a <strong>Salary structure</strong>. If an employee has a different Basic pay or Overtime rate than the structure default, enter a <strong>Basic override</strong> or <strong>OT / hr</strong> — percentage components (like HRA or PF) automatically calculate from their Basic.
+    <strong>How it works:</strong> Link each employee to a <strong>Salary structure</strong>. You can assign or revise employees individually, or tick multiple rows to <strong>Bulk assign</strong> a structure or apply a <strong>Bulk Basic revision</strong> (% or fixed increment). If an employee has a different Basic pay or Overtime rate than the structure default, enter a <strong>Basic override</strong> or <strong>OT / hr</strong> — percentage components (like HRA or PF) automatically calculate from their Basic.
   </div>
 </div>
 
 <div class="card mb-3">
-  <div class="card-header">Assigned employees ({{ assignments.count }})</div>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle mb-0">
-      <thead><tr><th>Employee</th><th>Department</th><th>Structure</th><th class="text-end">Basic override</th><th class="text-end">OT / hr</th><th>Effective</th><th class="text-end">Edit</th></tr></thead>
+  <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
+    <div class="d-flex align-items-center gap-2">
+      <span>Assigned employees</span>
+      <span class="badge bg-soft-primary" id="assignedCount">{{ assignments.count }}</span>
+    </div>
+    {% if assignments %}
+    <search class="d-flex align-items-center gap-2 flex-wrap">
+      <label for="assignedSearch" class="visually-hidden">Search assigned employees</label>
+      <div class="input-group input-group-sm salary-search">
+        <span class="input-group-text bg-white"><i class="bi bi-search text-secondary"></i></span>
+        <input type="search" id="assignedSearch" class="form-control" placeholder="Search name, ID, dept, structure…" autocorrect="off" autocapitalize="none" spellcheck="false">
+      </div>
+    </search>
+    {% endif %}
+  </div>
+  <div class="table-responsive salary-scroll" id="assignedScroll">
+    <form method="post" id="bulkReviseForm">{% csrf_token %}
+      <input type="hidden" name="action" value="bulk_revise">
+    </form>
+    <table class="table table-hover align-middle mb-0" id="assignedTable">
+      <thead><tr><th style="width:30px"><input type="checkbox" class="form-check-input" id="assignedCheckAll" title="Select all visible"></th><th>Employee</th><th>Department</th><th>Structure</th><th class="text-end">Basic override</th><th class="text-end">OT / hr</th><th>Effective</th><th class="text-end">Edit</th></tr></thead>
       <tbody>
       {% for a in assignments %}
-        <tr>
-          <td><a class="fw-semibold" href="{{ a.employee.get_absolute_url }}">{{ a.employee.name }}</a></td>
+        <tr class="assigned-row" data-search="{{ a.employee.name|lower }} {{ a.employee.device_user_id|lower }} {{ a.employee.department.name|default:''|lower }} {{ a.structure.name|lower }}">
+          <td><input type="checkbox" class="form-check-input assigned-chk" name="employee_ids" value="{{ a.employee_id }}" form="bulkReviseForm"></td>
+          <td>
+            <a class="fw-semibold" href="{{ a.employee.get_absolute_url }}">{{ a.employee.name }}</a>
+            <div class="small text-secondary mono">#{{ a.employee.device_user_id }}</div>
+          </td>
           <td class="small">{{ a.employee.department|default:"—" }}</td>
-          <td>{{ a.structure.name }}</td>
+          <td><span class="badge bg-soft-secondary fw-normal">{{ a.structure.name }}</span></td>
           <td class="text-end">{% if a.basic_override is not None %}{{ a.basic_override|floatformat:2|intcomma }}{% else %}—{% endif %}</td>
           <td class="text-end">{% if a.overtime_hourly_rate is not None %}{{ a.overtime_hourly_rate|floatformat:2 }}{% else %}{{ a.structure.overtime_hourly_rate|floatformat:2 }}{% endif %}</td>
           <td class="small">{{ a.effective_from|date:"d M Y" }}</td>
           <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'payroll:salary_edit' a.pk %}">Edit</a></td>
         </tr>
       {% empty %}
-        <tr><td colspan="7"><div class="empty-state">No employee salaries assigned yet.</div></td></tr>
+        <tr><td colspan="8"><div class="empty-state">No employee salaries assigned yet.</div></td></tr>
       {% endfor %}
+        <tr id="assignedNoMatch" class="d-none">
+          <td colspan="8" class="text-center text-secondary small py-4">
+            No assigned employees match your search.
+            <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" id="assignedClearBtn">Clear</button>
+          </td>
+        </tr>
       </tbody>
     </table>
   </div>
+  {% if assignments %}
+  <div class="card-footer bg-light d-flex flex-wrap align-items-center gap-2 py-2">
+    <span class="small fw-semibold text-secondary">Bulk Basic revision:</span>
+    <select name="revise_mode" form="bulkReviseForm" class="form-select form-select-sm" style="width:auto">
+      <option value="pct">% increment</option>
+      <option value="fixed">Fixed (+ / − ₹)</option>
+    </select>
+    <input type="number" step="0.01" name="revise_value" form="bulkReviseForm" class="form-control form-control-sm" placeholder="e.g. 10 or 2000" style="width:130px" required>
+    <input type="date" name="effective_from" form="bulkReviseForm" value="{{ today_iso }}" class="form-control form-control-sm" style="width:auto">
+    <button type="submit" form="bulkReviseForm" class="btn btn-sm btn-outline-primary"><i class="bi bi-graph-up-arrow me-1"></i>Apply to selected</button>
+  </div>
+  {% endif %}
 </div>
 
 {% if unassigned %}
 <div class="card">
-  <div class="card-header">Active employees without a salary structure ({{ unassigned.count }})</div>
-  <ul class="list-group list-group-flush">
+  <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
+    <div class="d-flex align-items-center gap-2">
+      <span>Active employees without a salary structure</span>
+      <span class="badge bg-soft-warning" id="unassignedCount">{{ unassigned.count }}</span>
+    </div>
+    <search class="d-flex align-items-center gap-2 flex-wrap">
+      <label for="unassignedSearch" class="visually-hidden">Search unassigned employees</label>
+      <div class="input-group input-group-sm salary-search">
+        <span class="input-group-text bg-white"><i class="bi bi-search text-secondary"></i></span>
+        <input type="search" id="unassignedSearch" class="form-control" placeholder="Search name, ID, department…" autocorrect="off" autocapitalize="none" spellcheck="false">
+      </div>
+    </search>
+  </div>
+  <form method="post" id="bulkAssignForm">{% csrf_token %}
+    <input type="hidden" name="action" value="bulk_assign">
+  </form>
+  <ul class="list-group list-group-flush salary-scroll salary-scroll--compact" id="unassignedList">
+    <li class="list-group-item bg-light py-1 px-3 d-flex align-items-center gap-2 small">
+      <input type="checkbox" class="form-check-input mt-0" id="unassignedCheckAll" title="Select all visible">
+      <label for="unassignedCheckAll" class="text-secondary mb-0" style="cursor:pointer">Select all visible</label>
+    </li>
     {% for e in unassigned %}
-      <li class="list-group-item d-flex align-items-center">
-        <span>{{ e.name }} <span class="text-secondary small mono">#{{ e.device_user_id }}</span></span>
-        <a class="btn btn-sm btn-outline-primary ms-auto" href="{% url 'payroll:salary_assign' %}?employee={{ e.pk }}">Assign</a>
+      <li class="list-group-item d-flex align-items-center gap-2 unassigned-item" data-search="{{ e.name|lower }} {{ e.device_user_id|lower }} {{ e.department.name|default:''|lower }}">
+        <input type="checkbox" class="form-check-input mt-0 unassigned-chk" name="employee_ids" value="{{ e.pk }}" form="bulkAssignForm">
+        <div class="min-w-0">
+          <a class="fw-semibold text-decoration-none" href="{{ e.get_absolute_url }}">{{ e.name }}</a>
+          <span class="text-secondary small mono ms-1">#{{ e.device_user_id }}</span>
+          {% if e.department %}<span class="text-secondary small ms-1">· {{ e.department.name }}</span>{% endif %}
+        </div>
+        <a class="btn btn-sm btn-outline-primary ms-auto flex-shrink-0" href="{% url 'payroll:salary_assign' %}?employee={{ e.pk }}">Assign</a>
       </li>
     {% endfor %}
+    <li class="list-group-item text-center text-secondary small py-4 d-none" id="unassignedNoMatch">
+      No unassigned employees match your search.
+      <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" id="unassignedClearBtn">Clear</button>
+    </li>
   </ul>
+  <div class="card-footer bg-light d-flex flex-wrap align-items-center gap-2 py-2">
+    <span class="small fw-semibold text-secondary">Bulk assign selected:</span>
+    <select name="structure_id" form="bulkAssignForm" class="form-select form-select-sm" style="width:auto" required>
+      <option value="">Choose structure…</option>
+      {% for s in structures %}
+        <option value="{{ s.pk }}">{{ s.name }}</option>
+      {% endfor %}
+    </select>
+    <input type="date" name="effective_from" form="bulkAssignForm" value="{{ today_iso }}" class="form-control form-control-sm" style="width:auto">
+    <button type="submit" form="bulkAssignForm" class="btn btn-sm btn-primary"><i class="bi bi-check2-square me-1"></i>Assign selected</button>
+  </div>
 </div>
 {% endif %}
+
+<script>
+(function () {
+  function bindFilter(opts) {
+    var input = document.getElementById(opts.inputId);
+    var countEl = document.getElementById(opts.countId);
+    var noMatchEl = document.getElementById(opts.noMatchId);
+    var clearBtn = document.getElementById(opts.clearBtnId);
+    var items = Array.prototype.slice.call(document.querySelectorAll(opts.itemSelector));
+    if (!input || !items.length) return;
+
+    var total = items.length;
+    function applyFilter() {
+      var q = input.value.trim().toLowerCase();
+      var visible = 0;
+      items.forEach(function (el) {
+        var hay = el.getAttribute("data-search") || el.textContent.toLowerCase();
+        var match = !q || hay.indexOf(q) !== -1;
+        el.classList.toggle("d-none", !match);
+        if (match) visible++;
+      });
+      if (countEl) {
+        countEl.textContent = q ? (visible + " / " + total) : String(total);
+      }
+      if (noMatchEl) {
+        noMatchEl.classList.toggle("d-none", visible > 0);
+      }
+    }
+
+    input.addEventListener("input", applyFilter);
+    if (clearBtn) {
+      clearBtn.addEventListener("click", function () {
+        input.value = "";
+        applyFilter();
+        input.focus();
+      });
+    }
+  }
+
+  bindFilter({
+    inputId: "assignedSearch",
+    countId: "assignedCount",
+    noMatchId: "assignedNoMatch",
+    clearBtnId: "assignedClearBtn",
+    itemSelector: "#assignedTable tbody .assigned-row"
+  });
+
+  bindFilter({
+    inputId: "unassignedSearch",
+    countId: "unassignedCount",
+    noMatchId: "unassignedNoMatch",
+    clearBtnId: "unassignedClearBtn",
+    itemSelector: "#unassignedList .unassigned-item"
+  });
+
+  function bindCheckAll(allId, rowSelector, chkClass) {
+    var all = document.getElementById(allId);
+    if (!all) return;
+    all.addEventListener("change", function () {
+      document.querySelectorAll(rowSelector).forEach(function (row) {
+        if (!row.classList.contains("d-none")) {
+          var cb = row.querySelector("." + chkClass);
+          if (cb) cb.checked = all.checked;
+        }
+      });
+    });
+  }
+  bindCheckAll("assignedCheckAll", "#assignedTable tbody .assigned-row", "assigned-chk");
+  bindCheckAll("unassignedCheckAll", "#unassignedList .unassigned-item", "unassigned-chk");
+})();
+</script>
 {% endblock %}

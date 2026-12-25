@@ -108,7 +108,7 @@ def run_detail(request, pk):
             title=f"Bank Transfer Sheet - {run.month:%B %Y}",
             col_widths={2: 24, 3: 20, 4: 22, 5: 16},
         )
-    if export in ("pf_xlsx", "pf_ecr", "esi_xlsx", "pt_xlsx"):
+    if export in ("pf_xlsx", "pf_ecr", "esi_xlsx", "pt_xlsx", "tds_xlsx"):
         from django.http import HttpResponse
 
         def _line_amt(ps, keywords):
@@ -193,6 +193,33 @@ def run_detail(request, pk):
                 col_widths={2: 24, 3: 18, 4: 14},
             )
 
+        if export == "tds_xlsx":
+            tds_rows = []
+            for p in payslips:
+                tds_amt = _line_amt(p, ("tds", "income tax"))
+                tds_rows.append([
+                    p.employee.device_user_id, p.employee.name,
+                    p.employee.department.name if p.employee.department_id else "",
+                    p.employee.tax_id, float(p.gross_earnings), float(tds_amt),
+                ])
+            return xlsx_response(
+                f"tds_summary_{run.month:%Y_%m}", "TDS Summary",
+                ["Employee ID", "Name", "Department", "PAN", "Gross Earnings", "TDS Deducted"],
+                tds_rows,
+                title=f"TDS / Income Tax Summary - {run.month:%B %Y}",
+                col_widths={2: 24, 3: 18, 4: 14},
+            )
+
+    prev_run = PayrollRun.objects.filter(month__lt=run.month).order_by("-month").first()
+    prev_net = (
+        dict(prev_run.payslips.values_list("employee_id", "net_pay"))
+        if prev_run else {}
+    )
+    for p in payslips:
+        pn = prev_net.get(p.employee_id)
+        p.prev_net = pn
+        p.net_diff = (p.net_pay - pn) if pn is not None else None
+
     totals = {
         "count": len(payslips),
         "gross": sum((p.gross_earnings for p in payslips), Decimal("0.00")),
@@ -200,7 +227,7 @@ def run_detail(request, pk):
         "net": sum((p.net_pay for p in payslips), Decimal("0.00")),
     }
     return render(request, "payroll/run_detail.html", {
-        "run": run, "payslips": payslips, "totals": totals,
+        "run": run, "payslips": payslips, "totals": totals, "prev_run": prev_run,
     })
 
 
@@ -267,7 +294,8 @@ def payslip_adjust(request, pk):
             recs = [att[first + dt.timedelta(days=i)] for i in range(last_day)]
             data = calculate_payslip_data(
                 assignment, recs, last_day,
-                bonus=updated.bonus, other_deduction=updated.other_deduction, run_month=first,
+                bonus=updated.bonus, other_deduction=updated.other_deduction,
+                arrears=updated.arrears, run_month=first,
             )
             for k, v in data.items():
                 setattr(updated, k, v)
@@ -289,6 +317,27 @@ def payslip_detail(request, pk):
     by_code = {x.get("code"): x.get("amount", "0.00") for x in items}
     lb = payslip.leave_breakdown or {}
     net_rounded = rounded_rupees(payslip.net_pay)
+
+    # Financial Year YTD (Apr 1 - current payslip month)
+    fy_start_year = payslip.run.month.year if payslip.run.month.month >= 4 else payslip.run.month.year - 1
+    fy_start = dt.date(fy_start_year, 4, 1)
+    fy_slips = Payslip.objects.filter(
+        employee=payslip.employee,
+        run__month__gte=fy_start,
+        run__month__lte=payslip.run.month,
+    )
+    ytd = {"gross": Decimal("0.00"), "deductions": Decimal("0.00"), "net": Decimal("0.00"), "pf": Decimal("0.00"), "tds": Decimal("0.00")}
+    for fs in fy_slips:
+        ytd["gross"] += fs.gross_earnings
+        ytd["deductions"] += fs.total_deductions
+        ytd["net"] += fs.net_pay
+        for it in (fs.line_items or []):
+            code = (it.get("code") or "").upper()
+            if code in ("PF", "EPF"):
+                ytd["pf"] += Decimal(str(it.get("amount", 0) or 0))
+            elif code == "TDS":
+                ytd["tds"] += Decimal(str(it.get("amount", 0) or 0))
+
     return render(request, "payroll/payslip_detail.html", {
         "payslip": payslip,
         "earnings": earnings,
@@ -302,6 +351,8 @@ def payslip_detail(request, pk):
         "ot_hours": f"{payslip.overtime_minutes / 60:.2f}",
         "net_rounded": net_rounded,
         "net_in_words": amount_in_words(net_rounded),
+        "ytd": ytd,
+        "fy_label": f"FY {fy_start_year}-{str(fy_start_year + 1)[-2:]}",
     })
 
 
@@ -478,11 +529,67 @@ def run_email_payslips(request, pk):
 # ---------------------------------------------------------------- employee salaries
 @staff_required
 def salary_list(request):
-    assignments = EmployeeSalary.objects.select_related("employee", "employee__department", "structure")
+    if request.method == "POST":
+        action = request.POST.get("action")
+        emp_ids = [int(x) for x in request.POST.getlist("employee_ids") if x.isdigit()]
+        eff_raw = request.POST.get("effective_from")
+        eff_date = dt.date.fromisoformat(eff_raw) if eff_raw else timezone.localdate()
+
+        if action == "bulk_assign" and emp_ids:
+            structure = get_object_or_404(SalaryStructure, pk=request.POST.get("structure_id"), is_active=True)
+            emps = Employee.objects.filter(pk__in=emp_ids, status=Employee.STATUS_ACTIVE)
+            created = 0
+            for emp in emps:
+                _, was_created = EmployeeSalary.objects.get_or_create(
+                    employee=emp,
+                    defaults={"structure": structure, "effective_from": eff_date},
+                )
+                if was_created:
+                    created += 1
+            ActivityLog.log(request, "Bulk salary assigned", f"{created} staff -> {structure.name}")
+            messages.success(request, f"Assigned {structure.name} to {created} employee(s).")
+            return redirect("payroll:salary_list")
+
+        if action == "bulk_revise" and emp_ids:
+            mode = request.POST.get("revise_mode", "pct")
+            try:
+                val = Decimal(request.POST.get("revise_value", "0"))
+            except Exception:
+                val = Decimal("0")
+            if val != 0:
+                profiles = EmployeeSalary.objects.filter(employee_id__in=emp_ids).select_related("structure", "employee")
+                updated = 0
+                for prof in profiles:
+                    base = prof.basic_override
+                    if base is None:
+                        basic_item = prof.structure.items.filter(component__code="BASIC").first()
+                        base = basic_item.amount if basic_item else Decimal("0")
+                    new_basic = (base * (Decimal("1") + val / Decimal("100"))) if mode == "pct" else (base + val)
+                    prof.basic_override = max(Decimal("0.00"), new_basic.quantize(Decimal("0.01")))
+                    prof.effective_from = eff_date
+                    prof.save(update_fields=["basic_override", "effective_from", "updated_at"])
+                    updated += 1
+                ActivityLog.log(request, "Bulk salary revised", f"{updated} staff ({mode}: {val})")
+                messages.success(request, f"Revised Basic salary for {updated} employee(s).")
+            return redirect("payroll:salary_list")
+
+    assignments = (
+        EmployeeSalary.objects
+        .select_related("employee", "employee__department", "structure")
+        .order_by("employee__name")
+    )
     assigned_ids = set(assignments.values_list("employee_id", flat=True))
-    unassigned = Employee.objects.filter(status=Employee.STATUS_ACTIVE).exclude(pk__in=assigned_ids).order_by("name")
+    unassigned = (
+        Employee.objects
+        .filter(status=Employee.STATUS_ACTIVE)
+        .select_related("department")
+        .exclude(pk__in=assigned_ids)
+        .order_by("name")
+    )
+    structures = SalaryStructure.objects.filter(is_active=True).order_by("name")
     return render(request, "payroll/salary_list.html", {
         "assignments": assignments, "unassigned": unassigned,
+        "structures": structures, "today_iso": timezone.localdate().isoformat(),
     })
 
 

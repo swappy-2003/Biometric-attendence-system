@@ -8,7 +8,7 @@
     <form method="post">{% csrf_token %}{% with col='col-12' %}{% include "partials/form_fields.html" %}{% endwith %}
       <div class="mt-3"><button class="btn btn-primary">Submit request</button></div></form></div></div>
     <div class="card"><div class="card-header">Balance ({% now "Y" %})</div><ul class="list-group list-group-flush">
-      {% for b in balances %}<li class="list-group-item d-flex small"><span>{{ b.type.name }}</span><span class="ms-auto">{% if b.quota %}{{ b.left }} / {{ b.quota }}{% else %}{{ b.used }} used{% endif %}</span></li>{% endfor %}</ul></div></div>
+      {% for b in balances %}<li class="list-group-item d-flex align-items-center small"><span>{{ b.type.name }}{% if b.type.monthly_quota %} <span class="text-secondary">(max {{ b.type.monthly_quota }}/mo)</span>{% endif %}</span><span class="ms-auto">{% if b.quota %}{{ b.left }} / {{ b.quota }}{% else %}{{ b.used }} used{% endif %}</span></li>{% endfor %}</ul></div></div>
   <div class="col-lg-7"><div class="card"><div class="card-header">My requests</div><div class="table-responsive"><table class="table table-sm align-middle mb-0">
     <thead><tr><th>Type</th><th>From</th><th>To</th><th>Days</th><th>Status</th><th></th></tr></thead>
     <tbody>{% for lr in leaves %}<tr><td>{{ lr.leave_type }}</td><td>{{ lr.start_date|date:"d M Y" }}</td><td>{{ lr.end_date|date:"d M Y" }}</td><td>{{ lr.days }}</td>

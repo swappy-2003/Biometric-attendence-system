@@ -21,6 +21,7 @@
         <li><a class="dropdown-item" href="?export=pf_ecr"><i class="bi bi-file-text me-2"></i>PF ECR Upload (.txt)</a></li>
         <li><a class="dropdown-item" href="?export=esi_xlsx"><i class="bi bi-file-earmark-spreadsheet me-2"></i>ESIC Summary (.xlsx)</a></li>
         <li><a class="dropdown-item" href="?export=pt_xlsx"><i class="bi bi-file-earmark-spreadsheet me-2"></i>Professional Tax (.xlsx)</a></li>
+        <li><a class="dropdown-item" href="?export=tds_xlsx"><i class="bi bi-file-earmark-spreadsheet me-2"></i>TDS / Income Tax (.xlsx)</a></li>
       </ul>
     </div>
     <a class="btn btn-light" href="{% url 'payroll:run_payslips_zip' run.pk %}"><i class="bi bi-file-earmark-zip me-1"></i>All PDFs (.zip)</a>
@@ -64,8 +65,21 @@
 </div>
 
 <div class="card">
+  <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
+    <span>Payslips ({{ totals.count }})</span>
+    <search class="d-flex align-items-center gap-2 flex-wrap">
+      <label for="runSearch" class="visually-hidden">Search payslips</label>
+      <input type="search" id="runSearch" class="form-control form-control-sm" placeholder="Search name, ID, dept…" style="width:220px" autocorrect="off" autocapitalize="none" spellcheck="false">
+      {% if prev_run %}
+      <div class="form-check form-check-inline mb-0 small">
+        <input class="form-check-input" type="checkbox" id="runChangedOnly">
+        <label class="form-check-label text-secondary" for="runChangedOnly">Changed vs {{ prev_run.month|date:"M" }}</label>
+      </div>
+      {% endif %}
+    </search>
+  </div>
   <div class="table-responsive">
-    <table class="table table-sm table-hover align-middle mb-0">
+    <table class="table table-sm table-hover align-middle mb-0" id="runTable">
       <thead>
         <tr>
           <th>Employee</th><th>Department</th><th class="text-end">Payable</th><th class="text-end">LOP</th>
@@ -76,7 +90,7 @@
       </thead>
       <tbody>
       {% for p in payslips %}
-        <tr>
+        <tr class="run-row" data-search="{{ p.employee.name|lower }} {{ p.employee.device_user_id|lower }} {{ p.employee.department.name|default:''|lower }}" data-changed="{% if p.net_diff %}1{% else %}0{% endif %}">
           <td><a class="fw-semibold" href="{{ p.employee.get_absolute_url }}">{{ p.employee.name }}</a>
             <div class="small text-secondary mono">#{{ p.employee.device_user_id }}</div></td>
           <td class="small">{{ p.employee.department|default:"—" }}</td>
@@ -86,7 +100,14 @@
           <td class="text-end">{{ p.bonus|floatformat:2|intcomma }}</td>
           <td class="text-end">{{ p.gross_earnings|floatformat:2|intcomma }}</td>
           <td class="text-end text-danger">{{ p.total_deductions|floatformat:2|intcomma }}</td>
-          <td class="text-end fw-bold">{{ p.net_pay|floatformat:2|intcomma }}</td>
+          <td class="text-end fw-bold">
+            {{ p.net_pay|floatformat:2|intcomma }}
+            {% if p.net_diff %}
+              <div class="small fw-normal {% if p.net_diff > 0 %}text-success{% else %}text-danger{% endif %}" title="Change vs {{ prev_run.month|date:'M Y' }}">
+                {% if p.net_diff > 0 %}+{% endif %}{{ p.net_diff|floatformat:0|intcomma }}
+              </div>
+            {% endif %}
+          </td>
           <td class="text-end text-nowrap">
             <a class="btn btn-sm btn-light" href="{% url 'payroll:payslip_detail' p.pk %}" title="View payslip"><i class="bi bi-eye"></i></a>
             <a class="btn btn-sm btn-light" href="{% url 'payroll:payslip_pdf' p.pk %}" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
@@ -106,4 +127,24 @@
     </table>
   </div>
 </div>
+<script>
+(function () {
+  var search = document.getElementById("runSearch");
+  var changed = document.getElementById("runChangedOnly");
+  var rows = document.querySelectorAll("#runTable tbody .run-row");
+  if (!rows.length) return;
+  function filter() {
+    var q = search ? search.value.trim().toLowerCase() : "";
+    var onlyChanged = changed && changed.checked;
+    rows.forEach(function (r) {
+      var hay = r.getAttribute("data-search") || "";
+      var okQ = !q || hay.indexOf(q) !== -1;
+      var okC = !onlyChanged || r.getAttribute("data-changed") === "1";
+      r.classList.toggle("d-none", !(okQ && okC));
+    });
+  }
+  if (search) search.addEventListener("input", filter);
+  if (changed) changed.addEventListener("change", filter);
+})();
+</script>
 {% endblock %}

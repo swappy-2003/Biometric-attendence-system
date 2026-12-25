@@ -1,3 +1,4 @@
+import calendar
 import datetime as dt
 
 from django import forms
@@ -13,8 +14,8 @@ class ShiftForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Shift
         fields = ["name", "start_time", "end_time", "grace_in_minutes", "grace_out_minutes",
-                  "full_day_minutes", "half_day_minutes", "overtime_after_minutes", "weekly_offs",
-                  "auto_detect", "detect_before_minutes", "detect_after_minutes"]
+                  "full_day_minutes", "half_day_minutes", "overtime_after_minutes", "shift_allowance",
+                  "weekly_offs", "auto_detect", "detect_before_minutes", "detect_after_minutes"]
         widgets = {"start_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
                    "end_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M")}
 
@@ -22,6 +23,10 @@ class ShiftForm(BootstrapMixin, forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields["full_day_minutes"].required = False
         self.fields["half_day_minutes"].required = False
+        self.fields["shift_allowance"].required = False
+
+    def clean_shift_allowance(self):
+        return self.cleaned_data.get("shift_allowance") or 0
 
     def clean(self):
         cleaned = super().clean()
@@ -50,7 +55,7 @@ class HolidayForm(BootstrapMixin, forms.ModelForm):
 class LeaveTypeForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = LeaveType
-        fields = ["name", "code", "annual_quota", "is_paid"]
+        fields = ["name", "code", "annual_quota", "monthly_quota", "is_paid"]
 
 
 class ManualPunchForm(BootstrapMixin, forms.Form):
@@ -96,16 +101,47 @@ class LeaveRequestForm(BootstrapMixin, forms.ModelForm):
                 employee=emp, status__in=["pending", "approved"], start_date__lte=end, end_date__gte=start
             ).exclude(pk=self.instance.pk).exists():
                 raise forms.ValidationError("There is already a leave request covering these dates.")
-            elif self.enforce_quota and data.get("leave_type") and data["leave_type"].annual_quota:
+            elif self.enforce_quota and data.get("leave_type"):
                 lt = data["leave_type"]
-                from .views import leave_balances
-                bal = next((b for b in leave_balances(emp, start.year) if b["type"].pk == lt.pk), None)
-                req_days = (end - start).days + 1
-                if bal and bal["left"] is not None and req_days > bal["left"]:
-                    raise forms.ValidationError(
-                        f"Only {bal['left']} day(s) of {lt.name} remaining for {start.year} (requested {req_days})."
-                    )
+                if lt.annual_quota:
+                    from .views import leave_balances
+                    bal = next((b for b in leave_balances(emp, start.year) if b["type"].pk == lt.pk), None)
+                    req_days = (end - start).days + 1
+                    if bal and bal["left"] is not None and req_days > bal["left"]:
+                        raise forms.ValidationError(
+                            f"Only {bal['left']} day(s) of {lt.name} remaining for {start.year} (requested {req_days})."
+                        )
+                if lt.monthly_quota:
+                    self._validate_monthly_quota(emp, lt, start, end)
         return data
+
+    def _validate_monthly_quota(self, emp, lt, start, end):
+        """Ensure requested days per calendar month do not exceed lt.monthly_quota."""
+        y, m = start.year, start.month
+        while (y, m) <= (end.year, end.month):
+            m_start = dt.date(y, m, 1)
+            m_end = dt.date(y, m, calendar.monthrange(y, m)[1])
+            req_in_month = (min(end, m_end) - max(start, m_start)).days + 1
+            existing_qs = LeaveRequest.objects.filter(
+                employee=emp,
+                leave_type=lt,
+                status__in=[LeaveRequest.STATUS_PENDING, LeaveRequest.STATUS_APPROVED],
+                start_date__lte=m_end,
+                end_date__gte=m_start,
+            ).exclude(pk=self.instance.pk)
+            used_in_month = sum(
+                (min(lr.end_date, m_end) - max(lr.start_date, m_start)).days + 1
+                for lr in existing_qs
+            )
+            if used_in_month + req_in_month > lt.monthly_quota:
+                raise forms.ValidationError(
+                    f"Monthly limit for {lt.name} is {lt.monthly_quota} day(s) in "
+                    f"{m_start.strftime('%B %Y')} ({used_in_month} already used/pending, requested {req_in_month})."
+                )
+            m += 1
+            if m > 12:
+                m = 1
+                y += 1
 
 
 class RegularizationForm(BootstrapMixin, forms.ModelForm):

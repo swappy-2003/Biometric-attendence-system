@@ -839,6 +839,7 @@ shift_crud = SimpleCrud(
      ("Grace in/out", lambda o: f"{o.grace_in_minutes} / {o.grace_out_minutes} min"),
      ("Full / half day", lambda o: f"{fmt_minutes(o.full_day_minutes) or '-'} / {fmt_minutes(o.half_day_minutes) or '-'} h"),
      ("Weekly off", "weekly_off_labels"),
+     ("Allowance/day", lambda o: o.shift_allowance or "—"),
      ("Auto-detect", lambda o: (fmt_time(dt.datetime.combine(dt.date.today(), o.start_time) - dt.timedelta(minutes=o.detect_before_minutes))
                                 + "–" + fmt_time(dt.datetime.combine(dt.date.today(), o.start_time) + dt.timedelta(minutes=o.detect_after_minutes)))
       if o.auto_detect else "No"),
@@ -851,5 +852,7 @@ holiday_crud = SimpleCrud(Holiday, HolidayForm, "holiday", "Holidays",
                           [("Date", lambda o: o.date.strftime("%a, %d %b %Y")), ("Name", "name")],
                           ordering=["-date"])
 leavetype_crud = SimpleCrud(LeaveType, LeaveTypeForm, "leavetype", "Leave types",
-                            [("Name", "name"), ("Code", "code"), ("Days / year", lambda o: o.annual_quota or "Unlimited"),
+                            [("Name", "name"), ("Code", "code"),
+                             ("Days / year", lambda o: o.annual_quota or "Unlimited"),
+                             ("Max / month", lambda o: o.monthly_quota or "Unlimited"),
                              ("Paid", lambda o: "Yes" if o.is_paid else "No")])

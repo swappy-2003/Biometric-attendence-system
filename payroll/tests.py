@@ -124,7 +124,7 @@ class PayrollEngineAndViewsTests(TestCase):
         generate_payroll_for_run(run)
         url = reverse("payroll:run_detail", args=[run.pk])
 
-        for fmt in ("pf_xlsx", "esi_xlsx", "pt_xlsx"):
+        for fmt in ("pf_xlsx", "esi_xlsx", "pt_xlsx", "tds_xlsx"):
             r = self.client.get(url, {"export": fmt})
             self.assertEqual(r.status_code, 200)
             self.assertIn("spreadsheetml", r["Content-Type"])
@@ -132,6 +132,103 @@ class PayrollEngineAndViewsTests(TestCase):
         ecr = self.client.get(url, {"export": "pf_ecr"})
         self.assertEqual(ecr.status_code, 200)
         self.assertIn(b"100123456789#~#", ecr.content)
+
+    def test_shift_allowance_statutory_caps_join_prorata_and_arrears(self):
+        from attendance.engine import DayRecord
+        from .engine import calculate_payslip_data
+
+        # Configure statutory caps on PF (cap 15000) and ESIC (gross_limit 21000)
+        pf, _ = SalaryComponent.objects.update_or_create(
+            code="PF",
+            defaults={
+                "name": "Provident Fund", "kind": "deduction", "calc_type": "pct_basic",
+                "default_amount": 12, "wage_cap": Decimal("15000.00"),
+            },
+        )
+        esi, _ = SalaryComponent.objects.update_or_create(
+            code="ESIC",
+            defaults={
+                "name": "ESIC", "kind": "deduction", "calc_type": "pct_gross",
+                "default_amount": Decimal("0.75"), "gross_limit": Decimal("21000.00"),
+            },
+        )
+        SalaryStructureItem.objects.update_or_create(structure=self.struct, component=pf, defaults={"amount": Decimal("12")})
+        SalaryStructureItem.objects.update_or_create(structure=self.struct, component=esi, defaults={"amount": Decimal("0.75")})
+
+        # Employee has basic_override=20000 and joined on Nov 16 (half month)
+        sal = EmployeeSalary.objects.get(employee=self.emp)
+        sal.basic_override = Decimal("20000.00")
+        sal.save(update_fields=["basic_override"])
+        self.emp.join_date = dt.date(2026, 11, 16)
+        self.emp.save(update_fields=["join_date"])
+
+        recs = []
+        for day in range(1, 31):
+            d = dt.date(2026, 11, day)
+            # 10 present days with 200/day night shift allowance, 1 half day, rest WO
+            if day in (16, 17, 18, 19, 20, 21, 23, 24, 25, 26):
+                recs.append(DayRecord(date=d, status="P", shift_allowance=200.0))
+            elif day == 27:
+                recs.append(DayRecord(date=d, status="HD", shift_allowance=200.0))
+            else:
+                recs.append(DayRecord(date=d, status="WO", shift_allowance=200.0))
+
+        data = calculate_payslip_data(sal, recs, 30, arrears=Decimal("1500.00"), run_month=dt.date(2026, 11, 1))
+        # Days 1-15 excluded (before join_date), so payable = 10 + 0.5 + 4 (WOs on 22,28,29,30) = 14.5
+        self.assertEqual(data["payable_days"], Decimal("14.5"))
+        codes = {x["code"]: Decimal(x["amount"]) for x in data["line_items"]}
+        # Shift allowance = 10*200 + 0.5*200 = 2100.00
+        self.assertEqual(codes["SHIFT_ALLOW"], Decimal("2100.00"))
+        self.assertEqual(codes["ARREARS"], Decimal("1500.00"))
+        # Basic = 20000 * (14.5/30) = 9666.67 -> below 15000 cap, so PF = 12% of 9666.67 = 1160.00
+        self.assertEqual(codes["PF"], Decimal("1160.00"))
+        # Gross is below 21000 limit so ESIC applies
+        self.assertGreater(codes["ESIC"], Decimal("0.00"))
+
+        # Now test PF wage_cap when Basic > 15000 and ESIC skipped when Gross > 21000
+        self.emp.join_date = None
+        self.emp.save(update_fields=["join_date"])
+        sal = EmployeeSalary.objects.select_related("employee", "structure").get(employee=self.emp)
+        sal.basic_override = Decimal("25000.00")
+        sal.save(update_fields=["basic_override"])
+        full_recs = [DayRecord(date=dt.date(2026, 11, day), status="P") for day in range(1, 31)]
+        data2 = calculate_payslip_data(sal, full_recs, 30, run_month=dt.date(2026, 11, 1))
+        codes2 = {x["code"]: Decimal(x["amount"]) for x in data2["line_items"]}
+        self.assertEqual(codes2["PF"], Decimal("1800.00"))  # capped at 12% of 15000
+        self.assertEqual(codes2["ESIC"], Decimal("0.00"))   # skipped above 21000 gross
+
+    def test_bulk_assign_bulk_revise_and_ytd_detail(self):
+        emp2 = Employee.objects.create(device_user_id="902", name="Meera Shah")
+        # Bulk assign emp2
+        resp = self.client.post(reverse("payroll:salary_list"), {
+            "action": "bulk_assign",
+            "structure_id": self.struct.pk,
+            "effective_from": "2026-10-01",
+            "employee_ids": [emp2.pk],
+        })
+        self.assertEqual(resp.status_code, 302)
+        sal2 = EmployeeSalary.objects.get(employee=emp2)
+        self.assertEqual(sal2.structure, self.struct)
+
+        # Bulk revise (+10% on emp2, whose basic comes from structure 15000 -> 16500)
+        resp2 = self.client.post(reverse("payroll:salary_list"), {
+            "action": "bulk_revise",
+            "revise_mode": "pct",
+            "revise_value": "10",
+            "effective_from": "2026-11-01",
+            "employee_ids": [emp2.pk],
+        })
+        self.assertEqual(resp2.status_code, 302)
+        sal2.refresh_from_db()
+        self.assertEqual(sal2.basic_override, Decimal("16500.00"))
+
+        # Generate run and check YTD summary on payslip detail
+        run = PayrollRun.objects.create(month=dt.date(2026, 11, 1))
+        from .engine import generate_payroll_for_run
+        generate_payroll_for_run(run)
+        ps = Payslip.objects.get(run=run, employee=emp2)
+        detail = self.client.get(reverse("payroll:payslip_detail", args=[ps.pk]))
+        self.assertContains(detail, "Year-to-Date (FY 2026-27)")
 
         zip_resp = self.client.get(reverse("payroll:run_payslips_zip", args=[run.pk]))
         self.assertEqual(zip_resp.status_code, 200)
@@ -298,7 +395,7 @@ class PayrollEngineAndViewsTests(TestCase):
         generate_payroll_for_run(run)
         url = reverse("payroll:run_detail", args=[run.pk])
 
-        for fmt in ("pf_xlsx", "esi_xlsx", "pt_xlsx"):
+        for fmt in ("pf_xlsx", "esi_xlsx", "pt_xlsx", "tds_xlsx"):
             r = self.client.get(url, {"export": fmt})
             self.assertEqual(r.status_code, 200)
             self.assertIn("spreadsheetml", r["Content-Type"])
@@ -306,3 +403,100 @@ class PayrollEngineAndViewsTests(TestCase):
         ecr = self.client.get(url, {"export": "pf_ecr"})
         self.assertEqual(ecr.status_code, 200)
         self.assertIn(b"100123456789#~#", ecr.content)
+
+    def test_shift_allowance_statutory_caps_join_prorata_and_arrears(self):
+        from attendance.engine import DayRecord
+        from .engine import calculate_payslip_data
+
+        # Configure statutory caps on PF (cap 15000) and ESIC (gross_limit 21000)
+        pf, _ = SalaryComponent.objects.update_or_create(
+            code="PF",
+            defaults={
+                "name": "Provident Fund", "kind": "deduction", "calc_type": "pct_basic",
+                "default_amount": 12, "wage_cap": Decimal("15000.00"),
+            },
+        )
+        esi, _ = SalaryComponent.objects.update_or_create(
+            code="ESIC",
+            defaults={
+                "name": "ESIC", "kind": "deduction", "calc_type": "pct_gross",
+                "default_amount": Decimal("0.75"), "gross_limit": Decimal("21000.00"),
+            },
+        )
+        SalaryStructureItem.objects.update_or_create(structure=self.struct, component=pf, defaults={"amount": Decimal("12")})
+        SalaryStructureItem.objects.update_or_create(structure=self.struct, component=esi, defaults={"amount": Decimal("0.75")})
+
+        # Employee has basic_override=20000 and joined on Nov 16 (half month)
+        sal = EmployeeSalary.objects.get(employee=self.emp)
+        sal.basic_override = Decimal("20000.00")
+        sal.save(update_fields=["basic_override"])
+        self.emp.join_date = dt.date(2026, 11, 16)
+        self.emp.save(update_fields=["join_date"])
+
+        recs = []
+        for day in range(1, 31):
+            d = dt.date(2026, 11, day)
+            # 10 present days with 200/day night shift allowance, 1 half day, rest WO
+            if day in (16, 17, 18, 19, 20, 21, 23, 24, 25, 26):
+                recs.append(DayRecord(date=d, status="P", shift_allowance=200.0))
+            elif day == 27:
+                recs.append(DayRecord(date=d, status="HD", shift_allowance=200.0))
+            else:
+                recs.append(DayRecord(date=d, status="WO", shift_allowance=200.0))
+
+        data = calculate_payslip_data(sal, recs, 30, arrears=Decimal("1500.00"), run_month=dt.date(2026, 11, 1))
+        # Days 1-15 excluded (before join_date), so payable = 10 + 0.5 + 4 (WOs on 22,28,29,30) = 14.5
+        self.assertEqual(data["payable_days"], Decimal("14.5"))
+        codes = {x["code"]: Decimal(x["amount"]) for x in data["line_items"]}
+        # Shift allowance = 10*200 + 0.5*200 = 2100.00
+        self.assertEqual(codes["SHIFT_ALLOW"], Decimal("2100.00"))
+        self.assertEqual(codes["ARREARS"], Decimal("1500.00"))
+        # Basic = 20000 * (14.5/30) = 9666.67 -> below 15000 cap, so PF = 12% of 9666.67 = 1160.00
+        self.assertEqual(codes["PF"], Decimal("1160.00"))
+        # Gross is below 21000 limit so ESIC applies
+        self.assertGreater(codes["ESIC"], Decimal("0.00"))
+
+        # Now test PF wage_cap when Basic > 15000 and ESIC skipped when Gross > 21000
+        self.emp.join_date = None
+        self.emp.save(update_fields=["join_date"])
+        sal = EmployeeSalary.objects.select_related("employee", "structure").get(employee=self.emp)
+        sal.basic_override = Decimal("25000.00")
+        sal.save(update_fields=["basic_override"])
+        full_recs = [DayRecord(date=dt.date(2026, 11, day), status="P") for day in range(1, 31)]
+        data2 = calculate_payslip_data(sal, full_recs, 30, run_month=dt.date(2026, 11, 1))
+        codes2 = {x["code"]: Decimal(x["amount"]) for x in data2["line_items"]}
+        self.assertEqual(codes2["PF"], Decimal("1800.00"))  # capped at 12% of 15000
+        self.assertEqual(codes2["ESIC"], Decimal("0.00"))   # skipped above 21000 gross
+
+    def test_bulk_assign_bulk_revise_and_ytd_detail(self):
+        emp2 = Employee.objects.create(device_user_id="902", name="Meera Shah")
+        # Bulk assign emp2
+        resp = self.client.post(reverse("payroll:salary_list"), {
+            "action": "bulk_assign",
+            "structure_id": self.struct.pk,
+            "effective_from": "2026-10-01",
+            "employee_ids": [emp2.pk],
+        })
+        self.assertEqual(resp.status_code, 302)
+        sal2 = EmployeeSalary.objects.get(employee=emp2)
+        self.assertEqual(sal2.structure, self.struct)
+
+        # Bulk revise (+10% on emp2, whose basic comes from structure 15000 -> 16500)
+        resp2 = self.client.post(reverse("payroll:salary_list"), {
+            "action": "bulk_revise",
+            "revise_mode": "pct",
+            "revise_value": "10",
+            "effective_from": "2026-11-01",
+            "employee_ids": [emp2.pk],
+        })
+        self.assertEqual(resp2.status_code, 302)
+        sal2.refresh_from_db()
+        self.assertEqual(sal2.basic_override, Decimal("16500.00"))
+
+        # Generate run and check YTD summary on payslip detail
+        run = PayrollRun.objects.create(month=dt.date(2026, 11, 1))
+        from .engine import generate_payroll_for_run
+        generate_payroll_for_run(run)
+        ps = Payslip.objects.get(run=run, employee=emp2)
+        detail = self.client.get(reverse("payroll:payslip_detail", args=[ps.pk]))
+        self.assertContains(detail, "Year-to-Date (FY 2026-27)")
