@@ -5,17 +5,23 @@
 <div class="page-head">
   <h1 class="page-title">Employees</h1>
   <div class="actions">
-    <a class="btn btn-light" href="{% url 'employees:removed' %}"><i class="bi bi-trash me-1"></i>Removed{% if removed_count %} ({{ removed_count }}){% endif %}</a>
-    <a class="btn btn-light" href="{% url 'employees:import' %}"><i class="bi bi-upload me-1"></i>Import</a>
+    {% if not is_readonly %}
+      <a class="btn btn-light" href="{% url 'employees:removed' %}"><i class="bi bi-trash me-1"></i>Removed{% if removed_count %} ({{ removed_count }}){% endif %}</a>
+      <a class="btn btn-light" href="{% url 'employees:import' %}"><i class="bi bi-upload me-1"></i>Import</a>
+    {% endif %}
     <a class="btn btn-light" href="?{% query_replace export='xlsx' page=None %}"><i class="bi bi-file-earmark-excel me-1"></i>Export</a>
-    <a class="btn btn-primary" href="{% url 'employees:create' %}"><i class="bi bi-person-plus me-1"></i>Register employee</a>
+    {% if not is_readonly %}
+      <a class="btn btn-primary" href="{% url 'employees:create' %}"><i class="bi bi-person-plus me-1"></i>Register employee</a>
+    {% endif %}
   </div>
 </div>
 <form class="filter-bar row g-2 align-items-end">
-  <div class="col-md-3"><input class="form-control" name="q" value="{{ q }}" placeholder="Name, ID, email, phone"></div>
+  <div class="col-md-2"><input class="form-control" name="q" value="{{ q }}" placeholder="Name, ID, email, phone"></div>
   <div class="col-md-2"><select class="form-select" name="department"><option value="">All departments</option>
     {% for d in departments %}<option value="{{ d.pk }}" {% if request.GET.department == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
-  <div class="col-md-2"><select class="form-select" name="status">
+  <div class="col-md-2"><select class="form-select" name="designation"><option value="">All designations</option>
+    {% for d in designations %}<option value="{{ d.pk }}" {% if request.GET.designation == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
+  <div class="col-md-1"><select class="form-select" name="status">
     <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
     <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option>
     <option value="all" {% if status == 'all' %}selected{% endif %}>All</option></select></div>
@@ -42,6 +48,14 @@
       <button class="btn btn-sm btn-outline-primary" type="submit" formaction="{% url 'employees:bulk_update' %}" name="bulk_action" value="department">Apply</button>
     </div>
     <div class="d-flex align-items-center gap-1">
+      <select class="form-select form-select-sm" name="bulk_designation" style="width:auto">
+        <option value="">Set designation…</option>
+        <option value="__clear__">— Clear designation —</option>
+        {% for d in designations %}<option value="{{ d.pk }}">{{ d.name }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-sm btn-outline-primary" type="submit" formaction="{% url 'employees:bulk_update' %}" name="bulk_action" value="designation">Apply</button>
+    </div>
+    <div class="d-flex align-items-center gap-1">
       <select class="form-select form-select-sm" name="bulk_shift" style="width:auto">
         <option value="">Set shift…</option>
         <option value="__clear__">— Auto / Default —</option>
@@ -56,18 +70,42 @@
       </select>
       <button class="btn btn-sm btn-outline-primary" type="submit" formaction="{% url 'employees:bulk_update' %}" name="bulk_action" value="employment_type">Apply</button>
     </div>
+    <div class="d-flex align-items-center gap-1">
+      <select class="form-select form-select-sm" name="bulk_location" style="width:auto">
+        <option value="">Set branch…</option>
+        <option value="__clear__">— Clear branch —</option>
+        {% for loc in locations %}<option value="{{ loc.pk }}">{{ loc.name }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-sm btn-outline-primary" type="submit" formaction="{% url 'employees:bulk_update' %}" name="bulk_action" value="location">Apply</button>
+    </div>
+    <div class="d-flex align-items-center gap-1">
+      <select class="form-select form-select-sm" name="bulk_manager" id="bulkManagerSelect" data-url="{% url 'employees:managers_json' %}" style="width:auto">
+        <option value="">Set manager…</option>
+        <option value="__clear__">— Clear manager —</option>
+      </select>
+      <button class="btn btn-sm btn-outline-primary" type="submit" formaction="{% url 'employees:bulk_update' %}" name="bulk_action" value="reporting_manager">Apply</button>
+    </div>
+    <div class="d-flex align-items-center gap-1">
+      <select class="form-select form-select-sm" name="bulk_status" style="width:auto">
+        <option value="">Set status…</option>
+        <option value="active">Active</option>
+        <option value="inactive">Inactive / left</option>
+      </select>
+      <button class="btn btn-sm btn-outline-primary" type="submit" formaction="{% url 'employees:bulk_update' %}" name="bulk_action" value="status">Apply</button>
+    </div>
+    <button class="btn btn-sm btn-outline-secondary" type="submit" formaction="{% url 'employees:bulk_update' %}" name="bulk_action" value="push_devices"><i class="bi bi-cloud-upload me-1"></i>Send to devices</button>
     <button class="btn btn-sm btn-outline-danger ms-auto" data-no-spin><i class="bi bi-trash me-1"></i>Delete selected…</button>
   </div>
 </div>
 <div class="card"><div class="table-responsive">
 <table class="table table-hover align-middle mb-0">
-  <thead><tr><th style="width:32px"><input class="form-check-input" type="checkbox" id="selectAll" title="Select all on this page"></th><th>ID</th><th>Name</th><th>Department</th><th>Designation</th><th>Shift</th>
+  <thead><tr>{% if not is_readonly %}<th style="width:32px"><input class="form-check-input" type="checkbox" id="selectAll" title="Select all on this page"></th>{% endif %}<th>ID</th><th>Name</th><th>Department</th><th>Designation</th><th>Shift</th>
     <th class="text-center" title="Fingerprints stored in the portal"><i class="bi bi-fingerprint"></i></th>
     <th class="text-center" title="Devices the employee is registered on">Devices</th><th>Status</th></tr></thead>
   <tbody>
   {% for e in page %}
     <tr>
-      <td><input class="form-check-input row-check" type="checkbox" name="ids" value="{{ e.pk }}"></td>
+      {% if not is_readonly %}<td><input class="form-check-input row-check" type="checkbox" name="ids" value="{{ e.pk }}"></td>{% endif %}
       <td class="mono">{{ e.device_user_id }}</td>
       <td><a class="fw-semibold d-inline-flex align-items-center gap-2 text-decoration-none" href="{{ e.get_absolute_url }}">
         {% if e.photo_url %}<img src="{{ e.photo_url }}" alt="" class="rounded-circle flex-shrink-0" style="width:26px;height:26px;object-fit:cover">{% endif %}
@@ -77,7 +115,7 @@
       <td>{{ e.department|default:"—" }}</td>
       <td>{{ e.designation|default:"—" }}</td>
       <td class="small">{% if e.shift %}{{ e.shift.name }}{% elif settings_obj.auto_shift_detection %}<span class="text-secondary">Auto</span>{% else %}Default{% endif %}</td>
-      <td class="text-center">{% if e.finger_total %}<span class="badge bg-soft-success">{{ e.finger_total }}</span>{% else %}<a class="badge bg-soft-danger text-decoration-none" href="{{ e.get_absolute_url }}?enroll=1" title="Register fingerprint"><i class="bi bi-fingerprint"></i> register</a>{% endif %}</td>
+      <td class="text-center">{% if e.finger_total %}<span class="badge bg-soft-success">{{ e.finger_total }}</span>{% elif is_readonly %}<span class="badge bg-soft-danger">0</span>{% else %}<a class="badge bg-soft-danger text-decoration-none" href="{{ e.get_absolute_url }}?enroll=1" title="Register fingerprint"><i class="bi bi-fingerprint"></i> register</a>{% endif %}</td>
       <td class="text-center">{{ e.device_total }}{% if e.sync_to_all_devices %}<span class="text-secondary">/{{ active_devices }}</span>{% endif %}</td>
       <td>{% status_badge e.status %}</td>
     </tr>
@@ -89,22 +127,65 @@
 </table></div></div>
 </form>
 {% include "partials/pagination.html" %}
-<form method="post" action="{% url 'employees:deactivate_stale' %}" class="card card-body mt-3 d-flex flex-row flex-wrap align-items-center gap-2 small no-print"
-      data-confirm="Mark every active employee without a punch in this period as inactive? (Portal only - nothing is removed from the devices.)" data-confirm-title="Mark employees inactive">{% csrf_token %}
-  <i class="bi bi-person-dash text-secondary"></i><span>Clean up former staff: mark employees with no punch in the last</span>
-  <input type="number" name="days" value="60" min="7" class="form-control form-control-sm" style="width:80px"><span>days as inactive.</span>
-  <button class="btn btn-sm btn-outline-secondary">Mark inactive</button>
-  <span class="text-secondary">Inactive employees stay on the devices but are excluded from reports and not copied to new devices.</span>
-</form>
+{% if not is_readonly %}
+<div class="card mt-3 no-print">
+  <div class="card-body">
+    <form method="post" action="{% url 'employees:deactivate_stale' %}" class="d-flex flex-wrap align-items-center gap-2 small"
+          data-confirm="Mark matching active employees without a punch in this period as inactive? (Portal only - nothing is removed from the devices.)" data-confirm-title="Mark employees inactive">{% csrf_token %}
+      <i class="bi bi-person-dash text-secondary"></i>
+      <span>Clean up former staff: mark employees with no punch in the last</span>
+      <input type="number" name="days" value="{{ stale_days }}" min="1" class="form-control form-control-sm" style="width:80px">
+      <span>days as inactive.</span>
+      <label class="form-check form-check-inline mb-0 ms-1">
+        <input type="checkbox" class="form-check-input" name="include_never" value="1">
+        <span class="form-check-label">Include all with 0 punches</span>
+      </label>
+      <button class="btn btn-sm btn-outline-danger">Mark inactive</button>
+      <span class="text-secondary">Inactive employees stay on the devices but are excluded from reports and not copied to new devices.</span>
+    </form>
+    {% if stale_count %}
+    <div class="alert alert-warning small mt-3 mb-0 py-2">
+      <div class="fw-semibold mb-1">
+        <i class="bi bi-exclamation-triangle me-1"></i>Suggestion: {{ stale_count }} active employee{{ stale_count|pluralize }} {{ stale_count|pluralize:"has,have" }} not punched in {{ stale_days }}+ days — do you want to mark {{ stale_count|pluralize:"them,them" }} inactive?
+      </div>
+      <div class="d-flex flex-wrap gap-1">
+        {% for item in stale_preview %}
+          <a class="badge bg-white text-dark border text-decoration-none fw-normal" href="{{ item.employee.get_absolute_url }}">
+            {{ item.employee.name }}
+            <span class="text-danger ms-1">{% if item.days_since is not None %}{{ item.days_since }}d ago{% else %}Never punched{% endif %}</span>
+          </a>
+        {% endfor %}
+        {% if stale_count > 15 %}<span class="badge bg-light text-secondary border">+{{ stale_count|add:"-15" }} more</span>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
 {% endblock %}
 {% block scripts %}
 <script>
 (function () {
   const boxes = () => [...document.querySelectorAll(".row-check")];
+  let managersLoaded = false;
   const update = () => {
     const n = boxes().filter((b) => b.checked).length;
     document.getElementById("bulkCount").textContent = n;
     document.getElementById("bulkBar").classList.toggle("d-none", n === 0);
+    if (n > 0 && !managersLoaded) {
+      managersLoaded = true;
+      const sel = document.getElementById("bulkManagerSelect");
+      if (sel && sel.dataset.url) {
+        fetch(sel.dataset.url).then((r) => r.json()).then((d) => {
+          (d.managers || []).forEach((m) => {
+            const opt = document.createElement("option");
+            opt.value = m.id;
+            opt.textContent = m.label;
+            sel.appendChild(opt);
+          });
+        }).catch(() => {});
+      }
+    }
   };
   document.getElementById("selectAll").addEventListener("change", (e) => { boxes().forEach((b) => b.checked = e.target.checked); update(); });
   boxes().forEach((b) => b.addEventListener("change", update));

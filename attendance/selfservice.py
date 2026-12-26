@@ -205,6 +205,8 @@ def my_helpdesk(request):
 
 @employee_required
 def my_profile(request):
+    from django.contrib.auth import update_session_auth_hash
+    from django.contrib.auth.forms import PasswordChangeForm
     from core.models import ActivityLog
     from employees.forms import EmployeeDocumentForm, SelfServiceProfileForm
     emp = request.employee
@@ -218,6 +220,12 @@ def my_profile(request):
         request.POST if action == "upload_document" else None,
         request.FILES if action == "upload_document" else None,
     )
+    pw_form = PasswordChangeForm(
+        request.user,
+        request.POST if action == "change_password" else None,
+    )
+    for f in pw_form.fields.values():
+        f.widget.attrs["class"] = "form-control"
     if request.method == "POST":
         if action == "update_profile" and profile_form.is_valid():
             emp = profile_form.save(commit=False)
@@ -246,10 +254,17 @@ def my_profile(request):
             ActivityLog.log(request, "Document uploaded", emp, doc.title)
             messages.success(request, f"Uploaded '{doc.title}'.")
             return redirect("selfservice:profile")
+        if action == "change_password" and pw_form.is_valid():
+            user = pw_form.save()
+            update_session_auth_hash(request, user)
+            ActivityLog.log(request, "Self-service password changed", emp)
+            messages.success(request, "Your password has been updated.")
+            return redirect("selfservice:profile")
     return render(request, "selfservice/profile.html", {
         "employee": emp,
         "profile_form": profile_form,
         "doc_form": doc_form,
+        "pw_form": pw_form,
         "documents": emp.documents.all(),
     })
 

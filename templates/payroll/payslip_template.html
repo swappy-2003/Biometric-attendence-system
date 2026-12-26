@@ -12,11 +12,11 @@
 </div>
 
 <div class="row g-3">
-  <div class="col-lg-8">
+  <div class="col-lg-7">
     <div class="card">
       <div class="card-header"><i class="bi bi-palette me-1"></i>Template settings</div>
       <div class="card-body">
-        <form method="post">{% csrf_token %}
+        <form method="post" id="payslipTplForm">{% csrf_token %}
           <div class="row g-3">
             {% for field in form %}
               {% if field.field.widget.input_type == "checkbox" %}
@@ -39,18 +39,62 @@
           </div>
           <div class="mt-4 d-flex gap-2">
             <button type="submit" class="btn btn-primary"><i class="bi bi-check2 me-1"></i>Save template</button>
-            <a class="btn btn-outline-secondary" href="{% url 'payroll:sample_payslip' %}">Preview sample payslip</a>
+            <a class="btn btn-outline-secondary" href="{% url 'payroll:sample_payslip' %}">Open full sample</a>
           </div>
         </form>
       </div>
     </div>
   </div>
 
-  <div class="col-lg-4">
+  <div class="col-lg-5">
     <div class="card mb-3">
+      <div class="card-header d-flex align-items-center"><i class="bi bi-eye me-1"></i>Live preview
+        <span class="badge bg-soft-secondary ms-auto">Instant</span></div>
+      <div class="card-body p-3">
+        <div class="border rounded-3 overflow-hidden shadow-sm" id="pvCard" style="font-size:.78rem">
+          <div id="pvHeader" class="p-3 d-flex align-items-center gap-2">
+            {% if company_logo_url %}
+              <img id="pvLogo" src="{{ company_logo_url }}" alt="" class="rounded bg-white p-1 border" style="width:36px;height:36px;object-fit:contain">
+            {% endif %}
+            <div>
+              <div class="fw-bold text-uppercase">{{ company_name }}</div>
+              {% if company_subtitle %}<div class="opacity-75" style="font-size:.7rem">{{ company_subtitle }}</div>{% endif %}
+              <div class="fw-semibold opacity-75" style="font-size:.7rem"><span id="pvTitle">PAY SLIP</span> · MAY 2026</div>
+            </div>
+          </div>
+          <div class="p-3 bg-white">
+            <div class="border rounded p-2 mb-2" id="pvInfo" style="background:#f7f9f6">
+              <div><strong>ID:</strong> 1001 · <strong>NAME:</strong> AARAV SHARMA</div>
+              <div id="pvBank"><strong>BANK:</strong> HDFC · 123456 · <strong>PAN:</strong> ABCDE1234F</div>
+            </div>
+            <div class="border rounded p-2 mb-2 text-center bg-light" id="pvLeave">
+              BASIC 25,000 · WORKED 26 · CL 1.0 · ABSENT 0
+            </div>
+            <div class="d-flex justify-content-between border-bottom pb-1 mb-2">
+              <span>Basic + HRA</span><span class="fw-semibold">35,000.00</span>
+            </div>
+            <div class="p-2 rounded mb-2" id="pvNet">
+              <div class="fw-bold">PAY ROUNDED <span id="pvCurr">RS.</span> *33,185.00</div>
+              <div id="pvWords" class="opacity-75" style="font-size:.7rem">In words: Thirty Three Thousand One Hundred Eighty Five Only</div>
+            </div>
+            <div class="text-center border rounded p-1 mb-2 bg-light" id="pvYtd" style="font-size:.7rem">
+              YTD Gross: ₹66,370 · Net Paid: ₹66,370
+            </div>
+            <div class="d-flex justify-content-between align-items-end pt-1">
+              <div class="text-secondary" id="pvFooter" style="font-size:.68rem"></div>
+              <div class="text-end" id="pvSig" style="font-size:.7rem">
+                <div class="fw-bold" id="pvSigTitle">{{ signatory_title|default:"Account Officer" }}</div>
+                <div>{{ company_name }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
       <div class="card-header"><i class="bi bi-info-circle me-1"></i>Tips</div>
       <div class="card-body small text-secondary">
-        <p class="mb-2"><strong>Layout styles:</strong></p>
         <ul class="ps-3 mb-2">
           <li><strong>Classic Branded:</strong> Full accent header &amp; net pay banner.</li>
           <li><strong>Modern Clean:</strong> White header with an accent top border &amp; light tinted net pay box.</li>
@@ -61,4 +105,55 @@
     </div>
   </div>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var defaultBrand = "{{ settings_obj.theme_color|default:'#4f9a2c'|escapejs }}";
+  var el = function (id) { return document.getElementById(id); };
+  function sync() {
+    var style = el("id_payslip_style").value || "classic";
+    var color = (el("id_payslip_accent_color").value || "").trim() || defaultBrand;
+    if (!/^#[0-9a-fA-F]{6}$/.test(color)) color = defaultBrand;
+    var hdr = el("pvHeader"), net = el("pvNet"), info = el("pvInfo");
+    hdr.style.cssText = "";
+    net.style.cssText = "";
+    info.style.background = style === "compact" ? "#fff" : "#f7f9f6";
+    if (style === "classic") {
+      hdr.style.background = color;
+      hdr.style.color = "#fff";
+      net.style.background = color;
+      net.style.color = "#fff";
+    } else if (style === "modern") {
+      hdr.style.background = "#fff";
+      hdr.style.color = "#111";
+      hdr.style.borderTop = "4px solid " + color;
+      hdr.style.borderBottom = "1px solid #dee2e6";
+      net.style.background = "#f8f9fa";
+      net.style.color = "#111";
+      net.style.border = "2px solid " + color;
+    } else {
+      hdr.style.background = "#fff";
+      hdr.style.color = "#111";
+      hdr.style.borderBottom = "2px solid #222";
+      net.style.background = "#f4f4f4";
+      net.style.color = "#111";
+      net.style.border = "1px solid #222";
+    }
+    el("pvTitle").textContent = (el("id_payslip_title").value || "PAY SLIP").toUpperCase();
+    el("pvCurr").textContent = (el("id_payslip_currency_label").value || "RS.").trim() || "RS.";
+    el("pvSigTitle").textContent = el("id_signatory_title").value || "";
+    el("pvFooter").textContent = el("id_payslip_footer_note").value || "";
+    if (el("pvLogo")) el("pvLogo").style.display = el("id_show_logo_on_payslip").checked ? "" : "none";
+    el("pvBank").style.display = el("id_payslip_show_bank_details").checked ? "" : "none";
+    el("pvLeave").style.display = el("id_payslip_show_leave_summary").checked ? "" : "none";
+    el("pvYtd").style.display = el("id_payslip_show_ytd").checked ? "" : "none";
+    el("pvWords").style.display = el("id_payslip_show_amount_in_words").checked ? "" : "none";
+    el("pvSig").style.display = el("id_payslip_show_signature").checked ? "" : "none";
+  }
+  document.getElementById("payslipTplForm").addEventListener("input", sync);
+  document.getElementById("payslipTplForm").addEventListener("change", sync);
+  sync();
+})();
+</script>
 {% endblock %}

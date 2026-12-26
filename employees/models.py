@@ -321,6 +321,14 @@ class EmployeeDocument(models.Model):
         ("contract", "Contract / Letter"),
         ("other", "Other"),
     ]
+    STATUS_PENDING = "pending"
+    STATUS_VERIFIED = "verified"
+    STATUS_REJECTED = "rejected"
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_VERIFIED, "Verified"),
+        (STATUS_REJECTED, "Rejected"),
+    ]
 
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="documents")
     title = models.CharField(max_length=120)
@@ -328,6 +336,8 @@ class EmployeeDocument(models.Model):
     file_name = models.CharField(max_length=160)
     content_type = models.CharField(max_length=80)
     file_data = models.BinaryField()
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    review_note = models.CharField(max_length=200, blank=True)
     uploaded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )

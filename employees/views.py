@@ -44,6 +44,10 @@ def _filtered(request):
         qs = qs.filter(Q(name__icontains=q) | Q(device_user_id__iexact=q) | Q(email__icontains=q) | Q(phone__icontains=q))
     if request.GET.get("department", "").isdigit():
         qs = qs.filter(department_id=request.GET["department"])
+    if request.GET.get("designation", "").isdigit():
+        qs = qs.filter(designation_id=request.GET["designation"])
+    if request.GET.get("location", "").isdigit():
+        qs = qs.filter(location_id=request.GET["location"])
     status = request.GET.get("status", "active")
     if status in ("active", "inactive"):
         qs = qs.filter(status=status)
@@ -59,6 +63,21 @@ def _filtered(request):
     if sort not in ("name", "device_user_id", "-created_at", "department__name"):
         sort = "name"
     return qs.order_by(sort), q, status
+
+
+def _stale_employees_qs(days, location_id="", include_never=False):
+    cutoff = timezone.now() - timezone.timedelta(days=days)
+    qs = Employee.objects.filter(status=Employee.STATUS_ACTIVE)
+    if str(location_id or "").isdigit():
+        qs = qs.filter(location_id=int(location_id))
+    qs = qs.annotate(last_punch=Max("logs__punch_time"))
+    if include_never:
+        return qs.filter(Q(last_punch__lt=cutoff) | Q(last_punch__isnull=True)).order_by("last_punch", "name")
+    return qs.filter(
+        Q(last_punch__lt=cutoff)
+        | Q(last_punch__isnull=True, join_date__lt=cutoff.date())
+        | Q(last_punch__isnull=True, join_date__isnull=True, created_at__lt=cutoff)
+    ).order_by("last_punch", "name")
 
 
 @staff_required
@@ -89,12 +108,42 @@ def employee_list(request):
             col_widths={1: 14, 2: 24, 3: 18, 4: 18, 5: 18, 6: 16, 7: 18, 8: 24, 9: 15, 14: 24, 17: 16, 20: 18},
         )
     page = paginate(request, qs, 50)
+    try:
+        stale_days = max(int(request.GET.get("stale_days", 60)), 1)
+    except ValueError:
+        stale_days = 60
+    today = timezone.localdate()
+    stale_qs = _stale_employees_qs(stale_days, request.session.get("active_location", ""))
+    stale_count = stale_qs.count()
+    stale_preview = []
+    for emp in stale_qs[:15]:
+        lp = timezone.localdate(emp.last_punch) if emp.last_punch else None
+        stale_preview.append({
+            "employee": emp,
+            "last_punch": emp.last_punch,
+            "days_since": (today - lp).days if lp else None,
+        })
     return render(request, "employees/list.html", {
         "page": page, "q": q, "status": status, "departments": Department.objects.all(),
+        "designations": Designation.objects.all(),
+        "locations": Location.objects.filter(is_active=True),
         "shifts": Shift.objects.all(), "employment_types": Employee.EMPLOYMENT_TYPE_CHOICES,
         "active_devices": Device.objects.filter(is_active=True).count(),
         "removed_count": RemovedDeviceUser.objects.count(),
+        "stale_days": stale_days,
+        "stale_count": stale_count,
+        "stale_preview": stale_preview,
     })
+
+
+@staff_required
+def managers_json(request):
+    from django.http import JsonResponse
+    rows = [
+        {"id": e.pk, "label": f"{e.name} ({e.device_user_id})"}
+        for e in Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+    ]
+    return JsonResponse({"managers": rows})
 
 
 def _queue_push(request, employee):
@@ -188,9 +237,17 @@ def employee_detail(request, pk):
         "all_clear": (not unreturned_assets and not open_loans and relieving_issued),
     }
 
+    last_punch = employee.logs.aggregate(last=Max("punch_time"))["last"]
+    days_since_punch = (today - timezone.localdate(last_punch)).days if last_punch else None
+    ref_date = employee.join_date or timezone.localdate(employee.created_at)
+    days_since_added = max(0, (today - ref_date).days)
+
     return render(request, "employees/detail.html", {
         "employee": employee,
         "today": today,
+        "last_punch": last_punch,
+        "days_since_punch": days_since_punch,
+        "days_since_added": days_since_added,
         "leave_balances": leave_balances(employee, today.year),
         "fingerprints": employee.fingerprints.select_related("source_device"),
         "device_rows": device_rows,
@@ -211,6 +268,37 @@ def employee_detail(request, pk):
         "onboarding_checks": onboarding_checks,
         "offboarding": offboarding,
     })
+
+
+@staff_required
+@require_POST
+def employee_quick_photo(request, pk):
+    from core.images import validate_uploaded_image
+    employee = get_object_or_404(Employee, pk=pk)
+    if request.POST.get("clear_photo"):
+        employee.photo = None
+        employee.photo_type = ""
+        employee.photo_updated_at = timezone.now()
+        employee.save(update_fields=["photo", "photo_type", "photo_updated_at"])
+        ActivityLog.log(request, "Employee photo removed", employee)
+        messages.success(request, "Removed profile photo.")
+        return redirect(employee)
+    f = request.FILES.get("photo_upload")
+    if not f:
+        messages.warning(request, "Choose an image file to upload.")
+        return redirect(employee)
+    try:
+        raw_bytes, mime = validate_uploaded_image(f, label="Photo")
+    except Exception as exc:
+        messages.error(request, str(exc))
+        return redirect(employee)
+    employee.photo = raw_bytes
+    employee.photo_type = mime
+    employee.photo_updated_at = timezone.now()
+    employee.save(update_fields=["photo", "photo_type", "photo_updated_at"])
+    ActivityLog.log(request, "Employee photo updated", employee)
+    messages.success(request, "Updated profile photo.")
+    return redirect(employee)
 
 
 @login_required
@@ -428,6 +516,18 @@ def employee_bulk_update(request):
         else:
             messages.warning(request, "Choose a department to apply.")
             return redirect(safe_next(request, request.POST.get("next"), reverse("employees:list")))
+    elif action == "designation":
+        val = request.POST.get("bulk_designation", "")
+        if val == "__clear__":
+            qs.update(designation=None)
+            label = "cleared designation"
+        elif val.isdigit():
+            desig = get_object_or_404(Designation, pk=int(val))
+            qs.update(designation=desig)
+            label = f"set designation to {desig.name}"
+        else:
+            messages.warning(request, "Choose a designation to apply.")
+            return redirect(safe_next(request, request.POST.get("next"), reverse("employees:list")))
     elif action == "shift":
         val = request.POST.get("bulk_shift", "")
         if val == "__clear__":
@@ -448,6 +548,45 @@ def employee_bulk_update(request):
             return redirect(safe_next(request, request.POST.get("next"), reverse("employees:list")))
         qs.update(employment_type=val)
         label = f"set employment type to {valid[val]}"
+    elif action == "location":
+        val = request.POST.get("bulk_location", "")
+        if val == "__clear__":
+            qs.update(location=None)
+            label = "cleared branch"
+        elif val.isdigit():
+            loc = get_object_or_404(Location, pk=int(val))
+            qs.update(location=loc)
+            label = f"set branch to {loc.name}"
+        else:
+            messages.warning(request, "Choose a branch to apply.")
+            return redirect(safe_next(request, request.POST.get("next"), reverse("employees:list")))
+    elif action == "reporting_manager":
+        val = request.POST.get("bulk_manager", "")
+        if val == "__clear__":
+            qs.update(reporting_manager=None)
+            label = "cleared reporting manager"
+        elif val.isdigit():
+            mgr = get_object_or_404(Employee, pk=int(val))
+            qs.exclude(pk=mgr.pk).update(reporting_manager=mgr)
+            label = f"set reporting manager to {mgr.name}"
+        else:
+            messages.warning(request, "Choose a reporting manager to apply.")
+            return redirect(safe_next(request, request.POST.get("next"), reverse("employees:list")))
+    elif action == "status":
+        val = request.POST.get("bulk_status", "")
+        valid = dict(Employee.STATUS_CHOICES)
+        if val not in valid:
+            messages.warning(request, "Choose a status to apply.")
+            return redirect(safe_next(request, request.POST.get("next"), reverse("employees:list")))
+        qs.update(status=val)
+        label = f"set status to {valid[val]}"
+    elif action == "push_devices":
+        queued = 0
+        for emp in qs.filter(status=Employee.STATUS_ACTIVE):
+            if emp.target_devices().exists():
+                enqueue(DeviceJob.TYPE_PUSH_EMPLOYEE, employee=emp, user=request.user)
+                queued += 1
+        label = f"queued device sync for {queued} active employee(s)"
     else:
         messages.error(request, "Unknown bulk action.")
         return redirect(safe_next(request, request.POST.get("next"), reverse("employees:list")))
@@ -560,17 +699,18 @@ def removed_restore(request, pk):
 def deactivate_stale(request):
     """Portal-only cleanup: mark employees without recent punches as inactive (devices are not touched)."""
     try:
-        days = max(int(request.POST.get("days", 60)), 7)
+        days = max(int(request.POST.get("days", 60)), 1)
     except ValueError:
         days = 60
-    cutoff = timezone.now() - timezone.timedelta(days=days)
-    stale = Employee.objects.filter(status=Employee.STATUS_ACTIVE).annotate(last=Max("logs__punch_time")).filter(
-        Q(last__lt=cutoff) | Q(last__isnull=True, created_at__lt=cutoff)
-    )
+    include_never = bool(request.POST.get("include_never"))
+    stale = _stale_employees_qs(days, request.session.get("active_location", ""), include_never=include_never)
     ids = list(stale.values_list("pk", flat=True))
+    if not ids:
+        messages.info(request, f"No active employees found without a punch in the last {days} day(s).")
+        return redirect("employees:list")
     Employee.objects.filter(pk__in=ids).update(status=Employee.STATUS_INACTIVE)
     ActivityLog.log(request, "Bulk deactivate", f"{len(ids)} employees", f"no punch in {days} days")
-    messages.success(request, f"{len(ids)} employee(s) with no punch in the last {days} days marked inactive. "
+    messages.success(request, f"{len(ids)} employee(s) with no punch in the last {days} day(s) marked inactive. "
                               "They remain on the devices; you can reactivate anyone from their edit page.")
     return redirect("employees:list")
 
@@ -814,6 +954,22 @@ def document_delete(request, pk):
     ActivityLog.log(request, "Document deleted", emp, title)
     messages.success(request, f"Deleted '{title}'.")
     return redirect(emp)
+
+
+@staff_required
+@require_POST
+def document_review(request, pk):
+    doc = get_object_or_404(EmployeeDocument.objects.select_related("employee"), pk=pk)
+    status = request.POST.get("status", "")
+    if status not in dict(EmployeeDocument.STATUS_CHOICES):
+        messages.error(request, "Invalid document status.")
+        return redirect(doc.employee)
+    doc.status = status
+    doc.review_note = request.POST.get("review_note", "").strip()[:200]
+    doc.save(update_fields=["status", "review_note"])
+    ActivityLog.log(request, f"Document {status}", doc.employee, doc.title)
+    messages.success(request, f"Marked '{doc.title}' as {doc.get_status_display()}.")
+    return redirect(doc.employee)
 
 
 # ---------------------------------------------------------------- company assets

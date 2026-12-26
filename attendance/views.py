@@ -494,13 +494,65 @@ def late_report(request):
     employees = report_employees(request)
     data = compute_attendance(employees, date_from, date_to)
     kind = request.GET.get("kind", "late")
+    if kind not in ("all", "late", "early", "missed", "absent", "overtime"):
+        kind = "late"
+    try:
+        min_minutes = max(0, int(request.GET.get("min_minutes") or 0))
+    except ValueError:
+        min_minutes = 0
+
+    counts = {"all": 0, "late": 0, "early": 0, "missed": 0, "absent": 0, "overtime": 0}
+    total_late_minutes = 0
+    total_ot_minutes = 0
     rows = []
+    by_emp = {}
+
     for e in employees:
         for d, r in sorted(data[e.pk].items()):
-            if (kind == "late" and r.is_late) or (kind == "early" and r.is_early) or (kind == "missed" and r.out_missing) \
-                    or (kind == "absent" and r.status == "A") or (kind == "overtime" and r.overtime_minutes):
+            is_late = r.is_late and r.late_minutes >= min_minutes
+            is_early = r.is_early and r.early_minutes >= min_minutes
+            is_missed = bool(r.out_missing)
+            is_absent = r.status == "A"
+            is_ot = r.overtime_minutes > 0 and r.overtime_minutes >= min_minutes
+            any_exc = is_late or is_early or is_missed or is_absent or is_ot
+
+            if is_late:
+                counts["late"] += 1
+                total_late_minutes += r.late_minutes
+            if is_early:
+                counts["early"] += 1
+            if is_missed:
+                counts["missed"] += 1
+            if is_absent:
+                counts["absent"] += 1
+            if is_ot:
+                counts["overtime"] += 1
+                total_ot_minutes += r.overtime_minutes
+            if any_exc:
+                counts["all"] += 1
+
+            matched = (
+                (kind == "all" and any_exc)
+                or (kind == "late" and is_late)
+                or (kind == "early" and is_early)
+                or (kind == "missed" and is_missed)
+                or (kind == "absent" and is_absent)
+                or (kind == "overtime" and is_ot)
+            )
+            if matched:
                 rows.append((e, r))
+                st = by_emp.setdefault(e.pk, {"employee": e, "count": 0, "late": 0, "early": 0, "ot": 0})
+                st["count"] += 1
+                st["late"] += r.late_minutes
+                st["early"] += r.early_minutes
+                st["ot"] += r.overtime_minutes
+
     rows.sort(key=lambda x: (x[1].date, x[0].name), reverse=True)
+    top_employees = sorted(
+        by_emp.values(),
+        key=lambda x: (-x["count"], -(x["late"] + x["early"] + x["ot"]), x["employee"].name),
+    )[:10]
+
     if request.GET.get("export") == "xlsx":
         out = [(r.date, e.device_user_id, e.name, e.department.name if e.department else "",
                 e.get_employment_type_display(), fmt_t(r.first_in),
@@ -510,11 +562,41 @@ def late_report(request):
                              ["Date", "Employee ID", "Name", "Department", "Employment type", "In", "Out", "Late",
                               "Early leave", "Overtime", "Status"],
                              out, title=f"{kind.capitalize()} report {date_from} to {date_to}", col_widths={1: 12, 3: 26, 4: 18, 5: 16})
+
+    yesterday = today - dt.timedelta(days=1)
+    week_start = today - dt.timedelta(days=today.weekday())
+    month_start = today.replace(day=1)
+    last_month_end = month_start - dt.timedelta(days=1)
+    last_month_start = last_month_end.replace(day=1)
+    presets = [
+        ("Today", today, today),
+        ("Yesterday", yesterday, yesterday),
+        ("This week", week_start, today),
+        ("This month", month_start, today),
+        ("Last month", last_month_start, last_month_end),
+    ]
+    kinds = [
+        ("all", "All exceptions"),
+        ("late", "Late arrivals"),
+        ("early", "Early leaving"),
+        ("missed", "OUT punch missing"),
+        ("absent", "Absences"),
+        ("overtime", "Overtime"),
+    ]
+    summary_cards = [
+        {"key": k, "label": lbl, "count": counts[k]}
+        for k, lbl in kinds
+    ]
     return render(request, "attendance/exception_report.html", {
         "rows": rows, "date_from": date_from, "date_to": date_to, "kind": kind,
+        "min_minutes": min_minutes,
         "departments": Department.objects.all(),
-        "kinds": [("late", "Late arrivals"), ("early", "Early leaving"), ("missed", "OUT punch missing"),
-                  ("absent", "Absences"), ("overtime", "Overtime")],
+        "kinds": kinds,
+        "summary_cards": summary_cards,
+        "total_late_minutes": total_late_minutes,
+        "total_ot_minutes": total_ot_minutes,
+        "top_employees": top_employees,
+        "presets": presets,
     })
 
 

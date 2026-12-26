@@ -373,6 +373,54 @@ class DashboardCelebrationsTests(TestCase):
         self.assertFalse(u.is_superuser)
         self.assertEqual(u.staff_profile.role, StaffProfile.ROLE_PAYROLL)
 
+    def test_readonly_role_can_view_and_export_reports_but_cannot_edit(self):
+        from django.contrib.auth import get_user_model
+        from .models import StaffProfile
+
+        User = get_user_model()
+        self.client.post(reverse("staff_roles"), {
+            "action": "create_user",
+            "username": "auditor_ro",
+            "email": "auditor@hospital.com",
+            "password": "Pass12345",
+            "role": StaffProfile.ROLE_READONLY,
+        })
+        ro_user = User.objects.get(username="auditor_ro")
+        self.client.force_login(ro_user)
+
+        # Dashboard redirects straight to Reports Hub
+        dash = self.client.get(reverse("dashboard"))
+        self.assertRedirects(dash, reverse("employees:reports_hub"))
+
+        # Can view reports and export Excel
+        for url in (
+            reverse("employees:reports_hub"),
+            reverse("attendance:daily"),
+            reverse("attendance:monthly"),
+            reverse("attendance:exceptions"),
+            reverse("employees:list"),
+            reverse("payroll:run_list"),
+        ):
+            r = self.client.get(url)
+            self.assertEqual(r.status_code, 200, url)
+        self.assertNotContains(self.client.get(reverse("employees:list")), "Register employee")
+        self.assertNotContains(self.client.get(reverse("payroll:run_list")), "Generate monthly payroll")
+
+        xlsx = self.client.get(reverse("employees:list") + "?export=xlsx")
+        self.assertEqual(xlsx.status_code, 200)
+        self.assertIn("spreadsheetml", xlsx["Content-Type"])
+
+        # Cannot access edit/create/settings/devices pages or POST changes
+        for blocked in (
+            reverse("employees:create"),
+            reverse("settings"),
+            reverse("devices:list"),
+            reverse("payroll:payslip_template"),
+        ):
+            self.assertEqual(self.client.get(blocked).status_code, 403, blocked)
+        self.assertEqual(self.client.post(reverse("employees:bulk_update"), {"ids": [1]}).status_code, 403)
+        self.assertEqual(self.client.post(reverse("attendance:manual_punch"), {}).status_code, 403)
+
     def test_dashboard_multiple_days_and_custom_range(self):
         r14 = self.client.get(reverse("dashboard") + "?days=14")
         self.assertContains(r14, "Attendance – last 14 days")

@@ -17,9 +17,22 @@
 {% with url=request.resolver_match.url_name ns=request.resolver_match.namespace %}
 {% if user.is_staff %}
 <aside class="app-sidebar">
-  <a class="brand" href="{% url 'dashboard' %}"><span class="logo">{% if company_logo_url %}<img src="{{ company_logo_url }}" alt="{{ company_name }}">{% else %}<i class="bi bi-fingerprint"></i>{% endif %}</span>
+  <a class="brand" href="{% if is_readonly %}{% url 'employees:reports_hub' %}{% else %}{% url 'dashboard' %}{% endif %}"><span class="logo">{% if company_logo_url %}<img src="{{ company_logo_url }}" alt="{{ company_name }}">{% else %}<i class="bi bi-fingerprint"></i>{% endif %}</span>
     <span>BioAttend<small class="d-block fw-normal text-white-50" style="font-size:.72rem">{{ company_name }}</small></span></a>
   <div class="nav-fav-group d-none" id="sidebarFavorites"><div class="nav-section" style="cursor:default"><i class="bi bi-star-fill text-warning" style="font-size:.65rem"></i><span>Favorites</span></div></div>
+  {% if is_readonly %}
+  <div class="nav-group" data-group="reports">
+  <div class="nav-section">{{ "Reports"|tr:lang }}</div>
+  <a class="nav-link {% if url == 'reports_hub' %}active{% endif %}" href="{% url 'employees:reports_hub' %}"><i class="bi bi-bar-chart-line"></i>{{ "Reports Hub"|tr:lang }}</a>
+  <a class="nav-link {% if url == 'daily' %}active{% endif %}" href="{% url 'attendance:daily' %}"><i class="bi bi-calendar-day"></i>{{ "Daily report"|tr:lang }}</a>
+  <a class="nav-link {% if url == 'monthly' %}active{% endif %}" href="{% url 'attendance:monthly' %}"><i class="bi bi-calendar3"></i>{{ "Monthly register"|tr:lang }}</a>
+  <a class="nav-link {% if url == 'exceptions' %}active{% endif %}" href="{% url 'attendance:exceptions' %}"><i class="bi bi-exclamation-diamond"></i>{{ "Late / exceptions"|tr:lang }}</a>
+  <a class="nav-link {% if ns == 'attendance' and url == 'list' %}active{% endif %}" href="{% url 'attendance:list' %}"><i class="bi bi-person-check"></i>{{ "Attendance"|tr:lang }}</a>
+  <a class="nav-link {% if url == 'logs' %}active{% endif %}" href="{% url 'attendance:logs' %}"><i class="bi bi-clock-history"></i>{{ "Punch logs"|tr:lang }}</a>
+  <a class="nav-link {% if ns == 'employees' and url == 'list' or ns == 'employees' and url == 'detail' %}active{% endif %}" href="{% url 'employees:list' %}"><i class="bi bi-people"></i>{{ "Employees"|tr:lang }}</a>
+  <a class="nav-link {% if ns == 'payroll' and url == 'run_list' or ns == 'payroll' and url == 'run_detail' or ns == 'payroll' and url == 'payslip_detail' %}active{% endif %}" href="{% url 'payroll:run_list' %}"><i class="bi bi-cash-stack"></i>{{ "Payroll runs"|tr:lang }}</a>
+  </div>
+  {% else %}
   <div class="nav-group" data-group="overview">
   <div class="nav-section">{{ "Overview"|tr:lang }}</div>
   <a class="nav-link {% if url == 'dashboard' %}active{% endif %}" href="{% url 'dashboard' %}"><i class="bi bi-speedometer2"></i>{{ "Dashboard"|tr:lang }}</a>
@@ -86,6 +99,7 @@
   <a class="nav-link {% if url == 'user_guide' %}active{% endif %}" href="{% url 'user_guide' %}"><i class="bi bi-question-circle"></i>{{ "User guide"|tr:lang }}</a>
   {% if user.is_superuser %}<a class="nav-link {% if ns == 'backups' %}active{% endif %}" href="{% url 'backups:index' %}"><i class="bi bi-cloud-arrow-up"></i>{{ "Backups"|tr:lang }}</a>{% endif %}
   </div>
+  {% endif %}
   <div class="py-3"></div>
 </aside>
 <script>

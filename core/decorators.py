@@ -14,6 +14,29 @@ def safe_next(request, url, fallback):
     return fallback
 
 
+READONLY_ALLOWED_VIEWS = frozenset({
+    "dashboard",
+    "employees:reports_hub",
+    "employees:list",
+    "employees:detail",
+    "employees:photo",
+    "attendance:daily",
+    "attendance:monthly",
+    "attendance:exceptions",
+    "attendance:list",
+    "attendance:logs",
+    "attendance:employee_card",
+    "payroll:run_list",
+    "payroll:run_detail",
+    "payroll:payslip_detail",
+    "payroll:payslip_pdf",
+    "payroll:run_payslips_zip",
+    "global_search",
+    "switch_location",
+    "set_language",
+})
+
+
 def staff_required(view):
     """Admin / HR pages."""
     @wraps(view)
@@ -23,6 +46,12 @@ def staff_required(view):
             if hasattr(request.user, "employee"):
                 return redirect("selfservice:home")
             raise PermissionDenied
+        if get_staff_role(request.user) == "readonly":
+            view_name = request.resolver_match.view_name if request.resolver_match else ""
+            if request.method not in ("GET", "HEAD") and view_name not in ("switch_location", "set_language"):
+                raise PermissionDenied("Read-only accounts cannot make changes.")
+            if view_name not in READONLY_ALLOWED_VIEWS:
+                raise PermissionDenied("Read-only accounts can only view and export reports.")
         return view(request, *args, **kwargs)
     return wrapper
 
@@ -56,7 +85,7 @@ def superuser_required(view):
 
 
 def get_staff_role(user):
-    """Return the staff user's role ('admin', 'hr', 'payroll', 'manager'); superusers default to 'admin'."""
+    """Return the staff user's role ('admin', 'hr', 'payroll', 'manager', 'readonly'); superusers default to 'admin'."""
     if not getattr(user, "is_authenticated", False) or not user.is_staff:
         return ""
     if user.is_superuser:

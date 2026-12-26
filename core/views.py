@@ -14,7 +14,7 @@ from devices.models import Device, DeviceJob
 from employees.models import Department, Employee, RemovedDeviceUser
 from employees.services import removed_names
 
-from .decorators import staff_required, superuser_required
+from .decorators import get_staff_role, staff_required, superuser_required
 from .pagination import paginate
 from .forms import EmailContactForm, SystemSettingForm
 from .models import ActivityLog, EmailContact, StaffProfile, SystemSetting
@@ -138,6 +138,8 @@ def _filtered_active_employees(request):
 
 @staff_required
 def dashboard(request):
+    if get_staff_role(request.user) == StaffProfile.ROLE_READONLY:
+        return redirect("employees:reports_hub")
     today = timezone.localdate()
     employees_qs, filter_dept, filter_emp_type = _filtered_active_employees(request)
     employees = list(employees_qs)

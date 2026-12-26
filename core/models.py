@@ -233,11 +233,13 @@ class StaffProfile(models.Model):
     ROLE_HR = "hr"
     ROLE_PAYROLL = "payroll"
     ROLE_MANAGER = "manager"
+    ROLE_READONLY = "readonly"
     ROLE_CHOICES = [
         (ROLE_ADMIN, "Super Admin (Full access)"),
         (ROLE_HR, "HR Manager (Employees, Attendance, Letters, Assets)"),
         (ROLE_PAYROLL, "Payroll / Finance (Payroll, Loans, Expenses, Reports)"),
         (ROLE_MANAGER, "Department Manager (Department attendance & approvals)"),
+        (ROLE_READONLY, "Read-Only Reports (View & export reports only)"),
     ]
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="staff_profile")

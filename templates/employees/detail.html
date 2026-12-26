@@ -4,13 +4,16 @@
 {% block content %}
 <div class="page-head">
   <div class="d-flex align-items-center gap-3 gap-md-4">
-    <div class="rounded-circle overflow-hidden d-grid flex-shrink-0 border border-2 bg-light text-secondary shadow-sm" style="width:112px;height:112px;place-items:center">
-      {% if employee.photo_url %}
-        <img src="{{ employee.photo_url }}" alt="{{ employee.name }}" style="width:100%;height:100%;object-fit:cover">
-      {% else %}
-        <i class="bi bi-person" style="font-size:3rem"></i>
-      {% endif %}
-    </div>
+    <button type="button" class="btn p-0 border-0 bg-transparent position-relative flex-shrink-0" data-bs-toggle="modal" data-bs-target="#photoModal" title="View or update photo">
+      <div class="rounded-circle overflow-hidden d-grid border border-2 bg-light text-secondary shadow-sm" style="width:112px;height:112px;place-items:center">
+        {% if employee.photo_url %}
+          <img src="{{ employee.photo_url }}" alt="{{ employee.name }}" style="width:100%;height:100%;object-fit:cover">
+        {% else %}
+          <i class="bi bi-person" style="font-size:3rem"></i>
+        {% endif %}
+      </div>
+      <span class="position-absolute rounded-circle bg-dark bg-opacity-75 text-white border border-2 border-white d-grid" style="width:32px;height:32px;bottom:2px;right:2px;top:auto;left:auto;place-items:center;font-size:.85rem"><i class="bi bi-camera"></i></span>
+    </button>
     <div><h1 class="page-title">{{ employee.name }} {% status_badge employee.status %}</h1>
       <div class="text-secondary">ID <span class="mono">{{ employee.device_user_id }}</span> · {{ employee.department|default:"No department" }} · {{ employee.designation|default:"" }}</div></div>
   </div>
@@ -25,6 +28,28 @@
       <button class="btn btn-primary" {% if not employee.is_active %}disabled{% endif %}><i class="bi bi-cloud-upload me-1"></i>Send to devices</button></form>
   </div>
 </div>
+
+{% if employee.is_active and not is_readonly %}
+  {% if days_since_punch is not None and days_since_punch >= 14 or last_punch is None %}
+  <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 small mb-3">
+    <div>
+      <i class="bi bi-clock-history me-1"></i>
+      {% if last_punch %}
+        <strong>No recent punch:</strong> {{ employee.name }} hasn't punched for <strong>{{ days_since_punch }} day{{ days_since_punch|pluralize }}</strong> (last punch: {{ last_punch|date:"d M Y" }}). Do you want to mark them inactive?
+      {% else %}
+        <strong>No punches recorded:</strong> {{ employee.name }} has never punched{% if days_since_added %} ({{ days_since_added }} day{{ days_since_added|pluralize }} since added/joined){% endif %}. Do you want to mark them inactive?
+      {% endif %}
+    </div>
+    <form method="post" action="{% url 'employees:bulk_update' %}" class="d-inline">{% csrf_token %}
+      <input type="hidden" name="ids" value="{{ employee.pk }}">
+      <input type="hidden" name="bulk_action" value="status">
+      <input type="hidden" name="bulk_status" value="inactive">
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button class="btn btn-sm btn-outline-danger"><i class="bi bi-person-dash me-1"></i>Mark inactive</button>
+    </form>
+  </div>
+  {% endif %}
+{% endif %}
 <div class="row g-3">
   <div class="col-xl-4">
     <div class="card mb-3"><div class="card-header">Details</div>
@@ -224,10 +249,26 @@
           <ul class="list-group list-group-flush">
             {% for d in documents %}
               <li class="list-group-item small d-flex align-items-center gap-2">
-                <div><div class="fw-semibold">{{ d.title }}</div>
-                  <div class="text-secondary">{{ d.get_doc_type_display }} · {{ d.uploaded_at|date:"d M Y" }}</div></div>
-                <div class="ms-auto text-nowrap">
+                <div class="flex-grow-1">
+                  <div class="fw-semibold">{{ d.title }}
+                    <span class="badge ms-1 {% if d.status == 'verified' %}bg-soft-success{% elif d.status == 'rejected' %}bg-soft-danger{% else %}bg-soft-warning{% endif %}">{{ d.get_status_display }}</span>
+                  </div>
+                  <div class="text-secondary">{{ d.get_doc_type_display }} · {{ d.uploaded_at|date:"d M Y" }}{% if d.review_note %} · {{ d.review_note }}{% endif %}</div>
+                </div>
+                <div class="ms-auto text-nowrap d-flex align-items-center gap-1">
                   <a class="btn btn-sm btn-light" href="{% url 'employees:document_download' d.pk %}" title="Download"><i class="bi bi-download"></i></a>
+                  {% if d.status != 'verified' %}
+                  <form method="post" action="{% url 'employees:document_review' d.pk %}" class="d-inline">{% csrf_token %}
+                    <input type="hidden" name="status" value="verified">
+                    <button class="btn btn-sm btn-outline-success" title="Verify document"><i class="bi bi-check-lg"></i></button>
+                  </form>
+                  {% endif %}
+                  {% if d.status != 'rejected' %}
+                  <form method="post" action="{% url 'employees:document_review' d.pk %}" class="d-inline">{% csrf_token %}
+                    <input type="hidden" name="status" value="rejected">
+                    <button class="btn btn-sm btn-outline-warning" title="Reject document"><i class="bi bi-x-lg"></i></button>
+                  </form>
+                  {% endif %}
                   <form method="post" action="{% url 'employees:document_delete' d.pk %}" class="d-inline" data-confirm="Delete document '{{ d.title }}'?" data-confirm-variant="danger">{% csrf_token %}
                     <button class="btn btn-sm btn-outline-danger" title="Delete"><i class="bi bi-trash"></i></button>
                   </form>
@@ -270,5 +311,37 @@
 </div>
 {% include "employees/_enroll_modal.html" %}
 {% include "employees/_mark_day_modal.html" %}
+<div class="modal fade" id="photoModal" tabindex="-1" aria-labelledby="photoModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="photoModalLabel">{{ employee.name }} · Profile photo</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body text-center">
+        <div class="rounded-circle overflow-hidden d-inline-grid border bg-light text-secondary mb-3" style="width:200px;height:200px;place-items:center">
+          {% if employee.photo_url %}
+            <img src="{{ employee.photo_url }}" alt="{{ employee.name }}" style="width:100%;height:100%;object-fit:cover">
+          {% else %}
+            <i class="bi bi-person" style="font-size:5rem"></i>
+          {% endif %}
+        </div>
+        <form method="post" action="{% url 'employees:quick_photo' employee.pk %}" enctype="multipart/form-data" class="text-start">{% csrf_token %}
+          <label class="form-label small fw-semibold" for="quickPhotoInput">Upload new photo (PNG, JPG, WebP, GIF · max 1 MB)</label>
+          <div class="input-group input-group-sm">
+            <input type="file" name="photo_upload" id="quickPhotoInput" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif" required>
+            <button type="submit" class="btn btn-primary">Upload</button>
+          </div>
+        </form>
+        {% if employee.photo_url %}
+        <form method="post" action="{% url 'employees:quick_photo' employee.pk %}" class="mt-2">{% csrf_token %}
+          <input type="hidden" name="clear_photo" value="1">
+          <button type="submit" class="btn btn-sm btn-outline-danger">Remove current photo</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
 {% endblock %}
 {% block scripts %}{% include "employees/_enroll_script.html" %}{% endblock %}

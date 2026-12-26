@@ -311,6 +311,16 @@ class PageTests(TestCase):
         self.assertFalse(EmployeeDocument.objects.filter(pk=doc.pk).exists())
         self.assertTrue(other_emp.is_active)
 
+        # Change password in self-service
+        self.client.post(reverse("selfservice:profile"), {
+            "action": "change_password",
+            "old_password": "pass12345",
+            "new_password1": "StrongPass#2026",
+            "new_password2": "StrongPass#2026",
+        })
+        u1.refresh_from_db()
+        self.assertTrue(u1.check_password("StrongPass#2026"))
+
 
 class AttendancePageTests(TestCase):
     def setUp(self):
@@ -763,3 +773,25 @@ class ScheduledReportAndFilterTests(TestCase):
         self.assertEqual(resp_pdf.status_code, 200)
         self.assertEqual(resp_pdf["Content-Type"], "application/pdf")
         self.assertTrue(resp_pdf.content.startswith(b"%PDF-"))
+
+    def test_exception_report_summary_and_filters(self):
+        day = dt.date(2026, 5, 4)
+        shift = Shift.objects.create(name="Day", start_time=dt.time(9, 0), end_time=dt.time(18, 0), weekly_offs="")
+        emp = Employee.objects.create(device_user_id="880", name="Late Tester", shift=shift, join_date=day)
+        AttendanceLog.objects.create(employee=emp, device_user_id="880", punch_time=timezone.make_aware(dt.datetime.combine(day, dt.time(9, 25))), punch_state=0, source="manual")
+        AttendanceLog.objects.create(employee=emp, device_user_id="880", punch_time=timezone.make_aware(dt.datetime.combine(day, dt.time(18, 0))), punch_state=1, source="manual")
+
+        url = reverse("attendance:exceptions")
+        r_all = self.client.get(url, {"kind": "all", "from": day.isoformat(), "to": day.isoformat()})
+        self.assertEqual(r_all.status_code, 200)
+        self.assertContains(r_all, "Late Tester")
+        self.assertContains(r_all, "Most frequent")
+
+        # min_minutes=30 filters out 25-min late arrival
+        r_min = self.client.get(url, {"kind": "late", "from": day.isoformat(), "to": day.isoformat(), "min_minutes": 30})
+        self.assertNotContains(r_min, "Late Tester")
+
+        # Excel export works for kind=all
+        xlsx = self.client.get(url, {"kind": "all", "from": day.isoformat(), "to": day.isoformat(), "export": "xlsx"})
+        self.assertEqual(xlsx.status_code, 200)
+        self.assertIn("spreadsheetml", xlsx["Content-Type"])

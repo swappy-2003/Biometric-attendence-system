@@ -67,6 +67,11 @@ def app_context(request):
         ctx["company_signature_url"] = f"{reverse('company_signature')}?v={sver}"
     user = getattr(request, "user", None)
     if user is not None and user.is_authenticated and user.is_staff:
+        from .decorators import get_staff_role
+        from .models import StaffProfile
+        staff_role = get_staff_role(user)
+        ctx["staff_role"] = staff_role
+        ctx["is_readonly"] = staff_role == StaffProfile.ROLE_READONLY
         import datetime as dt
         from django.utils import timezone
         from attendance.models import LeaveRequest, RegularizationRequest

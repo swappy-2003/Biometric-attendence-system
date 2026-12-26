@@ -1,23 +1,80 @@
 {% extends "base.html" %}
 {% load app_tags %}
-{% block title %}Exceptions{% endblock %}
+{% block title %}Late arrivals &amp; exceptions{% endblock %}
 {% block content %}
-<div class="page-head"><h1 class="page-title">Late arrivals & exceptions</h1>
-  <div class="actions no-print"><a class="btn btn-light" href="?{% query_replace export='xlsx' %}"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a></div></div>
-<form class="filter-bar row g-2 align-items-end">
+<div class="page-head">
+  <div><h1 class="page-title">Late arrivals &amp; exceptions</h1>
+    <div class="text-secondary">{{ date_from|date:"d M Y" }} – {{ date_to|date:"d M Y" }}{% if total_late_minutes %} · Total late {{ total_late_minutes|minutes }}{% endif %}{% if total_ot_minutes %} · Total OT {{ total_ot_minutes|minutes }}{% endif %}</div></div>
+  <div class="actions no-print">
+    <button class="btn btn-light" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
+    <a class="btn btn-light" href="?{% query_replace export='xlsx' %}"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+  </div>
+</div>
+
+<form class="filter-bar row g-2 align-items-end no-print">
   <div class="col-md-2"><select class="form-select" name="kind">{% for k, v in kinds %}<option value="{{ k }}" {% if kind == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
   <div class="col-6 col-md-2"><input type="date" class="form-control" name="from" value="{{ date_from|date:'Y-m-d' }}"></div>
   <div class="col-6 col-md-2"><input type="date" class="form-control" name="to" value="{{ date_to|date:'Y-m-d' }}"></div>
   {% include "attendance/_report_filters.html" %}
+  <div class="col-6 col-md-1"><input type="number" class="form-control" name="min_minutes" value="{% if min_minutes %}{{ min_minutes }}{% endif %}" min="0" step="5" placeholder="Min min" title="Minimum minutes (for late / early / OT)"></div>
   <div class="col-auto"><button class="btn btn-outline-primary">Show</button></div>
+  <div class="col-12 d-flex flex-wrap align-items-center gap-1 pt-1">
+    <span class="small text-secondary me-1">Quick range:</span>
+    {% for label, p_from, p_to in presets %}
+      <a class="btn btn-sm {% if date_from == p_from and date_to == p_to %}btn-primary{% else %}btn-outline-secondary{% endif %} py-0 px-2"
+         href="?{% query_replace from=p_from|date:'Y-m-d' to=p_to|date:'Y-m-d' %}">{{ label }}</a>
+    {% endfor %}
+  </div>
 </form>
+
+<div class="row g-2 mb-3 no-print">
+  {% for c in summary_cards %}
+  <div class="col-6 col-md-4 col-xl-2">
+    <a class="card text-decoration-none h-100 {% if kind == c.key %}border-primary bg-light{% endif %}" href="?{% query_replace kind=c.key %}">
+      <div class="card-body py-2 px-3">
+        <div class="fs-5 fw-bold {% if kind == c.key %}text-primary{% else %}text-dark{% endif %}">{{ c.count }}</div>
+        <div class="small text-secondary text-truncate">{{ c.label }}</div>
+      </div>
+    </a>
+  </div>
+  {% endfor %}
+</div>
+
+{% if top_employees %}
+<div class="card mb-3">
+  <div class="card-header d-flex align-items-center">
+    <i class="bi bi-people me-1"></i>Most frequent ({{ top_employees|length }})
+    <span class="ms-auto small text-secondary">Top employees in this view</span>
+  </div>
+  <div class="card-body py-2 d-flex flex-wrap gap-2">
+    {% for item in top_employees %}
+      <a class="badge bg-light text-dark border text-decoration-none py-2 px-2 fw-normal"
+         href="{% url 'attendance:employee_card' item.employee.pk %}?month={{ date_from|date:'Y-m' }}">
+        <span class="fw-semibold">{{ item.employee.name }}</span>
+        <span class="text-primary fw-bold ms-1">{{ item.count }}×</span>
+        {% if item.late %}<span class="text-secondary ms-1">({{ item.late|minutes }} late)</span>{% elif item.ot %}<span class="text-secondary ms-1">({{ item.ot|minutes }} OT)</span>{% endif %}
+      </a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
 <div class="card"><div class="card-header">{{ rows|length }} record{{ rows|pluralize }}</div><div class="table-responsive">
-<table class="table table-sm table-hover mb-0">
-  <thead><tr><th>Date</th><th>ID</th><th>Name</th><th>Department</th><th>In</th><th>Out</th><th>Late</th><th>Early</th><th>OT</th><th>Status</th></tr></thead>
+<table class="table table-sm table-hover align-middle mb-0">
+  <thead><tr><th>Date</th><th>ID</th><th>Name</th><th>Department</th><th>In</th><th>Out</th><th>Late</th><th>Early</th><th>OT</th><th>Status</th><th class="text-end no-print">Action</th></tr></thead>
   <tbody>{% for e, r in rows %}<tr><td class="text-nowrap">{{ r.date|date:"D d M" }}</td><td class="mono">{{ e.device_user_id }}</td>
     <td><a href="{% url 'attendance:employee_card' e.pk %}?month={{ r.date|date:'Y-m' }}">{{ e.name }}</a></td><td class="small">{{ e.department|default:"" }}</td>
     <td>{{ r.first_in|hm }}</td><td>{% if r.last_out %}{{ r.last_out|hm }}{% elif r.out_missing %}<span class="badge text-bg-danger" title="Shift ends {{ r.expected_out|hm }}">Missing</span>{% elif r.in_progress %}<span class="badge bg-soft-success">In office</span>{% endif %}</td><td>{% if r.is_late %}{{ r.late_minutes|minutes }}{% endif %}</td>
-    <td>{% if r.is_early %}{{ r.early_minutes|minutes }}{% endif %}</td><td>{{ r.overtime }}</td><td><span class="st st-{{ r.status }}">{{ r.code }}</span></td></tr>
-  {% empty %}<tr><td colspan="10"><div class="empty-state">Nothing found for this period.</div></td></tr>{% endfor %}</tbody>
+    <td>{% if r.is_early %}{{ r.early_minutes|minutes }}{% endif %}</td><td>{{ r.overtime }}</td><td><span class="st st-{{ r.status }}">{{ r.code }}</span></td>
+    <td class="text-end text-nowrap no-print">
+      {% if not is_readonly and r.out_missing %}
+        <a class="btn btn-sm btn-outline-primary py-0 px-2" href="{% url 'attendance:manual_punch' %}?employee={{ e.pk }}&state=1&at={{ r.date|date:'Y-m-d' }}T18:00&next={{ request.get_full_path|urlencode }}" title="Add missing OUT punch">+ Punch</a>
+      {% elif not is_readonly and r.status == 'A' %}
+        <a class="btn btn-sm btn-outline-secondary py-0 px-2" href="{% url 'attendance:manual_punch' %}?employee={{ e.pk }}&state=0&at={{ r.date|date:'Y-m-d' }}T09:00&next={{ request.get_full_path|urlencode }}" title="Add manual punch">+ Punch</a>
+      {% else %}
+        <a class="btn btn-sm btn-light py-0 px-2" href="{% url 'attendance:employee_card' e.pk %}?month={{ r.date|date:'Y-m' }}">Card</a>
+      {% endif %}
+    </td></tr>
+  {% empty %}<tr><td colspan="11"><div class="empty-state">Nothing found for this period.</div></td></tr>{% endfor %}</tbody>
 </table></div></div>
 {% endblock %}

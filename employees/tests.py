@@ -309,13 +309,18 @@ class BulkImportAndUpdateTests(TestCase):
 
     def test_bulk_update_department_shift_and_type(self):
         from attendance.models import Shift
+        from .models import Designation
         dept = Department.objects.create(name="OPD")
+        desig = Designation.objects.create(name="Supervisor")
         shift = Shift.objects.create(name="Morning")
         e1 = Employee.objects.create(device_user_id="301", name="One")
         e2 = Employee.objects.create(device_user_id="302", name="Two")
 
         self.client.post(reverse("employees:bulk_update"), {
             "ids": [e1.pk, e2.pk], "bulk_action": "department", "bulk_department": str(dept.pk),
+        })
+        self.client.post(reverse("employees:bulk_update"), {
+            "ids": [e1.pk, e2.pk], "bulk_action": "designation", "bulk_designation": str(desig.pk),
         })
         self.client.post(reverse("employees:bulk_update"), {
             "ids": [e1.pk], "bulk_action": "shift", "bulk_shift": str(shift.pk),
@@ -326,15 +331,105 @@ class BulkImportAndUpdateTests(TestCase):
         e1.refresh_from_db()
         e2.refresh_from_db()
         self.assertEqual(e1.department, dept)
+        self.assertEqual(e1.designation, desig)
         self.assertEqual(e1.shift, shift)
         self.assertEqual(e2.department, dept)
+        self.assertEqual(e2.designation, desig)
         self.assertEqual(e2.employment_type, "temporary")
 
         self.client.post(reverse("employees:bulk_update"), {
             "ids": [e1.pk], "bulk_action": "department", "bulk_department": "__clear__",
         })
+        self.client.post(reverse("employees:bulk_update"), {
+            "ids": [e1.pk], "bulk_action": "designation", "bulk_designation": "__clear__",
+        })
         e1.refresh_from_db()
         self.assertIsNone(e1.department)
+        self.assertIsNone(e1.designation)
+
+        # Branch, reporting manager (self-excluded), status, and designation filter
+        from .models import EmployeeDocument, Location
+        loc = Location.objects.create(name="North Wing")
+        self.client.post(reverse("employees:bulk_update"), {
+            "ids": [e1.pk, e2.pk], "bulk_action": "location", "bulk_location": str(loc.pk),
+        })
+        self.client.post(reverse("employees:bulk_update"), {
+            "ids": [e1.pk, e2.pk], "bulk_action": "reporting_manager", "bulk_manager": str(e1.pk),
+        })
+        self.client.post(reverse("employees:bulk_update"), {
+            "ids": [e2.pk], "bulk_action": "status", "bulk_status": "inactive",
+        })
+        e1.refresh_from_db()
+        e2.refresh_from_db()
+        self.assertEqual(e1.location, loc)
+        self.assertIsNone(e1.reporting_manager)
+        self.assertEqual(e2.reporting_manager, e1)
+        self.assertEqual(e2.status, Employee.STATUS_INACTIVE)
+
+        self.client.post(reverse("employees:bulk_update"), {
+            "ids": [e1.pk], "bulk_action": "designation", "bulk_designation": str(desig.pk),
+        })
+        filtered = self.client.get(reverse("employees:list"), {"designation": desig.pk})
+        self.assertContains(filtered, "One")
+        self.assertNotContains(filtered, "Two")
+
+        # Quick photo upload & clear
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+        self.client.post(reverse("employees:quick_photo", args=[e1.pk]), {
+            "photo_upload": SimpleUploadedFile("q.png", png_bytes, content_type="image/png"),
+        })
+        e1.refresh_from_db()
+        self.assertEqual(bytes(e1.photo), png_bytes)
+        self.client.post(reverse("employees:quick_photo", args=[e1.pk]), {"clear_photo": "1"})
+        e1.refresh_from_db()
+        self.assertFalse(e1.photo)
+
+        # Document verification review
+        doc = EmployeeDocument.objects.create(
+            employee=e1, title="ID", doc_type="id", file_name="id.pdf", content_type="application/pdf", file_data=b"%PDF-1.4"
+        )
+        self.client.post(reverse("employees:document_review", args=[doc.pk]), {
+            "status": "verified", "review_note": "Checked original",
+        })
+        doc.refresh_from_db()
+        self.assertEqual(doc.status, "verified")
+        self.assertEqual(doc.review_note, "Checked original")
+
+    def test_stale_punch_suggestions_and_deactivate(self):
+        old_emp = Employee.objects.create(
+            device_user_id="310", name="Stale Old", join_date=timezone.localdate() - dt.timedelta(days=90),
+        )
+        AttendanceLog.objects.create(
+            employee=old_emp, device_user_id="310",
+            punch_time=timezone.now() - dt.timedelta(days=75), source="manual",
+        )
+        never_emp = Employee.objects.create(device_user_id="311", name="Never Punched")
+        recent_emp = Employee.objects.create(device_user_id="312", name="Recent Punch")
+        AttendanceLog.objects.create(
+            employee=recent_emp, device_user_id="312",
+            punch_time=timezone.now() - dt.timedelta(days=1), source="manual",
+        )
+
+        # Employee detail page shows days-since-punch suggestion
+        detail_old = self.client.get(reverse("employees:detail", args=[old_emp.pk]))
+        self.assertContains(detail_old, "Do you want to mark them inactive?")
+        detail_never = self.client.get(reverse("employees:detail", args=[never_emp.pk]))
+        self.assertContains(detail_never, "never punched")
+
+        # Employees list shows stale suggestion
+        lst = self.client.get(reverse("employees:list"))
+        self.assertContains(lst, "Stale Old")
+        self.assertContains(lst, "do you want to mark them inactive?")
+
+        # Deactivate stale with include_never marks old_emp & never_emp inactive, keeps recent_emp active
+        self.client.post(reverse("employees:deactivate_stale"), {"days": 60, "include_never": "1"})
+        old_emp.refresh_from_db()
+        never_emp.refresh_from_db()
+        recent_emp.refresh_from_db()
+        self.assertEqual(old_emp.status, Employee.STATUS_INACTIVE)
+        self.assertEqual(never_emp.status, Employee.STATUS_INACTIVE)
+        self.assertEqual(recent_emp.status, Employee.STATUS_ACTIVE)
 
     def test_import_template_and_csv_upload(self):
         tpl = self.client.get(reverse("employees:import") + "?template=xlsx")

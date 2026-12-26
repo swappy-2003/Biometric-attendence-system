@@ -15,9 +15,11 @@
       <a class="btn btn-light" href="{% url 'payroll:run_detail' payslip.run_id %}">Back to payroll</a>
       <button class="btn btn-light" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
       <a class="btn btn-primary" href="{% url 'payroll:payslip_pdf' payslip.pk %}"><i class="bi bi-file-earmark-pdf me-1"></i>Download PDF</a>
+      {% if not is_readonly %}
       <form method="post" action="{% url 'payroll:payslip_email' payslip.pk %}" class="d-inline" data-confirm="Email this payslip PDF to {{ payslip.employee.email|default:'employee' }}?">{% csrf_token %}
         <button class="btn btn-outline-primary" {% if not payslip.employee.email %}disabled title="Employee has no email"{% endif %}><i class="bi bi-envelope me-1"></i>Email PDF</button>
       </form>
+      {% endif %}
     {% endif %}
   </div>
 </div>

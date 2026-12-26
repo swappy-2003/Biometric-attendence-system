@@ -25,6 +25,7 @@
       </ul>
     </div>
     <a class="btn btn-light" href="{% url 'payroll:run_payslips_zip' run.pk %}"><i class="bi bi-file-earmark-zip me-1"></i>All PDFs (.zip)</a>
+    {% if not is_readonly %}
     <form method="post" action="{% url 'payroll:run_email_payslips' run.pk %}" class="d-inline" data-confirm="Email PDF payslips to all employees with an email address?">{% csrf_token %}
       <button class="btn btn-light"><i class="bi bi-envelope me-1"></i>Email payslips</button>
     </form>
@@ -42,6 +43,7 @@
         <input type="hidden" name="action" value="mark_paid">
         <button class="btn btn-success"><i class="bi bi-check2-circle me-1"></i>Mark as paid</button>
       </form>
+    {% endif %}
     {% endif %}
   </div>
 </div>
@@ -111,12 +113,14 @@
           <td class="text-end text-nowrap">
             <a class="btn btn-sm btn-light" href="{% url 'payroll:payslip_detail' p.pk %}" title="View payslip"><i class="bi bi-eye"></i></a>
             <a class="btn btn-sm btn-light" href="{% url 'payroll:payslip_pdf' p.pk %}" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
+            {% if not is_readonly %}
             <form method="post" action="{% url 'payroll:payslip_email' p.pk %}" class="d-inline" data-confirm="Email payslip PDF to {{ p.employee.email|default:'employee' }}?">{% csrf_token %}
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
               <button class="btn btn-sm btn-light" {% if not p.employee.email %}disabled title="Employee has no email address"{% else %}title="Email PDF to {{ p.employee.email }}"{% endif %}><i class="bi bi-envelope"></i></button>
             </form>
             {% if run.is_editable %}
               <a class="btn btn-sm btn-outline-primary" href="{% url 'payroll:payslip_adjust' p.pk %}">Adjust</a>
+            {% endif %}
             {% endif %}
           </td>
         </tr>
