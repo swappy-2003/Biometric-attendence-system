@@ -87,4 +87,9 @@ urlpatterns = [
     path("helpdesk/<int:pk>/edit/", views.helpdesk_form, name="helpdesk_edit"),
     path("helpdesk/<int:pk>/delete/", views.helpdesk_delete, name="helpdesk_delete"),
     path("reports/", views.reports_hub, name="reports_hub"),
+    path("suspensions/", views.suspension_list, name="suspension_list"),
+    path("suspensions/new/", views.suspension_form, name="suspension_create"),
+    path("suspensions/<int:pk>/edit/", views.suspension_form, name="suspension_edit"),
+    path("suspensions/<int:pk>/reinstate/", views.suspension_reinstate, name="suspension_reinstate"),
+    path("suspensions/<int:pk>/cancel/", views.suspension_cancel, name="suspension_cancel"),
 ]

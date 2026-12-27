@@ -21,14 +21,16 @@ from devices.jobs import enqueue
 from devices.models import Device, DeviceJob, DeviceUserLink
 
 from .forms import (AnnouncementForm, BackgroundCheckForm, CandidateForm, CompanyAssetForm, DepartmentForm,
-                    DesignationForm, EmployeeDocumentForm, EmployeeForm, EmployeeImportForm, EnrollForm,
-                    HelpdeskTicketForm, InsuranceClaimForm, InsuranceEnrollmentForm, InsurancePolicyForm,
+                    DesignationForm, EmployeeDocumentForm, EmployeeForm, EmployeeImportForm, EmployeeSuspensionForm,
+                    EnrollForm, HelpdeskTicketForm, InsuranceClaimForm, InsuranceEnrollmentForm, InsurancePolicyForm,
                     InsuranceSettingsForm, IssueLetterForm, JobOpeningForm, LetterTemplateForm, LicenceVehicleForm,
-                    LocationForm, LoginAccountForm, MeetingForm, PerformanceGoalForm, PerformanceReviewForm)
+                    LocationForm, LoginAccountForm, MeetingForm, PerformanceGoalForm, PerformanceReviewForm,
+                    ReinstateSuspensionForm)
 from .models import (Announcement, BackgroundCheck, Candidate, CompanyAsset, Department, Designation, Employee,
-                     EmployeeDocument, FingerprintTemplate, HelpdeskTicket, InsuranceClaim, InsuranceEnrollment,
-                     InsurancePolicy, InsuranceSettings, IssuedLetter, JobOpening, LetterTemplate, LicenceVehicle,
-                     Location, Meeting, PerformanceGoal, PerformanceReview, RemovedDeviceUser)
+                     EmployeeDocument, EmployeeSuspension, FingerprintTemplate, HelpdeskTicket, InsuranceClaim,
+                     InsuranceEnrollment, InsurancePolicy, InsuranceSettings, IssuedLetter, JobOpening,
+                     LetterTemplate, LicenceVehicle, Location, Meeting, PerformanceGoal, PerformanceReview,
+                     RemovedDeviceUser)
 from .services import DeleteBlocked, delete_employees, forget_removed, import_employees_from_file, link_orphan_punches, restore_employee
 
 
@@ -1710,3 +1712,76 @@ def reports_hub(request):
         "latest_run": latest_run,
         "payroll_dept_rows": payroll_dept_rows,
     })
+
+
+# ---------------------------------------------------------------- suspension management
+@staff_required
+def suspension_list(request):
+    status = request.GET.get("status", "active")
+    q = request.GET.get("q", "").strip()
+    qs = EmployeeSuspension.objects.select_related("employee", "employee__department")
+    if status in (EmployeeSuspension.STATUS_ACTIVE, EmployeeSuspension.STATUS_REINSTATED, EmployeeSuspension.STATUS_CANCELLED):
+        qs = qs.filter(status=status)
+    if q:
+        qs = qs.filter(Q(employee__name__icontains=q) | Q(employee__device_user_id__iexact=q) | Q(reason__icontains=q) | Q(order_reference__icontains=q))
+    return render(request, "employees/suspension_list.html", {
+        "suspensions": qs,
+        "status": status,
+        "q": q,
+        "active_count": EmployeeSuspension.objects.filter(status=EmployeeSuspension.STATUS_ACTIVE).count(),
+        "reinstated_count": EmployeeSuspension.objects.filter(status=EmployeeSuspension.STATUS_REINSTATED).count(),
+    })
+
+
+@staff_required
+def suspension_form(request, pk=None):
+    obj = get_object_or_404(EmployeeSuspension, pk=pk) if pk else None
+    initial = {}
+    if not obj and request.GET.get("employee", "").isdigit():
+        initial["employee"] = int(request.GET["employee"])
+    if not obj:
+        initial["start_date"] = timezone.localdate()
+    form = EmployeeSuspensionForm(request.POST or None, instance=obj, initial=initial)
+    if request.method == "POST" and form.is_valid():
+        s = form.save(commit=False)
+        if not obj:
+            s.created_by = request.user
+        s.save()
+        ActivityLog.log(request, "Suspension saved", s.employee, f"{s.start_date} · {s.allowance_label()}")
+        messages.success(request, f"Saved suspension record for {s.employee.name}.")
+        return redirect(safe_next(request, request.POST.get("next") or request.GET.get("next"), reverse("employees:suspension_list")))
+    return render(request, "employees/suspension_form.html", {"form": form, "obj": obj})
+
+
+@staff_required
+def suspension_reinstate(request, pk):
+    obj = get_object_or_404(EmployeeSuspension.objects.select_related("employee"), pk=pk)
+    if obj.status != EmployeeSuspension.STATUS_ACTIVE:
+        messages.info(request, "This suspension record is already closed.")
+        return redirect("employees:suspension_list")
+    form = ReinstateSuspensionForm(
+        request.POST or None,
+        instance=obj,
+        initial={"reinstatement_date": obj.end_date or timezone.localdate()},
+    )
+    if request.method == "POST" and form.is_valid():
+        s = form.save(commit=False)
+        s.status = EmployeeSuspension.STATUS_REINSTATED
+        s.end_date = s.reinstatement_date
+        s.reinstated_by = request.user
+        s.save()
+        ActivityLog.log(request, "Employee reinstated", s.employee, f"effective {s.reinstatement_date}")
+        messages.success(request, f"{s.employee.name} reinstated effective {s.reinstatement_date:%d %b %Y}.")
+        return redirect(safe_next(request, request.POST.get("next") or request.GET.get("next"), reverse("employees:suspension_list")))
+    return render(request, "employees/suspension_reinstate.html", {"form": form, "obj": obj})
+
+
+@staff_required
+@require_POST
+def suspension_cancel(request, pk):
+    obj = get_object_or_404(EmployeeSuspension.objects.select_related("employee"), pk=pk)
+    obj.status = EmployeeSuspension.STATUS_CANCELLED
+    obj.save(update_fields=["status", "updated_at"])
+    ActivityLog.log(request, "Suspension cancelled", obj.employee, str(obj.start_date))
+    messages.success(request, f"Cancelled suspension record for {obj.employee.name}.")
+    return redirect(safe_next(request, request.POST.get("next"), reverse("employees:suspension_list")))

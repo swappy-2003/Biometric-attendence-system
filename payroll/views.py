@@ -296,6 +296,8 @@ def payslip_adjust(request, pk):
                 assignment, recs, last_day,
                 bonus=updated.bonus, other_deduction=updated.other_deduction,
                 arrears=updated.arrears, run_month=first,
+                overtime_pay_override=updated.overtime_pay_override,
+                leave_encashed_days=updated.leave_encashed_days,
             )
             for k, v in data.items():
                 setattr(updated, k, v)
@@ -747,3 +749,58 @@ def expense_review(request, pk):
         ActivityLog.log(request, f"Expense {claim.status}", claim.employee, f"{claim.title} ({claim.amount})")
         messages.success(request, f"Expense claim {claim.get_status_display().lower()}.")
     return redirect("payroll:expense_list")
+
+
+# ---------------------------------------------------------------- component eligibility rules
+@staff_required
+def rule_list(request):
+    from .models import ComponentRule
+    if request.method == "POST" and request.POST.get("seed_extra") == "1":
+        comp = SalaryComponent.objects.filter(code="EXTRA_ALLOW").first()
+        if not comp:
+            messages.warning(request, "Create or load the EXTRA_ALLOW component first (under Pay components).")
+        else:
+            presets = [
+                ("No Extra Allowance if Absent > 0", ComponentRule.COND_ABSENT_GT, 0),
+                ("No Extra Allowance if Total Leaves > 12", ComponentRule.COND_LEAVE_GT, 12),
+                ("No Extra Allowance if Emp ID > 5000", ComponentRule.COND_EMP_NO_GT, 5000),
+            ]
+            created = 0
+            for r_name, cond, thresh in presets:
+                _, was_new = ComponentRule.objects.get_or_create(
+                    component=comp, condition_type=cond,
+                    defaults={"name": r_name, "threshold": thresh, "action": ComponentRule.ACTION_ZERO, "is_active": True},
+                )
+                if was_new:
+                    created += 1
+            messages.success(request, f"Added {created} Extra Allowance rule(s).")
+        return redirect("payroll:rule_list")
+    return render(request, "payroll/rule_list.html", {
+        "rules": ComponentRule.objects.select_related("component").all(),
+    })
+
+
+@staff_required
+def rule_form(request, pk=None):
+    from .forms import ComponentRuleForm
+    from .models import ComponentRule
+    obj = get_object_or_404(ComponentRule, pk=pk) if pk else None
+    form = ComponentRuleForm(request.POST or None, instance=obj)
+    if request.method == "POST" and form.is_valid():
+        r = form.save()
+        ActivityLog.log(request, "Component rule saved", r.component.code, r.name)
+        messages.success(request, f"Saved rule '{r.name}'.")
+        return redirect("payroll:rule_list")
+    return render(request, "payroll/rule_form.html", {"form": form, "obj": obj})
+
+
+@staff_required
+@require_POST
+def rule_delete(request, pk):
+    from .models import ComponentRule
+    obj = get_object_or_404(ComponentRule, pk=pk)
+    name = obj.name
+    obj.delete()
+    ActivityLog.log(request, "Component rule deleted", name)
+    messages.success(request, f"Deleted rule '{name}'.")
+    return redirect("payroll:rule_list")

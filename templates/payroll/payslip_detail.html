@@ -60,14 +60,14 @@
       <table class="table table-sm table-bordered text-center align-middle mb-0 small">
         <thead class="table-light">
           <tr>
-            <th>BASIC</th><th>D.A.</th><th>WORKED DAYS</th><th>CL</th><th>SL</th><th>PL</th><th>ML</th><th>ENCASHED</th><th>ABSENT</th><th>EXTRA HRS</th>
+            <th>BASIC</th><th>D.A.</th><th>WORKED DAYS</th><th>CL</th><th>SL</th><th>PL</th><th>ML</th><th>ENCASHED</th><th>ABSENT</th><th>EXTRA HRS</th>{% if payslip.suspended_days %}<th>SUSPENDED</th>{% endif %}
           </tr>
         </thead>
         <tbody class="fw-semibold">
           <tr>
             <td>{{ basic_amt }}</td><td>{{ da_amt }}</td><td>{{ payslip.payable_days }}</td>
             <td>{{ cl_days|floatformat:1 }}</td><td>{{ sl_days|floatformat:1 }}</td><td>{{ pl_days|floatformat:1 }}</td><td>{{ ml_days|floatformat:1 }}</td>
-            <td>{{ payslip.leave_encashed_days }}</td><td>{{ payslip.absent_days }}</td><td>{{ ot_hours }}</td>
+            <td>{{ payslip.leave_encashed_days }}</td><td>{{ payslip.absent_days }}</td><td>{{ ot_hours }}</td>{% if payslip.suspended_days %}<td class="text-danger">{{ payslip.suspended_days }}</td>{% endif %}
           </tr>
         </tbody>
       </table>

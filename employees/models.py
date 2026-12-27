@@ -165,6 +165,10 @@ class Employee(models.Model):
         return self.status == self.STATUS_ACTIVE
 
     @property
+    def active_suspension(self):
+        return self.suspensions.filter(status="active").order_by("-start_date", "-id").first()
+
+    @property
     def device_name(self):
         return device_name_for(self.name)
 
@@ -888,3 +892,84 @@ class InsuranceClaim(models.Model):
 
     def __str__(self):
         return f"{self.employee.name} - ₹{self.claim_amount}"
+
+
+class EmployeeSuspension(models.Model):
+    """Suspension & reinstatement history for an employee, with per-event payroll treatment."""
+
+    STATUS_ACTIVE = "active"
+    STATUS_REINSTATED = "reinstated"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_CHOICES = [
+        (STATUS_ACTIVE, "Active (Suspended)"),
+        (STATUS_REINSTATED, "Reinstated"),
+        (STATUS_CANCELLED, "Cancelled"),
+    ]
+
+    MODE_NONE = "none"
+    MODE_PCT_BASIC = "pct_basic"
+    MODE_PCT_GROSS = "pct_gross"
+    MODE_FIXED_DAILY = "fixed_daily"
+    MODE_FIXED_MONTHLY = "fixed_monthly"
+    ALLOWANCE_MODE_CHOICES = [
+        (MODE_NONE, "Unpaid / No suspension allowance (0%)"),
+        (MODE_PCT_BASIC, "Percentage of Basic salary (%)"),
+        (MODE_PCT_GROSS, "Percentage of Monthly Gross (%)"),
+        (MODE_FIXED_DAILY, "Fixed amount per suspended day"),
+        (MODE_FIXED_MONTHLY, "Fixed monthly allowance (pro-rated)"),
+    ]
+
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="suspensions")
+    start_date = models.DateField("Suspension start date")
+    end_date = models.DateField(
+        "Suspension end date", null=True, blank=True,
+        help_text="Leave blank if open-ended until reinstatement.",
+    )
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default=STATUS_ACTIVE, db_index=True)
+    reason = models.CharField("Reason / grounds", max_length=240)
+    order_reference = models.CharField("Order / authorization ref.", max_length=100, blank=True)
+    authorized_by = models.CharField("Authorized by", max_length=120, blank=True)
+
+    allowance_mode = models.CharField(
+        "Payroll treatment", max_length=20, choices=ALLOWANCE_MODE_CHOICES, default=MODE_NONE,
+        help_text="Configured per policy/legal rules for this suspension event.",
+    )
+    allowance_rate = models.DecimalField(
+        "Allowance % or amount", max_digits=10, decimal_places=2, default=0,
+        help_text="Percentage (e.g. 50 for 50%) or fixed amount depending on payroll treatment.",
+    )
+
+    reinstatement_date = models.DateField("Reinstatement date", null=True, blank=True)
+    reinstatement_notes = models.TextField("Reinstatement notes", blank=True)
+    reinstated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-start_date", "-id"]
+
+    def __str__(self):
+        return f"{self.employee.name} ({self.start_date} – {self.end_date or 'Present'})"
+
+    @property
+    def is_open(self):
+        return self.status == self.STATUS_ACTIVE
+
+    def allowance_label(self):
+        if self.allowance_mode == self.MODE_NONE:
+            return "Unpaid (0%)"
+        if self.allowance_mode == self.MODE_PCT_BASIC:
+            return f"{self.allowance_rate}% of Basic"
+        if self.allowance_mode == self.MODE_PCT_GROSS:
+            return f"{self.allowance_rate}% of Gross"
+        if self.allowance_mode == self.MODE_FIXED_DAILY:
+            return f"₹{self.allowance_rate}/day"
+        if self.allowance_mode == self.MODE_FIXED_MONTHLY:
+            return f"₹{self.allowance_rate}/month"
+        return self.get_allowance_mode_display()

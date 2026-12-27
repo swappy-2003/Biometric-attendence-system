@@ -17,7 +17,8 @@ class ShiftForm(BootstrapMixin, forms.ModelForm):
                   "full_day_minutes", "half_day_minutes", "overtime_after_minutes", "shift_allowance",
                   "weekly_offs", "auto_detect", "detect_before_minutes", "detect_after_minutes"]
         widgets = {"start_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
-                   "end_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M")}
+                   "end_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+                   "shift_allowance": forms.NumberInput(attrs={"placeholder": "e.g. 50.00", "step": "0.01", "min": "0"})}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

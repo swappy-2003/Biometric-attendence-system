@@ -111,6 +111,7 @@
         {% if e.photo_url %}<img src="{{ e.photo_url }}" alt="" class="rounded-circle flex-shrink-0" style="width:26px;height:26px;object-fit:cover">{% endif %}
         <span>{{ e.name }}</span></a>
         {% if e.employment_type == 'temporary' %}<span class="badge bg-soft-info ms-1">Temp</span>{% endif %}
+        {% if e.active_suspension %}<span class="badge text-bg-danger ms-1">Suspended</span>{% endif %}
         {% if e.privilege %}<span class="badge bg-soft-warning ms-1" title="Device privilege">{{ e.get_privilege_display }}</span>{% endif %}</td>
       <td>{{ e.department|default:"—" }}</td>
       <td>{{ e.designation|default:"—" }}</td>

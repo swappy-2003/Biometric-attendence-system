@@ -13,10 +13,12 @@ class SalaryComponent(models.Model):
     CALC_FIXED = "fixed"
     CALC_PCT_BASIC = "pct_basic"
     CALC_PCT_GROSS = "pct_gross"
+    CALC_PCT_CUSTOM = "pct_custom"
     CALC_CHOICES = [
         (CALC_FIXED, "Fixed amount"),
         (CALC_PCT_BASIC, "% of Basic"),
         (CALC_PCT_GROSS, "% of Gross"),
+        (CALC_PCT_CUSTOM, "% of custom formula (e.g. BASIC + DA + HRA)"),
     ]
 
     name = models.CharField(max_length=80, unique=True)
@@ -42,6 +44,15 @@ class SalaryComponent(models.Model):
     )
     sort_order = models.PositiveIntegerField(default=10)
     is_active = models.BooleanField(default=True)
+    base_components = models.ManyToManyField(
+        "self", symmetrical=False, blank=True, related_name="dependent_components",
+        verbose_name="Components to include in % base",
+        help_text="Used when Calculation is '% of selected components' (e.g. Basic + DA + HRA).",
+    )
+    formula = models.CharField(
+        "Formula", max_length=240, blank=True, default="",
+        help_text="Use component codes and +, -, *, /, ( ) — e.g. BASIC + DA + HRA",
+    )
 
     class Meta:
         ordering = ["kind", "sort_order", "name"]
@@ -152,6 +163,7 @@ class Payslip(models.Model):
     absent_days = models.DecimalField(max_digits=5, decimal_places=1, default=0)
     leave_encashed_days = models.DecimalField(max_digits=5, decimal_places=1, default=0)
     lop_days = models.DecimalField(max_digits=5, decimal_places=1, default=0)
+    suspended_days = models.DecimalField(max_digits=5, decimal_places=1, default=0)
     off_days = models.DecimalField(max_digits=5, decimal_places=1, default=0)
     payable_days = models.DecimalField(max_digits=5, decimal_places=1, default=0)
     late_count = models.PositiveIntegerField(default=0)
@@ -159,8 +171,13 @@ class Payslip(models.Model):
     leave_breakdown = models.JSONField(default=dict)
 
     gross_earnings = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    suspension_allowance = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     total_deductions = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     overtime_pay = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    overtime_pay_override = models.DecimalField(
+        "Manual overtime pay", max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Leave blank for auto-calculated OT, enter 0 to pay no OT, or enter the approved OT amount.",
+    )
     arrears = models.DecimalField(
         "Arrears / Retroactive pay", max_digits=12, decimal_places=2, default=0,
         help_text="Back-pay from prior months' salary revisions.",
@@ -254,3 +271,57 @@ class ExpenseClaim(models.Model):
 
     def __str__(self):
         return f"{self.employee.name} - {self.title} ({self.amount})"
+
+
+class ComponentRule(models.Model):
+    """Configurable eligibility / adjustment rule evaluated per salary component during payroll."""
+
+    COND_ABSENT_GT = "absent_gt"
+    COND_LEAVE_GT = "total_leave_gt"
+    COND_EMP_NO_GT = "emp_no_gt"
+    COND_EMP_NO_LT = "emp_no_lt"
+    COND_PAYABLE_LT = "payable_days_lt"
+    COND_LATE_GT = "late_count_gt"
+    CONDITION_CHOICES = [
+        (COND_ABSENT_GT, "Absent days >"),
+        (COND_LEAVE_GT, "Total leave days (CL+PL+SL+ML+LE) >"),
+        (COND_EMP_NO_GT, "Employee ID (numeric) >"),
+        (COND_EMP_NO_LT, "Employee ID (numeric) <"),
+        (COND_PAYABLE_LT, "Payable days <"),
+        (COND_LATE_GT, "Late arrivals >"),
+    ]
+
+    ACTION_ZERO = "zero"
+    ACTION_HALF = "half"
+    ACTION_CHOICES = [
+        (ACTION_ZERO, "Set component to 0.00"),
+        (ACTION_HALF, "Reduce component by 50%"),
+    ]
+
+    component = models.ForeignKey(SalaryComponent, on_delete=models.CASCADE, related_name="rules")
+    name = models.CharField("Rule name", max_length=120)
+    condition_type = models.CharField("Condition", max_length=24, choices=CONDITION_CHOICES)
+    threshold = models.DecimalField("Threshold", max_digits=10, decimal_places=2, default=0)
+    action = models.CharField("Action when matched", max_length=12, choices=ACTION_CHOICES, default=ACTION_ZERO)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["component__sort_order", "component__code", "id"]
+
+    def __str__(self):
+        return f"{self.component.code}: {self.name}"
+
+    def matches(self, ctx):
+        if self.condition_type == self.COND_ABSENT_GT:
+            return ctx["absent_days"] > self.threshold
+        if self.condition_type == self.COND_LEAVE_GT:
+            return ctx["total_leave"] > self.threshold
+        if self.condition_type == self.COND_EMP_NO_GT:
+            return ctx["emp_num"] is not None and ctx["emp_num"] > self.threshold
+        if self.condition_type == self.COND_EMP_NO_LT:
+            return ctx["emp_num"] is not None and ctx["emp_num"] < self.threshold
+        if self.condition_type == self.COND_PAYABLE_LT:
+            return ctx["payable_days"] < self.threshold
+        if self.condition_type == self.COND_LATE_GT:
+            return ctx["late_count"] > self.threshold
+        return False

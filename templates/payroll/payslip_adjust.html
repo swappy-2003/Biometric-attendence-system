@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head">
   <div><h1 class="page-title">Adjust payslip · {{ payslip.employee.name }}</h1>
-    <div class="text-secondary">{{ payslip.run.month|date:"F Y" }} · Payable {{ payslip.payable_days }} / {{ payslip.total_days }} days</div></div>
+    <div class="text-secondary">{{ payslip.run.month|date:"F Y" }} · Payable {{ payslip.payable_days }} / {{ payslip.total_days }} days · Detected OT {{ payslip.overtime_minutes }} min</div></div>
   <div class="actions"><a class="btn btn-light" href="{% url 'payroll:run_detail' payslip.run_id %}">Back to payroll</a></div>
 </div>
 <div class="card" style="max-width:560px">

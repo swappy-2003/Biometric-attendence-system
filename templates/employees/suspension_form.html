@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{% if obj %}Edit suspension{% else %}Record suspension{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">{% if obj %}Edit suspension · {{ obj.employee.name }}{% else %}Record suspension{% endif %}</h1>
+    <div class="text-secondary">Specify suspension dates, authorization reference, and the applicable payroll allowance rule.</div></div>
+  <div class="actions"><a class="btn btn-light" href="{% url 'employees:suspension_list' %}">Back to suspensions</a></div>
+</div>
+
+<div class="card" style="max-width:760px">
+  <div class="card-body">
+    <form method="post">{% csrf_token %}
+      {% if form.non_field_errors %}<div class="alert alert-danger small">{{ form.non_field_errors }}</div>{% endif %}
+      <div class="row g-3">
+        {% for field in form %}
+          <div class="{% if field.name == 'reason' or field.name == 'notes' %}col-12{% else %}col-md-6{% endif %}">
+            <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+            {% if field.errors %}<div class="text-danger small mt-1">{{ field.errors|join:", " }}</div>{% endif %}
+          </div>
+        {% endfor %}
+      </div>
+      <div class="mt-4 d-flex gap-2">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-check2 me-1"></i>Save suspension</button>
+        <a class="btn btn-outline-secondary" href="{% url 'employees:suspension_list' %}">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

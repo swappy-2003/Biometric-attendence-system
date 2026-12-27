@@ -48,6 +48,7 @@
   <a class="nav-link {% if 'insurance' in url %}active{% endif %}" href="{% url 'employees:insurance_list' %}"><i class="bi bi-shield-plus"></i>{{ "Insurance"|tr:lang }}</a>
   <a class="nav-link {% if 'licence_vehicle' in url %}active{% endif %}" href="{% url 'employees:licence_vehicle_list' %}"><i class="bi bi-car-front"></i>{{ "Licences & vehicles"|tr:lang }}</a>
   <a class="nav-link {% if 'bgv' in url %}active{% endif %}" href="{% url 'employees:bgv_list' %}"><i class="bi bi-person-check"></i>{{ "Background checks"|tr:lang }}</a>
+  <a class="nav-link {% if 'suspension' in url %}active{% endif %}" href="{% url 'employees:suspension_list' %}"><i class="bi bi-pause-circle"></i>{{ "Suspensions"|tr:lang }}</a>
   <a class="nav-link {% if url == 'recruitment_list' or 'job_' in url or 'candidate_' in url %}active{% endif %}" href="{% url 'employees:recruitment_list' %}"><i class="bi bi-briefcase"></i>{{ "Recruitment"|tr:lang }}</a>
   <a class="nav-link {% if url == 'performance_list' or 'goal_' in url or 'review_' in url %}active{% endif %}" href="{% url 'employees:performance_list' %}"><i class="bi bi-trophy"></i>{{ "Performance"|tr:lang }}</a>
   <a class="nav-link {% if url == 'meetings_list' or 'meeting_' in url %}active{% endif %}" href="{% url 'employees:meetings_list' %}"><i class="bi bi-calendar-event"></i>{{ "Meetings"|tr:lang }}</a>

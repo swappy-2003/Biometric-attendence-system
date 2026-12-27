@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Component rules engine{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Component rules engine</h1>
+    <div class="text-secondary">Define conditional eligibility rules (e.g. zero out an allowance on absences, excess leaves, or employee ID ranges).</div></div>
+  <div class="actions">
+    <a class="btn btn-light" href="{% url 'payroll:component_list' %}">Back to components</a>
+    <form method="post" class="d-inline">{% csrf_token %}
+      <input type="hidden" name="seed_extra" value="1">
+      <button class="btn btn-outline-primary"><i class="bi bi-magic me-1"></i>Add Extra Allowance rules</button>
+    </form>
+    <a class="btn btn-primary" href="{% url 'payroll:rule_create' %}"><i class="bi bi-plus-lg me-1"></i>New rule</a>
+  </div>
+</div>
+
+<div class="card"><div class="table-responsive">
+<table class="table table-hover align-middle mb-0">
+  <thead><tr><th>Component</th><th>Rule</th><th>Condition</th><th>Action</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+  <tbody>
+  {% for r in rules %}
+    <tr>
+      <td class="mono fw-semibold">{{ r.component.code }}</td>
+      <td>{{ r.name }}</td>
+      <td class="small">{{ r.get_condition_type_display }} <strong>{{ r.threshold }}</strong></td>
+      <td class="small">{{ r.get_action_display }}</td>
+      <td>{% if r.is_active %}<span class="badge bg-soft-success">Active</span>{% else %}<span class="badge bg-soft-secondary">Disabled</span>{% endif %}</td>
+      <td class="text-end text-nowrap">
+        <a class="btn btn-sm btn-outline-primary" href="{% url 'payroll:rule_edit' r.pk %}">Edit</a>
+        <form method="post" action="{% url 'payroll:rule_delete' r.pk %}" class="d-inline" data-confirm="Delete rule '{{ r.name }}'?" data-confirm-variant="danger">{% csrf_token %}
+          <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+        </form>
+      </td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="6"><div class="empty-state">No component rules yet. Click <strong>New rule</strong> or <strong>Add Extra Allowance rules</strong>.</div></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}

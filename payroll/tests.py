@@ -533,3 +533,196 @@ class PayrollEngineAndViewsTests(TestCase):
         ps = Payslip.objects.get(run=run, employee=emp2)
         detail = self.client.get(reverse("payroll:payslip_detail", args=[ps.pk]))
         self.assertContains(detail, "Year-to-Date (FY 2026-27)")
+
+    def test_suspension_payroll_calculation_and_payslip(self):
+        from employees.models import EmployeeSuspension
+        from .engine import generate_payroll_for_run
+
+        # Set Basic override to 30000 for easy 30-day math (1000/day)
+        sal = self.emp.salary_profile
+        sal.basic_override = Decimal("30000.00")
+        sal.save(update_fields=["basic_override"])
+
+        # Mark all 30 days in June 2026 as present punches so attendance is 30 payable days without suspension
+        for d_num in range(1, 31):
+            d = dt.date(2026, 6, d_num)
+            AttendanceLog.objects.create(
+                employee=self.emp, device_user_id=self.emp.device_user_id,
+                punch_time=timezone.make_aware(dt.datetime.combine(d, dt.time(9, 0))), punch_state=0, source="manual",
+            )
+            AttendanceLog.objects.create(
+                employee=self.emp, device_user_id=self.emp.device_user_id,
+                punch_time=timezone.make_aware(dt.datetime.combine(d, dt.time(18, 0))), punch_state=1, source="manual",
+            )
+
+        # Suspend for 10 days (June 1..10) with 50% of Basic allowance
+        susp = EmployeeSuspension.objects.create(
+            employee=self.emp,
+            start_date=dt.date(2026, 6, 1),
+            end_date=dt.date(2026, 6, 10),
+            status=EmployeeSuspension.STATUS_REINSTATED,
+            reinstatement_date=dt.date(2026, 6, 10),
+            reason="Inquiry",
+            allowance_mode=EmployeeSuspension.MODE_PCT_BASIC,
+            allowance_rate=Decimal("50.00"),
+        )
+        run = PayrollRun.objects.create(month=dt.date(2026, 6, 1))
+        generate_payroll_for_run(run)
+        ps = Payslip.objects.get(run=run, employee=self.emp)
+
+        self.assertEqual(ps.suspended_days, Decimal("10.0"))
+        self.assertEqual(ps.payable_days, Decimal("20.0"))
+        # 20/30 of 30000 = 20000.00 Basic; 50% of 30000 * 10/30 = 5000.00 Suspension Allowance
+        self.assertEqual(ps.suspension_allowance, Decimal("5000.00"))
+        by_code = {x["code"]: Decimal(x["amount"]) for x in ps.line_items}
+        self.assertEqual(by_code["BASIC"], Decimal("20000.00"))
+        self.assertEqual(by_code["SUSP_ALLOW"], Decimal("5000.00"))
+
+        html = self.client.get(reverse("payroll:payslip_detail", args=[ps.pk]))
+        self.assertContains(html, "SUSPENDED")
+        self.assertContains(html, "Suspension Allowance")
+        pdf = self.client.get(reverse("payroll:payslip_pdf", args=[ps.pk]))
+        self.assertEqual(pdf.status_code, 200)
+        self.assertIn(b"SUSPENDED", pdf.content)
+
+        # Unpaid suspension mode (0%) gives 0 suspension allowance
+        susp.allowance_mode = EmployeeSuspension.MODE_NONE
+        susp.allowance_rate = Decimal("0.00")
+        susp.save()
+        generate_payroll_for_run(run)
+        ps.refresh_from_db()
+        self.assertEqual(ps.suspension_allowance, Decimal("0.00"))
+        self.assertNotIn("SUSP_ALLOW", {x["code"] for x in ps.line_items})
+
+    def test_shift_allowance_populates_nights_component_when_present(self):
+        from attendance.engine import DayRecord
+        from .engine import calculate_payslip_data
+
+        nights_comp = SalaryComponent.objects.create(
+            name="NIGHTS", code="NIGHTS", kind=SalaryComponent.KIND_EARNING,
+            calc_type=SalaryComponent.CALC_FIXED, default_amount=Decimal("0.00"), is_pro_rata=False, sort_order=50,
+        )
+        SalaryStructureItem.objects.create(structure=self.struct, component=nights_comp, amount=Decimal("0.00"))
+        recs = [DayRecord(date=dt.date(2026, 6, d), status="P", shift_allowance=50.0) for d in range(1, 5)]
+        data = calculate_payslip_data(self.emp.salary_profile, recs, 30)
+        by_code = {x["code"]: Decimal(x["amount"]) for x in data["line_items"]}
+        self.assertEqual(by_code["NIGHTS"], Decimal("200.00"))
+        self.assertNotIn("SHIFT_ALLOW", by_code)
+
+    def test_payslip_adjust_manual_overtime_override(self):
+        from .engine import generate_payroll_for_run
+
+        run = PayrollRun.objects.create(month=dt.date(2026, 7, 1))
+        generate_payroll_for_run(run)
+        ps = Payslip.objects.get(run=run, employee=self.emp)
+
+        # Set manual overtime pay via Adjust page
+        resp = self.client.post(reverse("payroll:payslip_adjust", args=[ps.pk]), {
+            "overtime_pay_override": "750.00",
+            "bonus": "0.00",
+            "arrears": "0.00",
+            "other_deduction": "0.00",
+            "leave_encashed_days": "0.0",
+            "remarks": "Approved OT",
+        })
+        self.assertEqual(resp.status_code, 302)
+        ps.refresh_from_db()
+        self.assertEqual(ps.overtime_pay_override, Decimal("750.00"))
+        self.assertEqual(ps.overtime_pay, Decimal("750.00"))
+        by_code = {x["code"]: Decimal(x["amount"]) for x in ps.line_items}
+        self.assertEqual(by_code["OT"], Decimal("750.00"))
+
+        # Preserved when run is recalculated
+        generate_payroll_for_run(run)
+        ps.refresh_from_db()
+        self.assertEqual(ps.overtime_pay, Decimal("750.00"))
+
+        # Explicit 0.00 zeroes out OT
+        self.client.post(reverse("payroll:payslip_adjust", args=[ps.pk]), {
+            "overtime_pay_override": "0.00",
+            "bonus": "0.00",
+            "arrears": "0.00",
+            "other_deduction": "0.00",
+            "leave_encashed_days": "0.0",
+        })
+        ps.refresh_from_db()
+        self.assertEqual(ps.overtime_pay, Decimal("0.00"))
+        self.assertNotIn("OT", {x["code"] for x in ps.line_items})
+
+    def test_component_rules_engine_extra_allowance(self):
+        from attendance.engine import DayRecord
+        from .engine import calculate_payslip_data
+        from .models import ComponentRule
+
+        extra = SalaryComponent.objects.create(
+            name="EXTRA ALLOW", code="EXTRA_ALLOW", kind=SalaryComponent.KIND_EARNING,
+            calc_type=SalaryComponent.CALC_FIXED, default_amount=Decimal("500.00"), is_pro_rata=False, sort_order=60,
+        )
+        SalaryStructureItem.objects.create(structure=self.struct, component=extra, amount=Decimal("500.00"))
+
+        # Seed the 3 Extra Allowance rules via UI endpoint
+        resp = self.client.post(reverse("payroll:rule_list"), {"seed_extra": "1"})
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(ComponentRule.objects.filter(component=extra).count(), 3)
+
+        # 1) Eligible employee (ID <= 5000, 0 absent, <= 12 leaves) -> 500.00
+        recs_ok = [DayRecord(date=dt.date(2026, 7, d), status="P") for d in range(1, 21)]
+        d_ok = calculate_payslip_data(self.emp.salary_profile, recs_ok, 31)
+        self.assertEqual({x["code"]: Decimal(x["amount"]) for x in d_ok["line_items"]}["EXTRA_ALLOW"], Decimal("500.00"))
+
+        # 2) Single absent -> 0.00
+        recs_ab = [DayRecord(date=dt.date(2026, 7, 1), status="A")] + recs_ok[1:]
+        d_ab = calculate_payslip_data(self.emp.salary_profile, recs_ab, 31)
+        self.assertEqual({x["code"]: Decimal(x["amount"]) for x in d_ab["line_items"]}["EXTRA_ALLOW"], Decimal("0.00"))
+
+        # 3) Total leaves > 12 (e.g. 13 leaves) -> 0.00
+        recs_lv = [DayRecord(date=dt.date(2026, 7, d), status="L", leave_code="CL", leave_is_paid=True) for d in range(1, 14)]
+        d_lv = calculate_payslip_data(self.emp.salary_profile, recs_lv, 31)
+        self.assertEqual({x["code"]: Decimal(x["amount"]) for x in d_lv["line_items"]}["EXTRA_ALLOW"], Decimal("0.00"))
+
+        # 4) Employee ID > 5000 -> 0.00
+        self.emp.device_user_id = "5001"
+        self.emp.save(update_fields=["device_user_id"])
+        d_id = calculate_payslip_data(self.emp.salary_profile, recs_ok, 31)
+        self.assertEqual({x["code"]: Decimal(x["amount"]) for x in d_id["line_items"]}["EXTRA_ALLOW"], Decimal("0.00"))
+
+    def test_pct_custom_component_combination(self):
+        from attendance.engine import DayRecord
+        from .engine import calculate_payslip_data
+
+        basic_comp = SalaryComponent.objects.get(code="BASIC")
+        hra_comp = SalaryComponent.objects.get(code="HRA")
+        da_comp = SalaryComponent.objects.create(
+            name="DA", code="DA", kind=SalaryComponent.KIND_EARNING,
+            calc_type=SalaryComponent.CALC_FIXED, default_amount=Decimal("2000.00"), is_pro_rata=False, sort_order=25,
+        )
+        SalaryStructureItem.objects.create(structure=self.struct, component=da_comp, amount=Decimal("2000.00"))
+
+        pf_comp = SalaryComponent.objects.get(code="PF")
+        # Edit PF via view to be 12% of (BASIC + DA + HRA)
+        resp = self.client.post(reverse("payroll:component_edit", args=[pf_comp.pk]), {
+            "name": pf_comp.name,
+            "code": pf_comp.code,
+            "kind": pf_comp.kind,
+            "calc_type": SalaryComponent.CALC_PCT_CUSTOM,
+            "formula": "BASIC + DA + HRA",
+            "default_amount": "12.00",
+            "sort_order": pf_comp.sort_order,
+            "is_active": "on",
+        })
+        self.assertEqual(resp.status_code, 302)
+        pf_comp.refresh_from_db()
+        self.assertEqual(pf_comp.calc_type, SalaryComponent.CALC_PCT_CUSTOM)
+        self.assertEqual(pf_comp.formula, "BASIC + DA + HRA")
+
+        # Full month (basic_override=20000 in setUp): BASIC=20000, HRA=8000 (40%), DA=2000 -> base=30000 -> 12% = 3600.00
+        recs = [DayRecord(date=dt.date(2026, 7, d), status="P") for d in range(1, 32)]
+        data = calculate_payslip_data(self.emp.salary_profile, recs, 31)
+        by_code = {x["code"]: Decimal(x["amount"]) for x in data["line_items"]}
+        self.assertEqual(by_code["PF"], Decimal("3600.00"))
+
+        # Test -, *, / operators: (BASIC + DA - HRA) / 2 = (20000 + 2000 - 8000) / 2 = 7000 -> 12% = 840.00
+        pf_comp.formula = "(BASIC + DA - HRA) / 2"
+        pf_comp.save(update_fields=["formula"])
+        data2 = calculate_payslip_data(self.emp.salary_profile, recs, 31)
+        self.assertEqual({x["code"]: Decimal(x["amount"]) for x in data2["line_items"]}["PF"], Decimal("840.00"))

@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% load app_tags %}
+{% block title %}Suspension management{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">Suspension management</h1>
+    <div class="text-secondary">Track suspension history, authorization, payroll treatment, and reinstatement per event.</div></div>
+  <div class="actions">
+    <a class="btn btn-primary" href="{% url 'employees:suspension_create' %}"><i class="bi bi-plus-lg me-1"></i>Record suspension</a>
+  </div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>How it works:</strong> Each suspension is stored as a separate historical record with its own dates, authorization, and <strong>payroll treatment</strong>. During payroll calculation, suspended days are excluded from regular payable days and the configured suspension allowance is calculated separately. On reinstatement, close the active record so full salary resumes from the reinstatement date.
+  </div>
+</div>
+
+<form class="filter-bar row g-2 align-items-end mb-3">
+  <div class="col-md-4"><input class="form-control" name="q" value="{{ q }}" placeholder="Employee name, ID, reason, order ref"></div>
+  <div class="col-md-3">
+    <select class="form-select" name="status">
+      <option value="active" {% if status == 'active' %}selected{% endif %}>Active ({{ active_count }})</option>
+      <option value="reinstated" {% if status == 'reinstated' %}selected{% endif %}>Reinstated ({{ reinstated_count }})</option>
+      <option value="cancelled" {% if status == 'cancelled' %}selected{% endif %}>Cancelled</option>
+      <option value="all" {% if status == 'all' %}selected{% endif %}>All history</option>
+    </select>
+  </div>
+  <div class="col-auto"><button class="btn btn-outline-primary"><i class="bi bi-funnel me-1"></i>Filter</button></div>
+</form>
+
+<div class="card"><div class="table-responsive">
+<table class="table table-hover align-middle mb-0">
+  <thead>
+    <tr>
+      <th>Employee</th>
+      <th>Period</th>
+      <th>Reason &amp; authorization</th>
+      <th>Payroll treatment</th>
+      <th>Status</th>
+      <th class="text-end">Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for s in suspensions %}
+    <tr>
+      <td>
+        <a class="fw-semibold" href="{{ s.employee.get_absolute_url }}">{{ s.employee.name }}</a>
+        <div class="small text-secondary mono">ID {{ s.employee.device_user_id }}{% if s.employee.department %} · {{ s.employee.department }}{% endif %}</div>
+      </td>
+      <td class="small text-nowrap">
+        <div><strong>From:</strong> {{ s.start_date|date:"d M Y" }}</div>
+        <div class="text-secondary"><strong>To:</strong> {% if s.end_date %}{{ s.end_date|date:"d M Y" }}{% else %}Open-ended{% endif %}</div>
+      </td>
+      <td class="small">
+        <div>{{ s.reason }}</div>
+        {% if s.order_reference or s.authorized_by %}
+          <div class="text-secondary">
+            {% if s.order_reference %}Ref: <span class="mono">{{ s.order_reference }}</span>{% endif %}
+            {% if s.authorized_by %} · Auth: {{ s.authorized_by }}{% endif %}
+          </div>
+        {% endif %}
+      </td>
+      <td class="small"><span class="badge bg-soft-info">{{ s.allowance_label }}</span></td>
+      <td>
+        {% if s.status == 'active' %}<span class="badge text-bg-danger">Suspended</span>
+        {% elif s.status == 'reinstated' %}<span class="badge text-bg-success">Reinstated</span>
+        {% else %}<span class="badge text-bg-secondary">Cancelled</span>{% endif %}
+      </td>
+      <td class="text-end text-nowrap">
+        {% if s.status == 'active' %}
+          <a class="btn btn-sm btn-success" href="{% url 'employees:suspension_reinstate' s.pk %}"><i class="bi bi-check2-circle me-1"></i>Reinstate</a>
+        {% endif %}
+        <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:suspension_edit' s.pk %}">Edit</a>
+        {% if s.status == 'active' %}
+        <form method="post" action="{% url 'employees:suspension_cancel' s.pk %}" class="d-inline" data-confirm="Cancel this suspension record?">{% csrf_token %}
+          <button class="btn btn-sm btn-outline-secondary">Cancel</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="6"><div class="empty-state">No suspension records found.</div></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}

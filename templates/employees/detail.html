@@ -14,7 +14,7 @@
       </div>
       <span class="position-absolute rounded-circle bg-dark bg-opacity-75 text-white border border-2 border-white d-grid" style="width:32px;height:32px;bottom:2px;right:2px;top:auto;left:auto;place-items:center;font-size:.85rem"><i class="bi bi-camera"></i></span>
     </button>
-    <div><h1 class="page-title">{{ employee.name }} {% status_badge employee.status %}</h1>
+    <div><h1 class="page-title">{{ employee.name }} {% status_badge employee.status %}{% if employee.active_suspension %} <span class="badge text-bg-danger fs-6">Suspended</span>{% endif %}</h1>
       <div class="text-secondary">ID <span class="mono">{{ employee.device_user_id }}</span> · {{ employee.department|default:"No department" }} · {{ employee.designation|default:"" }}</div></div>
   </div>
   <div class="actions">
@@ -304,9 +304,36 @@
       </ul></div>
     {% endif %}
 
-    {% if jobs %}<div class="card"><div class="card-header">Device jobs for this employee</div><ul class="list-group list-group-flush">
+    {% if jobs %}<div class="card mb-3"><div class="card-header">Device jobs for this employee</div><ul class="list-group list-group-flush">
       {% for j in jobs %}<li class="list-group-item small d-flex gap-2"><a href="{{ j.get_absolute_url }}">#{{ j.pk }}</a>{{ j.get_job_type_display }}
         <span class="text-secondary">{{ j.created_at|dtime:"d M" }}</span><span class="ms-auto">{% status_badge j.status %}</span></li>{% endfor %}</ul></div>{% endif %}
+
+    <div class="card">
+      <div class="card-header d-flex align-items-center">
+        <i class="bi bi-pause-circle me-1"></i>Suspension history
+        {% if not is_readonly and not employee.active_suspension %}
+          <a class="ms-auto small" href="{% url 'employees:suspension_create' %}?employee={{ employee.pk }}&next={{ request.get_full_path|urlencode }}">+ Record suspension</a>
+        {% endif %}
+      </div>
+      <ul class="list-group list-group-flush">
+        {% for s in employee.suspensions.all %}
+        <li class="list-group-item small d-flex align-items-center gap-2">
+          <div class="flex-grow-1">
+            <div class="fw-semibold">{{ s.start_date|date:"d M Y" }} – {% if s.end_date %}{{ s.end_date|date:"d M Y" }}{% else %}Present{% endif %}
+              <span class="badge ms-1 {% if s.status == 'active' %}text-bg-danger{% elif s.status == 'reinstated' %}text-bg-success{% else %}text-bg-secondary{% endif %}">{{ s.get_status_display }}</span>
+              <span class="badge bg-soft-info ms-1">{{ s.allowance_label }}</span>
+            </div>
+            <div class="text-secondary">{{ s.reason }}{% if s.order_reference %} · Ref: {{ s.order_reference }}{% endif %}</div>
+          </div>
+          {% if not is_readonly and s.status == 'active' %}
+            <a class="btn btn-sm btn-success" href="{% url 'employees:suspension_reinstate' s.pk %}?next={{ request.get_full_path|urlencode }}">Reinstate</a>
+          {% endif %}
+        </li>
+        {% empty %}
+        <li class="list-group-item small text-secondary">No suspension records.</li>
+        {% endfor %}
+      </ul>
+    </div>
   </div>
 </div>
 {% include "employees/_enroll_modal.html" %}

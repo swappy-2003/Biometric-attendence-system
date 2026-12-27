@@ -12,6 +12,8 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
+from attendance.models import AttendanceLog, Shift
+
 from employees.models import (
     Announcement, BackgroundCheck, Candidate, CompanyAsset, Department, Designation,
     Employee, HelpdeskTicket, InsuranceClaim, InsuranceEnrollment, InsurancePolicy,
@@ -88,11 +90,25 @@ class Command(BaseCommand):
                 e.save(update_fields=changed)
 
         # 2. Payroll components, structures, salaries, loans, expenses, draft run
+        night_shift, _ = Shift.objects.get_or_create(
+            name="Night Shift",
+            defaults={
+                "start_time": dt.time(22, 0),
+                "end_time": dt.time(6, 0),
+                "shift_allowance": Decimal("50.00"),
+                "weekly_offs": "6",
+            },
+        )
+        if not night_shift.shift_allowance:
+            night_shift.shift_allowance = Decimal("50.00")
+            night_shift.save(update_fields=["shift_allowance"])
+
         comp_defs = [
             ("BASIC", "Basic Salary", "earning", "fixed", Decimal("18000"), True, 1),
             ("HRA", "House Rent Allowance", "earning", "pct_basic", Decimal("40"), True, 2),
             ("DA", "Dearness Allowance", "earning", "pct_basic", Decimal("10"), True, 3),
             ("CONV", "Conveyance Allowance", "earning", "fixed", Decimal("1600"), True, 4),
+            ("NIGHTS", "NIGHTS", "earning", "fixed", Decimal("0"), False, 5),
             ("PF", "Provident Fund", "deduction", "pct_basic", Decimal("12"), False, 1),
             ("PT", "Professional Tax", "deduction", "fixed", Decimal("200"), False, 2),
         ]
@@ -116,8 +132,25 @@ class Command(BaseCommand):
         )
         for struct, basic_amt in ((staff_struct, Decimal("18000")), (sup_struct, Decimal("28000"))):
             SalaryStructureItem.objects.get_or_create(structure=struct, component=comps["BASIC"], defaults={"amount": basic_amt})
-            for code in ("HRA", "DA", "CONV", "PF", "PT"):
+            for code in ("HRA", "DA", "CONV", "NIGHTS", "PF", "PT"):
                 SalaryStructureItem.objects.get_or_create(structure=struct, component=comps[code], defaults={"amount": comps[code].default_amount})
+
+        if len(emps) >= 3:
+            night_emp = emps[2]
+            if night_emp.shift_id != night_shift.pk:
+                night_emp.shift = night_shift
+                night_emp.save(update_fields=["shift"])
+            if not AttendanceLog.objects.filter(employee=night_emp, punch_time__date__gte=this_month).exists():
+                for offset in range(min(4, max(1, today.day - 1))):
+                    d = this_month + dt.timedelta(days=offset)
+                    AttendanceLog.objects.create(
+                        employee=night_emp, device_user_id=night_emp.device_user_id,
+                        punch_time=timezone.make_aware(dt.datetime.combine(d, dt.time(22, 0))), punch_state=0, source="manual",
+                    )
+                    AttendanceLog.objects.create(
+                        employee=night_emp, device_user_id=night_emp.device_user_id,
+                        punch_time=timezone.make_aware(dt.datetime.combine(d + dt.timedelta(days=1), dt.time(6, 0))), punch_state=1, source="manual",
+                    )
 
         for i, e in enumerate(emps):
             st = sup_struct if i % 4 == 0 else staff_struct

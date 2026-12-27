@@ -6,9 +6,9 @@ from core.images import detect_image_mime, validate_uploaded_image
 from devices.models import Device
 
 from .models import (FINGER_CHOICES, Announcement, BackgroundCheck, Candidate, CompanyAsset, Department,
-                     Designation, Employee, EmployeeDocument, HelpdeskTicket, InsuranceClaim, InsuranceEnrollment,
-                     InsurancePolicy, InsuranceSettings, IssuedLetter, JobOpening, LetterTemplate, LicenceVehicle,
-                     Location, Meeting, PerformanceGoal, PerformanceReview)
+                     Designation, Employee, EmployeeDocument, EmployeeSuspension, HelpdeskTicket, InsuranceClaim,
+                     InsuranceEnrollment, InsurancePolicy, InsuranceSettings, IssuedLetter, JobOpening,
+                     LetterTemplate, LicenceVehicle, Location, Meeting, PerformanceGoal, PerformanceReview)
 
 
 class EmployeeForm(BootstrapMixin, forms.ModelForm):
@@ -491,3 +491,62 @@ class SelfServiceClaimForm(BootstrapMixin, forms.ModelForm):
             self.fields["policy"].queryset = InsurancePolicy.objects.filter(
                 id__in=list(enrolled_ids) + list(InsurancePolicy.objects.filter(employee=employee).values_list("id", flat=True))
             )
+
+
+class EmployeeSuspensionForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = EmployeeSuspension
+        fields = [
+            "employee", "start_date", "end_date", "reason",
+            "order_reference", "authorized_by",
+            "allowance_mode", "allowance_rate", "notes",
+        ]
+        widgets = {
+            "start_date": forms.DateInput(attrs={"type": "date"}),
+            "end_date": forms.DateInput(attrs={"type": "date"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+
+    def clean(self):
+        cleaned = super().clean()
+        emp = cleaned.get("employee")
+        start = cleaned.get("start_date")
+        end = cleaned.get("end_date")
+        mode = cleaned.get("allowance_mode")
+        rate = cleaned.get("allowance_rate")
+
+        if start and end and end < start:
+            self.add_error("end_date", "End date cannot be earlier than start date.")
+        if rate is not None and rate < 0:
+            self.add_error("allowance_rate", "Allowance rate/amount cannot be negative.")
+        if mode in (EmployeeSuspension.MODE_PCT_BASIC, EmployeeSuspension.MODE_PCT_GROSS) and rate is not None and rate > 100:
+            self.add_error("allowance_rate", "Percentage cannot exceed 100%.")
+        if emp and (not self.instance.pk or self.instance.status == EmployeeSuspension.STATUS_ACTIVE):
+            qs = EmployeeSuspension.objects.filter(employee=emp, status=EmployeeSuspension.STATUS_ACTIVE)
+            if self.instance.pk:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                self.add_error("employee", "This employee already has an active suspension. Reinstate or close it first.")
+        return cleaned
+
+
+class ReinstateSuspensionForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = EmployeeSuspension
+        fields = ["reinstatement_date", "reinstatement_notes"]
+        widgets = {
+            "reinstatement_date": forms.DateInput(attrs={"type": "date"}),
+            "reinstatement_notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def clean_reinstatement_date(self):
+        d = self.cleaned_data.get("reinstatement_date")
+        if not d:
+            raise forms.ValidationError("Reinstatement date is required.")
+        if self.instance.start_date and d < self.instance.start_date:
+            raise forms.ValidationError("Reinstatement date cannot be earlier than the suspension start date.")
+        return d

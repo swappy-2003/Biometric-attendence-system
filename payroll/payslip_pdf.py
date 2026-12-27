@@ -152,6 +152,8 @@ def build_payslip_pdf_bytes(payslip):
             ("ABSENT", str(payslip.absent_days)),
             ("EXTRA HRS", ot_hrs),
         ]
+        if getattr(payslip, "suspended_days", 0):
+            grid_cols.append(("SUSPENDED", str(payslip.suspended_days)))
         cmds.append(f"0.98 0.99 0.98 rg {margin} {y - 34} {usable_w} 34 re f 0.80 0.83 0.79 RG 0.6 w {margin} {y - 34} {usable_w} 34 re S 0 0 0 rg 0 0 0 RG")
         col_w = usable_w / len(grid_cols)
         for idx, (lbl, val) in enumerate(grid_cols):

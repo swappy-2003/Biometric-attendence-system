@@ -2,15 +2,132 @@
 {% block title %}{% if obj %}Edit {{ obj.name }}{% else %}New pay component{% endif %}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1 class="page-title">{% if obj %}Edit {{ obj.name }}{% else %}New pay component{% endif %}</h1>
+  <div>
+    <h1 class="page-title">{% if obj %}Edit {{ obj.name }}{% else %}New pay component{% endif %}</h1>
+    <div class="text-secondary">Define an earning or deduction component for salary structures and payslips.</div>
+  </div>
   <div class="actions"><a class="btn btn-light" href="{% url 'payroll:component_list' %}">Back</a></div>
 </div>
-<div class="card" style="max-width:560px">
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>How it works:</strong> Set <strong>Code</strong> (e.g. <code>BASIC</code>, <code>DA</code>, <code>HRA</code>, <code>PF</code>) and choose how the component is calculated. Use <strong>% of custom formula</strong> to combine multiple components with <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> (e.g. <code>12%</code> of <code>BASIC + DA + HRA</code>).
+  </div>
+</div>
+
+<div class="row g-3">
+<div class="col-lg-7">
+<div class="card">
   <div class="card-body">
     <form method="post">{% csrf_token %}
-      {% include "partials/form_fields.html" %}
-      <button class="btn btn-primary mt-2"><i class="bi bi-check-lg me-1"></i>Save component</button>
+      {% if form.non_field_errors %}<div class="alert alert-danger py-2">{% for e in form.non_field_errors %}{{ e }}<br>{% endfor %}</div>{% endif %}
+      <div class="row g-3">
+        {% for field in form.visible_fields %}
+          {% if field.name == "formula" %}
+            <div class="col-12 d-none" id="formulaBox">
+              <div class="border rounded-3 p-3 bg-light">
+                <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                <div class="input-group input-group-sm mb-2">
+                  {{ field }}
+                  <button type="button" class="btn btn-outline-secondary" id="formulaClearBtn">Clear</button>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-1 mb-2">
+                  <span class="small text-secondary me-1">Operators:</span>
+                  {% for op in "+ - * / ( )"|make_list %}
+                    {% if op != " " %}
+                      <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2 f-token" data-tok="{{ op }}">{{ op }}</button>
+                    {% endif %}
+                  {% endfor %}
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-1">
+                  <span class="small text-secondary me-1">Components:</span>
+                  {% for c in form.earning_components %}
+                    <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 f-token" data-tok="{{ c.code }}" title="{{ c.name }}">{{ c.code }}</button>
+                  {% endfor %}
+                </div>
+                {% if field.help_text %}<div class="form-text mt-1">{{ field.help_text }}</div>{% endif %}
+                <div class="small mt-2 fw-semibold text-primary" id="formulaSummary"></div>
+                {% for e in field.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+              </div>
+            </div>
+          {% else %}
+            <div class="{% if field.widget_type == 'textarea' %}col-12{% else %}col-md-6{% endif %}">
+              {% if field.widget_type == 'checkbox' %}
+                <div class="form-check form-switch mt-md-4">
+                  {{ field }}<label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                  {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                </div>
+              {% else %}
+                <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
+                {{ field }}
+                {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+              {% endif %}
+              {% for e in field.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+            </div>
+          {% endif %}
+        {% endfor %}
+      </div>
+      <button class="btn btn-primary mt-3"><i class="bi bi-check-lg me-1"></i>Save component</button>
     </form>
   </div>
 </div>
+</div>
+<div class="col-lg-5">
+  <div class="card mb-3">
+    <div class="card-header"><i class="bi bi-book me-1"></i>Calculation &amp; threshold guide</div>
+    <div class="card-body small text-secondary">
+      <ul class="ps-3 mb-0">
+        <li class="mb-2"><strong>Fixed amount:</strong> Flat monthly value (scaled by payable days if <em>Pro-rata</em> is on).</li>
+        <li class="mb-2"><strong>% of Basic / % of Gross:</strong> Percentage of resolved <code>BASIC</code> or total Gross earnings.</li>
+        <li class="mb-2"><strong>% of custom formula:</strong> Combine any components using <code>+ - * / ( )</code> (e.g. <code>BASIC + DA + HRA</code> with <code>12.00</code>, or <code>BASIC / 26</code> with <code>100.00</code>).</li>
+        <li class="mb-2"><strong>Wage cap:</strong> Caps the percentage base (e.g. <code>15000</code> for statutory PF).</li>
+        <li class="mb-2"><strong>Min / Max gross:</strong> Only applies the deduction within that Gross range (e.g. <code>21000</code> max gross for ESIC, or PT slabs).</li>
+        <li><strong>Attendance / leave rules:</strong> Need rules like <em>0 if Absent &gt; 0 or Leaves &gt; 12</em>? Add them under <a href="{% url 'payroll:rule_list' %}">Rules engine</a>.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var calcSel = document.getElementById("id_calc_type");
+  var box = document.getElementById("formulaBox");
+  var input = document.getElementById("id_formula");
+  var pctInput = document.getElementById("id_default_amount");
+  var summary = document.getElementById("formulaSummary");
+  var clearBtn = document.getElementById("formulaClearBtn");
+  if (!calcSel || !box || !input) return;
+
+  function syncSummary() {
+    if (!summary) return;
+    var f = input.value.trim();
+    var pct = pctInput ? (pctInput.value.trim() || "0") : "0";
+    summary.textContent = f ? ("Result: " + pct + "% of (" + f + ")") : "Enter a formula above (e.g. BASIC + DA + HRA)";
+  }
+  function toggle() {
+    box.classList.toggle("d-none", calcSel.value !== "pct_custom");
+    syncSummary();
+  }
+  calcSel.addEventListener("change", toggle);
+  input.addEventListener("input", syncSummary);
+  if (pctInput) pctInput.addEventListener("input", syncSummary);
+  toggle();
+
+  document.querySelectorAll(".f-token").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var tok = btn.getAttribute("data-tok");
+      var cur = input.value.trim();
+      input.value = cur ? (cur + " " + tok) : tok;
+      syncSummary();
+      input.focus();
+    });
+  });
+  if (clearBtn) {
+    clearBtn.addEventListener("click", function () { input.value = ""; syncSummary(); input.focus(); });
+  }
+})();
+</script>
 {% endblock %}

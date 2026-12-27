@@ -431,6 +431,58 @@ class BulkImportAndUpdateTests(TestCase):
         self.assertEqual(never_emp.status, Employee.STATUS_INACTIVE)
         self.assertEqual(recent_emp.status, Employee.STATUS_ACTIVE)
 
+    def test_suspension_lifecycle_and_history(self):
+        from .models import EmployeeSuspension
+
+        emp = Employee.objects.create(device_user_id="320", name="Susp Emp")
+        # Create first suspension
+        resp = self.client.post(reverse("employees:suspension_create"), {
+            "employee": emp.pk,
+            "start_date": "2026-06-01",
+            "reason": "Pending disciplinary inquiry",
+            "order_reference": "ORD-2026-10",
+            "authorized_by": "HR Director",
+            "allowance_mode": EmployeeSuspension.MODE_PCT_BASIC,
+            "allowance_rate": "50.00",
+        })
+        self.assertEqual(resp.status_code, 302)
+        s1 = EmployeeSuspension.objects.get(employee=emp)
+        self.assertEqual(s1.status, EmployeeSuspension.STATUS_ACTIVE)
+
+        # Cannot create a second active suspension while one is open
+        dup = self.client.post(reverse("employees:suspension_create"), {
+            "employee": emp.pk,
+            "start_date": "2026-06-05",
+            "reason": "Duplicate",
+            "allowance_mode": EmployeeSuspension.MODE_NONE,
+            "allowance_rate": "0.00",
+        })
+        self.assertEqual(dup.status_code, 200)
+        self.assertEqual(EmployeeSuspension.objects.filter(employee=emp).count(), 1)
+
+        # Reinstate closes first record
+        self.client.post(reverse("employees:suspension_reinstate", args=[s1.pk]), {
+            "reinstatement_date": "2026-06-15",
+            "reinstatement_notes": "Cleared after inquiry",
+        })
+        s1.refresh_from_db()
+        self.assertEqual(s1.status, EmployeeSuspension.STATUS_REINSTATED)
+        self.assertEqual(s1.end_date, dt.date(2026, 6, 15))
+
+        # Can record a second suspension later, keeping full history
+        self.client.post(reverse("employees:suspension_create"), {
+            "employee": emp.pk,
+            "start_date": "2026-07-01",
+            "reason": "Second incident",
+            "allowance_mode": EmployeeSuspension.MODE_FIXED_DAILY,
+            "allowance_rate": "300.00",
+        })
+        self.assertEqual(EmployeeSuspension.objects.filter(employee=emp).count(), 2)
+        detail = self.client.get(reverse("employees:detail", args=[emp.pk]))
+        self.assertContains(detail, "Suspended")
+        self.assertContains(detail, "Pending disciplinary inquiry")
+        self.assertContains(detail, "Second incident")
+
     def test_import_template_and_csv_upload(self):
         tpl = self.client.get(reverse("employees:import") + "?template=xlsx")
         self.assertEqual(tpl.status_code, 200)

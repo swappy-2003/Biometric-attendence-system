@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{% if obj %}Edit rule{% else %}New rule{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1 class="page-title">{% if obj %}Edit rule{% else %}New component rule{% endif %}</h1>
+    <div class="text-secondary">Automatically adjust or zero out a salary component when a condition matches.</div></div>
+  <div class="actions"><a class="btn btn-light" href="{% url 'payroll:rule_list' %}">Back to rules</a></div>
+</div>
+<div class="card" style="max-width:560px">
+  <div class="card-body">
+    <form method="post">{% csrf_token %}
+      {% include "partials/form_fields.html" %}
+      <button class="btn btn-primary mt-2"><i class="bi bi-check2 me-1"></i>Save rule</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
