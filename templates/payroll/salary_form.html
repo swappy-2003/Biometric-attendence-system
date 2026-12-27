@@ -39,6 +39,22 @@
         </ul>
       </div>
     </div>
+    {% if revisions %}
+    <div class="card mt-3">
+      <div class="card-header"><i class="bi bi-clock-history me-1"></i>Revision history</div>
+      <ul class="list-group list-group-flush small">
+        {% for rev in revisions %}
+        <li class="list-group-item">
+          <div class="d-flex justify-content-between">
+            <span class="fw-semibold">{{ rev.effective_from|date:"d M Y" }}</span>
+            <span class="mono">{% if rev.old_basic is not None %}₹{{ rev.old_basic }}{% else %}—{% endif %} → {% if rev.new_basic is not None %}₹{{ rev.new_basic }}{% else %}Structure default{% endif %}</span>
+          </div>
+          <div class="text-secondary">{{ rev.structure.name }}{% if rev.reason %} · {{ rev.reason }}{% endif %}</div>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

@@ -726,3 +726,115 @@ class PayrollEngineAndViewsTests(TestCase):
         pf_comp.save(update_fields=["formula"])
         data2 = calculate_payslip_data(self.emp.salary_profile, recs, 31)
         self.assertEqual({x["code"]: Decimal(x["amount"]) for x in data2["line_items"]}["PF"], Decimal("840.00"))
+
+    def test_hold_dept_summary_bulk_adjust_fnf_and_revisions(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .engine import generate_payroll_for_run
+        from .models import SalaryRevision
+
+        run = PayrollRun.objects.create(month=dt.date(2026, 8, 1))
+        generate_payroll_for_run(run)
+        ps = Payslip.objects.get(run=run, employee=self.emp)
+
+        # 1) Hold payslip -> excluded from bank_xlsx
+        self.client.post(reverse("payroll:payslip_toggle_hold", args=[ps.pk]), {"hold_reason": "Pending PAN"})
+        ps.refresh_from_db()
+        self.assertTrue(ps.is_on_hold)
+
+        bank = self.client.get(reverse("payroll:run_detail", args=[run.pk]) + "?export=bank_xlsx")
+        self.assertEqual(bank.status_code, 200)
+        from openpyxl import load_workbook
+        import io
+        wb = load_workbook(io.BytesIO(bank.content))
+        bank_vals = [str(c.value or "") for r in wb.active.iter_rows() for c in r]
+        self.assertNotIn(self.emp.name, bank_vals)
+
+        # 2) Department summary export
+        dept_resp = self.client.get(reverse("payroll:run_detail", args=[run.pk]) + "?export=dept_xlsx")
+        self.assertEqual(dept_resp.status_code, 200)
+        self.assertIn("spreadsheetml", dept_resp["Content-Type"])
+
+        # 3) Bulk adjust template + CSV upload
+        tpl = self.client.get(reverse("payroll:run_bulk_adjust", args=[run.pk]) + "?template=xlsx")
+        self.assertEqual(tpl.status_code, 200)
+        csv_data = (
+            "Employee ID,Name,Manual OT Pay,Bonus,Arrears,Other Deduction,Leave Encashed Days,Remarks\n"
+            f"{self.emp.device_user_id},{self.emp.name},400,500,100,50,0,Bulk bonus\n"
+        ).encode("utf-8")
+        self.client.post(reverse("payroll:run_bulk_adjust", args=[run.pk]), {
+            "file": SimpleUploadedFile("adj.csv", csv_data, content_type="text/csv"),
+        })
+        ps.refresh_from_db()
+        self.assertEqual(ps.overtime_pay, Decimal("400.00"))
+        self.assertEqual(ps.bonus, Decimal("500.00"))
+        self.assertEqual(ps.arrears, Decimal("100.00"))
+        self.assertEqual(ps.other_deduction, Decimal("50.00"))
+
+        # 3b) Inline grid save
+        self.client.post(reverse("payroll:run_bulk_adjust", args=[run.pk]), {
+            "action": "grid_save",
+            "selected_ids": [ps.pk],
+            f"ot_{ps.pk}": "600.00",
+            f"bonus_{ps.pk}": "800.00",
+            f"arrears_{ps.pk}": "0",
+            f"other_ded_{ps.pk}": "0",
+            f"le_{ps.pk}": "0",
+            f"remarks_{ps.pk}": "Grid updated",
+        })
+        ps.refresh_from_db()
+        self.assertEqual(ps.overtime_pay, Decimal("600.00"))
+        self.assertEqual(ps.bonus, Decimal("800.00"))
+        self.assertEqual(ps.remarks, "Grid updated")
+
+        # 4) F&F settlement view & export
+        self.emp.exit_date = dt.date(2026, 8, 25)
+        self.emp.save(update_fields=["exit_date"])
+        fnf = self.client.get(reverse("payroll:fnf_list"))
+        self.assertContains(fnf, self.emp.name)
+        fnf_xlsx = self.client.get(reverse("payroll:fnf_list") + "?export=xlsx")
+        self.assertEqual(fnf_xlsx.status_code, 200)
+
+        # 5) Salary revision audit trail
+        self.client.post(reverse("payroll:salary_edit", args=[self.emp.salary_profile.pk]), {
+            "employee": self.emp.pk,
+            "structure": self.struct.pk,
+            "basic_override": "25000.00",
+            "effective_from": "2026-09-01",
+        })
+        self.assertTrue(SalaryRevision.objects.filter(employee=self.emp, new_basic=Decimal("25000.00")).exists())
+
+    def test_paycalc_preset_pt_slab_and_leave_encashment(self):
+        from attendance.engine import DayRecord
+        from .engine import calculate_payslip_data, seed_hospital_payslip_preset
+
+        # Ensure PAYCALC preset works cleanly even when hospital preset was loaded first
+        seed_hospital_payslip_preset()
+        resp = self.client.post(reverse("payroll:component_list"), {"seed": "paycalc"})
+        self.assertEqual(resp.status_code, 302)
+        perm_low = SalaryStructure.objects.get(name="PAYCALC Permanent (< 259)")
+        self.assertTrue(SalaryStructure.objects.filter(name="PAYCALC Permanent (259-4999)").exists())
+        self.assertTrue(SalaryStructure.objects.filter(name="PAYCALC Staff (5000+)").exists())
+
+        self.emp.salary_profile.structure = perm_low
+        self.emp.salary_profile.basic_override = Decimal("15000.00")
+        self.emp.salary_profile.save()
+        self.emp.gender = "male"
+        self.emp.save(update_fields=["gender"])
+
+        recs = [DayRecord(date=dt.date(2026, 6, d), status="P") for d in range(1, 31)]
+        # Full month: BASIC=15000, DA=1020, SP_DA=2700 (18%), HRA=5241.60 (28% of 18720), PF=2246.40 (12% of 18720)
+        d_male = calculate_payslip_data(self.emp.salary_profile, recs, 30, leave_encashed_days=2)
+        by_code = {x["code"]: Decimal(x["amount"]) for x in d_male["line_items"]}
+        self.assertEqual(by_code["SP_DA"], Decimal("2700.00"))
+        self.assertEqual(by_code["HRA"], Decimal("5241.60"))
+        self.assertEqual(by_code["PF"], Decimal("2246.40"))
+        self.assertEqual(by_code["PT"], Decimal("200.00"))
+        # LSALARY = ((15000 + 1020) / 30) * 2 = 1068.00
+        self.assertEqual(by_code["LSALARY"], Decimal("1068.00"))
+
+        # Female employee with Gross <= 25,000 is exempt from PT
+        self.emp.gender = "female"
+        self.emp.save(update_fields=["gender"])
+        d_fem = calculate_payslip_data(self.emp.salary_profile, recs, 30)
+        by_fem = {x["code"]: Decimal(x["amount"]) for x in d_fem["line_items"]}
+        self.assertEqual(by_fem["PT"], Decimal("0.00"))

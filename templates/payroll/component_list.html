@@ -13,6 +13,10 @@
       <input type="hidden" name="seed" value="hospital">
       <button class="btn btn-light"><i class="bi bi-hospital me-1"></i>Load full payslip preset (20 + CL/SL/PL/ML)</button>
     </form>
+    <form method="post" class="d-inline">{% csrf_token %}
+      <input type="hidden" name="seed" value="paycalc">
+      <button class="btn btn-outline-success"><i class="bi bi-file-earmark-code me-1"></i>Load PAYCALC.PRG preset</button>
+    </form>
     <a class="btn btn-outline-primary" href="{% url 'payroll:rule_list' %}"><i class="bi bi-diagram-3 me-1"></i>Rules engine</a>
     <a class="btn btn-outline-primary" href="{% url 'payroll:sample_payslip' %}"><i class="bi bi-eye me-1"></i>Sample payslip</a>
     <a class="btn btn-primary" href="{% url 'payroll:component_create' %}"><i class="bi bi-plus-lg me-1"></i>New component</a>
@@ -21,8 +25,22 @@
 
 <div class="alert alert-info small d-flex gap-2 mb-3">
   <i class="bi bi-info-circle-fill mt-1"></i>
-  <div>
-    <strong>How it works:</strong> Pay components are the building blocks of a payslip (Earnings like <em>Basic, HRA, Conveyance</em> and Deductions like <em>PF, ESIC, PT, TDS</em>). Each component can be a <strong>Fixed amount</strong>, <strong>% of Basic</strong>, or <strong>% of Gross</strong> (for deductions), and <strong>Pro-rata</strong> automatically adjusts it for unpaid absences. Use optional <strong>Wage cap</strong> (e.g. <code>15000</code> for PF) and <strong>Min / Max gross</strong> thresholds (e.g. <code>21000</code> max gross for ESIC) to automate statutory slabs. Use <strong>Load full payslip preset</strong> to add standard components in one click, or add custom allowances like <code>NIGHT_ALLOW</code>.
+  <div class="flex-grow-1">
+    <div>
+      <strong>How it works:</strong> Pay components are the building blocks of a payslip (Earnings like <em>Basic, HRA, Conveyance</em> and Deductions like <em>PF, ESIC, PT, TDS</em>). Each component can be a <strong>Fixed amount</strong>, <strong>% of Basic</strong>, <strong>% of Gross</strong>, <strong>% of custom formula</strong> (e.g. <code>12%</code> of <code>BASIC + DA + HRA</code>), or <strong>PT Slab</strong>.
+    </div>
+    <details class="mt-2">
+      <summary class="fw-semibold" style="cursor:pointer">PAYCALC.PRG preset guide (structures, formulas, PT &amp; rules)</summary>
+      <div class="mt-2 pt-2 border-top border-info-subtle">
+        <ul class="mb-0 ps-3">
+          <li><strong>3 Salary Structures created:</strong> <code>PAYCALC Permanent (&lt; 259)</code> (<code>EXTRA_ALLOW = 500</code>), <code>PAYCALC Permanent (259-4999)</code> (<code>EXTRA_ALLOW = 400</code>), and <code>PAYCALC Staff (5000+)</code> (no DA, SP_DA, HRA, PF, or Extra Allow).</li>
+          <li><strong>Formulas:</strong> <code>SP_DA = 18% of BASIC</code>, <code>HRA = 28% of (BASIC + DA + SP_DA)</code>, <code>PF = 12% of (BASIC + DA + SP_DA)</code>.</li>
+          <li><strong>Professional Tax (PT Slab):</strong> Gross ≤ 7,500 → <code>0</code>; 7,500–10,000 → <code>175</code>; &gt; 10,000 → <code>200</code>; Female employees with Gross ≤ 25,000 → <code>0</code>.</li>
+          <li><strong>Extra Allowance rules:</strong> Automatically set to <code>0</code> if <code>Absent &gt; 0</code>, <code>Total Leaves &gt; 12</code>, or <code>Employee ID &gt; 5000</code> (editable under <a href="{% url 'payroll:rule_list' %}">Rules engine</a>).</li>
+          <li><strong>Night Shift &amp; Leave Encashment:</strong> Set <code>50.00</code> on Night Shift under <strong>Setup → Shifts</strong> to populate <code>NIGHTS</code>; enter encashed days in <strong>Adjust payslip</strong> to auto-calculate <code>LSALARY</code> as <code>((BASIC + DA) / month_days) × LE</code>.</li>
+        </ul>
+      </div>
+    </details>
   </div>
 </div>
 <div class="card">

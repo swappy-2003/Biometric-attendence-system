@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Bulk variable pay · {{ run.month|date:"F Y" }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Bulk variable pay · {{ run.month|date:"F Y" }}</h1>
+    <div class="text-secondary">Edit directly in the searchable grid below, or import via Excel / CSV for {{ count }} employee{{ count|pluralize }}.</div>
+  </div>
+  <div class="actions">
+    <a class="btn btn-light" href="{% url 'payroll:run_detail' run.pk %}">Back to payroll run</a>
+    <a class="btn btn-outline-primary" href="?template=xlsx"><i class="bi bi-download me-1"></i>Download pre-filled Excel</a>
+  </div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>Two ways to update:</strong>
+    <strong>(A) Grid view below:</strong> search employees, edit any value (the row automatically selects itself), and click <strong>Save &amp; recalculate selected</strong>.
+    <strong>(B) Excel / CSV:</strong> click <strong>Download pre-filled Excel</strong>, edit in Excel, and upload below.
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-upload me-1"></i>Option B: Upload adjustments sheet (.xlsx / .csv)</div>
+      <div class="card-body">
+        <form method="post" enctype="multipart/form-data">{% csrf_token %}
+          <div class="input-group">
+            <input type="file" name="file" id="bulkAdjFile" class="form-control" accept=".xlsx,.csv" required>
+            <button type="submit" class="btn btn-primary"><i class="bi bi-check2-all me-1"></i>Import &amp; recalculate</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-book me-1"></i>Column guide</div>
+      <div class="card-body small text-secondary py-2">
+        <ul class="ps-3 mb-0">
+          <li><strong>Manual OT Pay:</strong> Blank = auto OT, <code>0</code> = no OT, or approved OT amount.</li>
+          <li><strong>Bonus / Arrears / Other Ded.:</strong> Positive amounts (<code>0</code> = none).</li>
+          <li><strong>Leave Encashed:</strong> Unused leave days encashed in this run.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<form method="post" id="gridAdjustForm">{% csrf_token %}
+  <input type="hidden" name="action" value="grid_save">
+  <div class="card">
+    <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
+      <div class="d-flex align-items-center gap-2">
+        <span class="fw-semibold"><i class="bi bi-table me-1"></i>Option A: Inline grid view</span>
+        <span class="badge bg-soft-primary" id="gridSelectedCount">0 selected</span>
+      </div>
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        <input type="search" id="gridSearch" class="form-control form-control-sm" placeholder="Search name, ID, department…" style="width:220px" autocomplete="off">
+        <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-check2-all me-1"></i>Save &amp; recalculate selected</button>
+      </div>
+    </div>
+    <div class="table-responsive" style="max-height:520px;overflow-y:auto">
+      <table class="table table-sm table-hover align-middle mb-0" id="gridTable">
+        <thead class="table-light" style="position:sticky;top:0;z-index:2">
+          <tr>
+            <th style="width:32px"><input type="checkbox" class="form-check-input" id="gridSelectAll" title="Select all visible"></th>
+            <th>Employee</th>
+            <th style="width:120px">Manual OT</th>
+            <th style="width:110px">Bonus</th>
+            <th style="width:110px">Arrears</th>
+            <th style="width:110px">Other Ded.</th>
+            <th style="width:100px">Encashed</th>
+            <th class="text-center" style="width:60px">Hold</th>
+            <th style="min-width:150px">Remarks</th>
+            <th class="text-end">Current Net</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for p in payslips %}
+          <tr class="grid-row" data-search="{{ p.employee.name|lower }} {{ p.employee.device_user_id|lower }} {{ p.employee.department.name|default:''|lower }}">
+            <td><input type="checkbox" class="form-check-input grid-chk" name="selected_ids" value="{{ p.pk }}"></td>
+            <td class="text-nowrap">
+              <div class="fw-semibold">{{ p.employee.name }}</div>
+              <div class="small text-secondary mono">ID {{ p.employee.device_user_id }}{% if p.employee.department %} · {{ p.employee.department }}{% endif %}</div>
+            </td>
+            <td><input type="number" step="0.01" min="0" name="ot_{{ p.pk }}" value="{% if p.overtime_pay_override is not None %}{{ p.overtime_pay_override }}{% endif %}" placeholder="Auto ({{ p.overtime_pay }})" class="form-control form-control-sm grid-input"></td>
+            <td><input type="number" step="0.01" min="0" name="bonus_{{ p.pk }}" value="{{ p.bonus }}" class="form-control form-control-sm grid-input"></td>
+            <td><input type="number" step="0.01" min="0" name="arrears_{{ p.pk }}" value="{{ p.arrears }}" class="form-control form-control-sm grid-input"></td>
+            <td><input type="number" step="0.01" min="0" name="other_ded_{{ p.pk }}" value="{{ p.other_deduction }}" class="form-control form-control-sm grid-input"></td>
+            <td><input type="number" step="0.5" min="0" name="le_{{ p.pk }}" value="{{ p.leave_encashed_days }}" class="form-control form-control-sm grid-input"></td>
+            <td class="text-center"><input type="checkbox" class="form-check-input grid-input" name="hold_{{ p.pk }}" value="1" {% if p.is_on_hold %}checked{% endif %}></td>
+            <td><input type="text" name="remarks_{{ p.pk }}" value="{{ p.remarks }}" maxlength="250" class="form-control form-control-sm grid-input" placeholder="Optional note"></td>
+            <td class="text-end fw-semibold text-nowrap">₹{{ p.net_pay|floatformat:2|intcomma }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="card-footer bg-light d-flex justify-content-between align-items-center py-2">
+      <span class="small text-secondary">Tip: Editing any cell automatically ticks that row for saving.</span>
+      <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-check2-all me-1"></i>Save &amp; recalculate selected</button>
+    </div>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var search = document.getElementById("gridSearch");
+  var selectAll = document.getElementById("gridSelectAll");
+  var countEl = document.getElementById("gridSelectedCount");
+  var rows = Array.prototype.slice.call(document.querySelectorAll("#gridTable tbody .grid-row"));
+
+  function updateCount() {
+    var n = document.querySelectorAll("#gridTable tbody .grid-chk:checked").length;
+    if (countEl) countEl.textContent = n + " selected";
+  }
+
+  if (search) {
+    search.addEventListener("input", function () {
+      var q = search.value.trim().toLowerCase();
+      rows.forEach(function (r) {
+        var hay = r.getAttribute("data-search") || "";
+        r.classList.toggle("d-none", !!q && hay.indexOf(q) === -1);
+      });
+    });
+  }
+
+  if (selectAll) {
+    selectAll.addEventListener("change", function () {
+      rows.forEach(function (r) {
+        if (!r.classList.contains("d-none")) {
+          var cb = r.querySelector(".grid-chk");
+          if (cb) cb.checked = selectAll.checked;
+        }
+      });
+      updateCount();
+    });
+  }
+
+  rows.forEach(function (r) {
+    var cb = r.querySelector(".grid-chk");
+    if (cb) cb.addEventListener("change", updateCount);
+    r.querySelectorAll(".grid-input").forEach(function (inp) {
+      inp.addEventListener("input", function () { if (cb && !cb.checked) { cb.checked = true; updateCount(); } });
+      inp.addEventListener("change", function () { if (cb && !cb.checked) { cb.checked = true; updateCount(); } });
+    });
+  });
+})();
+</script>
+{% endblock %}

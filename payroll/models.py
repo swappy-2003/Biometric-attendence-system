@@ -14,11 +14,13 @@ class SalaryComponent(models.Model):
     CALC_PCT_BASIC = "pct_basic"
     CALC_PCT_GROSS = "pct_gross"
     CALC_PCT_CUSTOM = "pct_custom"
+    CALC_PT_MH = "pt_mh"
     CALC_CHOICES = [
         (CALC_FIXED, "Fixed amount"),
         (CALC_PCT_BASIC, "% of Basic"),
         (CALC_PCT_GROSS, "% of Gross"),
         (CALC_PCT_CUSTOM, "% of custom formula (e.g. BASIC + DA + HRA)"),
+        (CALC_PT_MH, "PT Slab (0 / 175 / 200; Female <= 25,000 exempt)"),
     ]
 
     name = models.CharField(max_length=80, unique=True)
@@ -188,6 +190,11 @@ class Payslip(models.Model):
 
     line_items = models.JSONField(default=list)
     remarks = models.CharField(max_length=250, blank=True)
+    is_on_hold = models.BooleanField(
+        "Hold salary", default=False,
+        help_text="Exclude this payslip from Bank Transfer Excel until released.",
+    )
+    hold_reason = models.CharField("Hold reason", max_length=200, blank=True)
 
     class Meta:
         unique_together = [("run", "employee")]
@@ -325,3 +332,24 @@ class ComponentRule(models.Model):
         if self.condition_type == self.COND_LATE_GT:
             return ctx["late_count"] > self.threshold
         return False
+
+
+class SalaryRevision(models.Model):
+    """Audit trail of employee salary structure & basic pay revisions."""
+
+    employee = models.ForeignKey("employees.Employee", on_delete=models.CASCADE, related_name="salary_revisions")
+    structure = models.ForeignKey(SalaryStructure, on_delete=models.PROTECT)
+    old_basic = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    new_basic = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    effective_from = models.DateField(default=timezone.localdate)
+    reason = models.CharField(max_length=200, blank=True)
+    revised_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-effective_from", "-id"]
+
+    def __str__(self):
+        return f"{self.employee.name} ({self.effective_from})"

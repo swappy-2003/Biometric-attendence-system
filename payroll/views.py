@@ -21,11 +21,11 @@ from core.models import ActivityLog
 from employees.models import Employee
 
 from .engine import (calculate_payslip_data, generate_payroll_for_run,
-                     seed_default_components, seed_hospital_payslip_preset)
+                     seed_default_components, seed_hospital_payslip_preset, seed_paycalc_preset)
 from .forms import (EmployeeLoanForm, EmployeeSalaryForm, ExpenseClaimForm,
                     PayslipAdjustForm, SalaryComponentForm, SalaryStructureForm)
-from .models import (EmployeeLoan, EmployeeSalary, ExpenseClaim, PayrollRun, Payslip,
-                     SalaryComponent, SalaryStructure, SalaryStructureItem)
+from .models import (ComponentRule, EmployeeLoan, EmployeeSalary, ExpenseClaim, PayrollRun, Payslip,
+                     SalaryComponent, SalaryRevision, SalaryStructure, SalaryStructureItem)
 from .payslip_pdf import amount_in_words, build_payslip_pdf_bytes, payslip_pdf_response, rounded_rupees
 
 
@@ -101,7 +101,7 @@ def run_detail(request, pk):
                 p.employee.device_user_id, p.employee.name, p.employee.bank_name,
                 p.employee.bank_account_number, p.employee.bank_ifsc, float(p.net_pay),
             ]
-            for p in payslips
+            for p in payslips if not p.is_on_hold
         ]
         return xlsx_response(
             f"bank_transfer_{run.month:%Y_%m}", "Bank Transfer", headers, rows,
@@ -210,6 +210,30 @@ def run_detail(request, pk):
                 col_widths={2: 24, 3: 18, 4: 14},
             )
 
+    dept_map = {}
+    for p in payslips:
+        dname = p.employee.department.name if p.employee.department_id else "Unassigned"
+        d = dept_map.setdefault(dname, {
+            "name": dname, "count": 0, "gross": Decimal("0.00"),
+            "deductions": Decimal("0.00"), "net": Decimal("0.00"), "hold_count": 0,
+        })
+        d["count"] += 1
+        d["gross"] += p.gross_earnings
+        d["deductions"] += p.total_deductions
+        d["net"] += p.net_pay
+        if p.is_on_hold:
+            d["hold_count"] += 1
+    dept_summary = sorted(dept_map.values(), key=lambda x: x["name"])
+
+    if export == "dept_xlsx":
+        return xlsx_response(
+            f"dept_summary_{run.month:%Y_%m}", "Department Summary",
+            ["Department", "Employees", "On Hold", "Gross Earnings", "Deductions", "Net Pay"],
+            [[d["name"], d["count"], d["hold_count"], float(d["gross"]), float(d["deductions"]), float(d["net"])] for d in dept_summary],
+            title=f"Department Payroll Summary - {run.month:%B %Y}",
+            col_widths={1: 24, 4: 16, 5: 16, 6: 16},
+        )
+
     prev_run = PayrollRun.objects.filter(month__lt=run.month).order_by("-month").first()
     prev_net = (
         dict(prev_run.payslips.values_list("employee_id", "net_pay"))
@@ -220,14 +244,17 @@ def run_detail(request, pk):
         p.prev_net = pn
         p.net_diff = (p.net_pay - pn) if pn is not None else None
 
+    hold_count = sum(1 for p in payslips if p.is_on_hold)
     totals = {
         "count": len(payslips),
+        "hold_count": hold_count,
         "gross": sum((p.gross_earnings for p in payslips), Decimal("0.00")),
         "deductions": sum((p.total_deductions for p in payslips), Decimal("0.00")),
         "net": sum((p.net_pay for p in payslips), Decimal("0.00")),
     }
     return render(request, "payroll/run_detail.html", {
         "run": run, "payslips": payslips, "totals": totals, "prev_run": prev_run,
+        "dept_summary": dept_summary,
     })
 
 
@@ -274,6 +301,153 @@ def run_action(request, pk):
             ActivityLog.log(request, "Payroll marked paid", f"{run.month:%B %Y}")
             messages.success(request, f"Payroll for {run.month:%B %Y} marked as paid.")
     return redirect("payroll:run_detail", pk=run.pk)
+
+
+@staff_required
+@require_POST
+def payslip_toggle_hold(request, pk):
+    payslip = get_object_or_404(Payslip.objects.select_related("run", "employee"), pk=pk)
+    if not payslip.run.is_editable:
+        messages.error(request, "Cannot change hold status on a locked or paid payslip.")
+        return redirect("payroll:run_detail", pk=payslip.run_id)
+    payslip.is_on_hold = not payslip.is_on_hold
+    if payslip.is_on_hold:
+        payslip.hold_reason = (request.POST.get("hold_reason") or "Held by HR/Payroll").strip()[:200]
+    else:
+        payslip.hold_reason = ""
+    payslip.save(update_fields=["is_on_hold", "hold_reason"])
+    state_lbl = "placed on hold" if payslip.is_on_hold else "released from hold"
+    ActivityLog.log(request, f"Payslip {state_lbl}", payslip.employee, f"{payslip.run.month:%b %Y}")
+    messages.success(request, f"{payslip.employee.name}'s payslip {state_lbl}.")
+    return redirect("payroll:run_detail", pk=payslip.run_id)
+
+
+@staff_required
+def run_bulk_adjust(request, pk):
+    run = get_object_or_404(PayrollRun, pk=pk)
+    if not run.is_editable:
+        messages.error(request, "Cannot bulk-adjust a locked or paid payroll run.")
+        return redirect("payroll:run_detail", pk=run.pk)
+    payslips = list(run.payslips.select_related("employee", "employee__department").order_by("employee__name"))
+    if request.GET.get("template") == "xlsx":
+        rows = [
+            [
+                p.employee.device_user_id, p.employee.name,
+                float(p.overtime_pay_override) if p.overtime_pay_override is not None else "",
+                float(p.bonus), float(p.arrears), float(p.other_deduction),
+                float(p.leave_encashed_days), p.remarks,
+            ]
+            for p in payslips
+        ]
+        return xlsx_response(
+            f"bulk_adjust_{run.month:%Y_%m}", "Adjustments",
+            ["Employee ID", "Name", "Manual OT Pay", "Bonus", "Arrears", "Other Deduction", "Leave Encashed Days", "Remarks"],
+            rows,
+            title=f"Bulk Variable Pay Adjustments - {run.month:%B %Y}",
+            col_widths={1: 14, 2: 24, 3: 15, 4: 12, 5: 12, 6: 16, 7: 18, 8: 26},
+        )
+    if request.method == "POST":
+        def _dec(val, default=Decimal("0.00")):
+            s = str(val if val is not None else "").strip()
+            if not s:
+                return default
+            try:
+                return Decimal(s)
+            except Exception:
+                return default
+
+        first = run.month.replace(day=1)
+        last_day = calendar.monthrange(first.year, first.month)[1]
+        last = first.replace(day=last_day)
+        att_all = compute_attendance([p.employee for p in payslips], first, last, today=last)
+
+        def _recalc_and_save(ps):
+            assignment = getattr(ps.employee, "salary_profile", None)
+            if assignment:
+                recs = [att_all[ps.employee_id][first + dt.timedelta(days=i)] for i in range(last_day)]
+                data = calculate_payslip_data(
+                    assignment, recs, last_day,
+                    bonus=ps.bonus, other_deduction=ps.other_deduction,
+                    arrears=ps.arrears, run_month=first,
+                    overtime_pay_override=ps.overtime_pay_override,
+                    leave_encashed_days=ps.leave_encashed_days,
+                )
+                for k, v in data.items():
+                    setattr(ps, k, v)
+            ps.save()
+
+        if request.POST.get("action") == "grid_save":
+            selected_ids = {int(x) for x in request.POST.getlist("selected_ids") if x.isdigit()}
+            if not selected_ids:
+                messages.warning(request, "Select or edit at least one employee row to save.")
+                return redirect("payroll:run_bulk_adjust", pk=run.pk)
+            updated = 0
+            for ps in payslips:
+                if ps.pk not in selected_ids:
+                    continue
+                ot_raw = (request.POST.get(f"ot_{ps.pk}") or "").strip()
+                ps.overtime_pay_override = max(Decimal("0.00"), _dec(ot_raw, Decimal("0.00"))) if ot_raw else None
+                ps.bonus = max(Decimal("0.00"), _dec(request.POST.get(f"bonus_{ps.pk}")))
+                ps.arrears = max(Decimal("0.00"), _dec(request.POST.get(f"arrears_{ps.pk}")))
+                ps.other_deduction = max(Decimal("0.00"), _dec(request.POST.get(f"other_ded_{ps.pk}")))
+                ps.leave_encashed_days = max(Decimal("0.0"), _dec(request.POST.get(f"le_{ps.pk}"), Decimal("0.0")))
+                ps.is_on_hold = bool(request.POST.get(f"hold_{ps.pk}"))
+                if not ps.is_on_hold:
+                    ps.hold_reason = ""
+                ps.remarks = (request.POST.get(f"remarks_{ps.pk}") or "").strip()[:250]
+                _recalc_and_save(ps)
+                updated += 1
+            ActivityLog.log(request, "Bulk grid adjusted", f"{run.month:%B %Y}", f"{updated} payslip(s)")
+            messages.success(request, f"Saved and recalculated {updated} selected payslip(s).")
+            return redirect("payroll:run_bulk_adjust", pk=run.pk)
+
+        f = request.FILES.get("file")
+        if not f:
+            messages.error(request, "Choose an Excel (.xlsx) or CSV file to upload.")
+            return redirect("payroll:run_bulk_adjust", pk=run.pk)
+        raw_rows = []
+        fname = (f.name or "").lower()
+        try:
+            if fname.endswith(".csv"):
+                import csv
+                text = f.read().decode("utf-8-sig", errors="replace").splitlines()
+                raw_rows = list(csv.reader(text))
+            else:
+                from openpyxl import load_workbook
+                wb = load_workbook(f, data_only=True)
+                ws = wb.active
+                raw_rows = [list(r) for r in ws.iter_rows(values_only=True)]
+        except Exception as exc:
+            messages.error(request, f"Could not read file: {exc}")
+            return redirect("payroll:run_bulk_adjust", pk=run.pk)
+
+        hdr_idx = next((i for i, r in enumerate(raw_rows) if r and str(r[0] or "").strip().lower() == "employee id"), None)
+        if hdr_idx is None:
+            messages.error(request, "Invalid file: missing 'Employee ID' header column.")
+            return redirect("payroll:run_bulk_adjust", pk=run.pk)
+
+        by_emp_id = {p.employee.device_user_id: p for p in payslips}
+        updated = 0
+        for r in raw_rows[hdr_idx + 1:]:
+            if not r or not str(r[0] or "").strip():
+                continue
+            ps = by_emp_id.get(str(r[0]).strip())
+            if not ps:
+                continue
+            ot_raw = str(r[2] if len(r) > 2 and r[2] is not None else "").strip()
+            ps.overtime_pay_override = max(Decimal("0.00"), _dec(ot_raw, Decimal("0.00"))) if ot_raw else None
+            ps.bonus = max(Decimal("0.00"), _dec(r[3] if len(r) > 3 else None))
+            ps.arrears = max(Decimal("0.00"), _dec(r[4] if len(r) > 4 else None))
+            ps.other_deduction = max(Decimal("0.00"), _dec(r[5] if len(r) > 5 else None))
+            ps.leave_encashed_days = max(Decimal("0.0"), _dec(r[6] if len(r) > 6 else None, Decimal("0.0")))
+            if len(r) > 7 and r[7] is not None:
+                ps.remarks = str(r[7]).strip()[:250]
+            _recalc_and_save(ps)
+            updated += 1
+        ActivityLog.log(request, "Bulk payroll adjusted", f"{run.month:%B %Y}", f"{updated} payslip(s)")
+        messages.success(request, f"Updated and recalculated {updated} payslip(s).")
+        return redirect("payroll:run_detail", pk=run.pk)
+    return render(request, "payroll/run_bulk_adjust.html", {"run": run, "count": len(payslips), "payslips": payslips})
 
 
 @staff_required
@@ -562,6 +736,10 @@ def salary_list(request):
                 )
                 if was_created:
                     created += 1
+                    SalaryRevision.objects.create(
+                        employee=emp, structure=structure, old_basic=None, new_basic=None,
+                        effective_from=eff_date, reason="Bulk structure assignment", revised_by=request.user,
+                    )
             ActivityLog.log(request, "Bulk salary assigned", f"{created} staff -> {structure.name}")
             messages.success(request, f"Assigned {structure.name} to {created} employee(s).")
             return redirect("payroll:salary_list")
@@ -581,7 +759,15 @@ def salary_list(request):
                         basic_item = prof.structure.items.filter(component__code="BASIC").first()
                         base = basic_item.amount if basic_item else Decimal("0")
                     new_basic = (base * (Decimal("1") + val / Decimal("100"))) if mode == "pct" else (base + val)
-                    prof.basic_override = max(Decimal("0.00"), new_basic.quantize(Decimal("0.01")))
+                    new_basic_q = max(Decimal("0.00"), new_basic.quantize(Decimal("0.01")))
+                    SalaryRevision.objects.create(
+                        employee=prof.employee, structure=prof.structure,
+                        old_basic=base, new_basic=new_basic_q,
+                        effective_from=eff_date,
+                        reason=f"Bulk revision ({val}%)" if mode == "pct" else f"Bulk revision (+{val})",
+                        revised_by=request.user,
+                    )
+                    prof.basic_override = new_basic_q
                     prof.effective_from = eff_date
                     prof.save(update_fields=["basic_override", "effective_from", "updated_at"])
                     updated += 1
@@ -603,25 +789,38 @@ def salary_list(request):
         .order_by("name")
     )
     structures = SalaryStructure.objects.filter(is_active=True).order_by("name")
+    recent_revisions = SalaryRevision.objects.select_related("employee", "structure", "revised_by")[:15]
     return render(request, "payroll/salary_list.html", {
         "assignments": assignments, "unassigned": unassigned,
         "structures": structures, "today_iso": timezone.localdate().isoformat(),
+        "recent_revisions": recent_revisions,
     })
 
 
 @staff_required
 def salary_assign(request, pk=None):
     instance = get_object_or_404(EmployeeSalary, pk=pk) if pk else None
+    old_basic = instance.basic_override if instance else None
+    old_struct_id = instance.structure_id if instance else None
     initial = {}
     if not instance and request.GET.get("employee"):
         initial["employee"] = request.GET["employee"]
     form = EmployeeSalaryForm(request.POST or None, instance=instance, initial=initial)
     if request.method == "POST" and form.is_valid():
         obj = form.save()
+        if not instance or obj.basic_override != old_basic or obj.structure_id != old_struct_id:
+            SalaryRevision.objects.create(
+                employee=obj.employee, structure=obj.structure,
+                old_basic=old_basic, new_basic=obj.basic_override,
+                effective_from=obj.effective_from,
+                reason="Initial assignment" if not instance else "Salary / structure updated",
+                revised_by=request.user,
+            )
         ActivityLog.log(request, "Employee salary updated", obj.employee, obj.structure.name)
         messages.success(request, f"Saved salary assignment for {obj.employee.name}.")
         return redirect("payroll:salary_list")
-    return render(request, "payroll/salary_form.html", {"form": form, "obj": instance})
+    revisions = instance.employee.salary_revisions.select_related("structure", "revised_by")[:10] if instance else []
+    return render(request, "payroll/salary_form.html", {"form": form, "obj": instance, "revisions": revisions})
 
 
 # ---------------------------------------------------------------- structures & components
@@ -669,6 +868,10 @@ def structure_form(request, pk=None):
 @staff_required
 def component_list(request):
     if request.method == "POST":
+        if request.POST.get("seed") == "paycalc":
+            n = seed_paycalc_preset()
+            messages.success(request, f"Loaded PAYCALC.PRG preset ({n} new component(s), 3 structures, and Extra Allowance rules).")
+            return redirect("payroll:component_list")
         if request.POST.get("seed") == "hospital":
             n = seed_hospital_payslip_preset()
             messages.success(request, f"Added {n} hospital payslip component(s) and CL/SL/PL/ML leave types.")
@@ -804,3 +1007,45 @@ def rule_delete(request, pk):
     ActivityLog.log(request, "Component rule deleted", name)
     messages.success(request, f"Deleted rule '{name}'.")
     return redirect("payroll:rule_list")
+
+
+@staff_required
+def fnf_list(request):
+    from employees.models import CompanyAsset
+    exiting = list(
+        Employee.objects.filter(exit_date__isnull=False)
+        .select_related("department", "designation")
+        .order_by("-exit_date", "name")
+    )
+    rows = []
+    for emp in exiting:
+        unreturned = emp.assets.filter(status=CompanyAsset.STATUS_ASSIGNED).count()
+        loan_bal = sum((l.remaining_amount for l in emp.loans.filter(status=EmployeeLoan.STATUS_ACTIVE, remaining_amount__gt=0)), Decimal("0.00"))
+        latest_ps = emp.payslips.select_related("run").order_by("-run__month").first()
+        latest_net = latest_ps.net_pay if latest_ps else Decimal("0.00")
+        est_fnf = latest_net - loan_bal
+        rows.append({
+            "employee": emp,
+            "unreturned_assets": unreturned,
+            "loan_balance": loan_bal,
+            "latest_payslip": latest_ps,
+            "latest_net": latest_net,
+            "est_fnf": est_fnf,
+        })
+    if request.GET.get("export") == "xlsx":
+        return xlsx_response(
+            "fnf_settlements", "F&F Settlements",
+            ["Employee ID", "Name", "Department", "Exit Date", "Latest Net Pay", "Open Loan Balance", "Est. Net F&F", "Unreturned Assets"],
+            [
+                [
+                    r["employee"].device_user_id, r["employee"].name,
+                    r["employee"].department.name if r["employee"].department_id else "",
+                    r["employee"].exit_date, float(r["latest_net"]), float(r["loan_balance"]),
+                    float(r["est_fnf"]), r["unreturned_assets"],
+                ]
+                for r in rows
+            ],
+            title="Full & Final (F&F) Settlement Summary",
+            col_widths={2: 24, 3: 18, 4: 14, 5: 16, 6: 18, 7: 16, 8: 16},
+        )
+    return render(request, "payroll/fnf_list.html", {"rows": rows})

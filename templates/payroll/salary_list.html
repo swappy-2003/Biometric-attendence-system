@@ -183,6 +183,32 @@
 </div>
 {% endif %}
 
+{% if recent_revisions %}
+<div class="card mt-3">
+  <div class="card-header d-flex align-items-center">
+    <i class="bi bi-clock-history me-1"></i>Recent salary revisions
+    <span class="ms-auto small text-secondary">Audit trail of structure &amp; Basic pay changes</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm mb-0">
+      <thead><tr><th>Employee</th><th>Structure</th><th class="text-end">Old Basic</th><th class="text-end">New Basic</th><th>Effective</th><th>Reason</th></tr></thead>
+      <tbody>
+        {% for rev in recent_revisions %}
+        <tr>
+          <td><a class="fw-semibold" href="{{ rev.employee.get_absolute_url }}">{{ rev.employee.name }}</a></td>
+          <td class="small">{{ rev.structure.name }}</td>
+          <td class="text-end mono small">{% if rev.old_basic is not None %}₹{{ rev.old_basic|floatformat:2|intcomma }}{% else %}—{% endif %}</td>
+          <td class="text-end mono small fw-semibold">{% if rev.new_basic is not None %}₹{{ rev.new_basic|floatformat:2|intcomma }}{% else %}Default{% endif %}</td>
+          <td class="small">{{ rev.effective_from|date:"d M Y" }}</td>
+          <td class="small text-secondary">{{ rev.reason|default:"—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
 <script>
 (function () {
   function bindFilter(opts) {

@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Full &amp; Final (F&amp;F) Settlement{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Full &amp; Final (F&amp;F) Settlement</h1>
+    <div class="text-secondary">Track final pay, open loan recovery, and unreturned assets for employees with an exit date.</div>
+  </div>
+  <div class="actions">
+    <a class="btn btn-light" href="?export=xlsx"><i class="bi bi-file-earmark-excel me-1"></i>Export Excel</a>
+  </div>
+</div>
+
+<div class="alert alert-info small d-flex gap-2 mb-3">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div>
+    <strong>How it works:</strong> Any employee with an <strong>Exit / leaving date</strong> appears here automatically. <strong>Est. Net F&amp;F</strong> = Latest Payslip Net Pay − Open Loan Balance. Check <strong>Unreturned Assets</strong> before releasing final settlement.
+  </div>
+</div>
+
+<div class="card"><div class="table-responsive">
+<table class="table table-hover align-middle mb-0">
+  <thead>
+    <tr>
+      <th>Employee</th>
+      <th>Department</th>
+      <th>Exit date</th>
+      <th class="text-end">Latest net pay</th>
+      <th class="text-end">Open loans</th>
+      <th class="text-end">Est. Net F&amp;F</th>
+      <th class="text-center">Assets</th>
+      <th class="text-end">Action</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td>
+        <a class="fw-semibold" href="{{ r.employee.get_absolute_url }}">{{ r.employee.name }}</a>
+        <div class="small text-secondary mono">ID {{ r.employee.device_user_id }}</div>
+      </td>
+      <td class="small">{{ r.employee.department|default:"—" }}</td>
+      <td class="small text-nowrap">{{ r.employee.exit_date|date:"d M Y" }}</td>
+      <td class="text-end">
+        {% if r.latest_payslip %}
+          <a href="{% url 'payroll:payslip_detail' r.latest_payslip.pk %}">₹{{ r.latest_net|floatformat:2|intcomma }}</a>
+          <div class="small text-secondary">{{ r.latest_payslip.run.month|date:"M Y" }}</div>
+        {% else %}—{% endif %}
+      </td>
+      <td class="text-end {% if r.loan_balance %}text-danger fw-semibold{% endif %}">₹{{ r.loan_balance|floatformat:2|intcomma }}</td>
+      <td class="text-end fw-bold {% if r.est_fnf < 0 %}text-danger{% else %}text-success{% endif %}">₹{{ r.est_fnf|floatformat:2|intcomma }}</td>
+      <td class="text-center">
+        {% if r.unreturned_assets %}
+          <span class="badge bg-soft-danger">{{ r.unreturned_assets }} unreturned</span>
+        {% else %}
+          <span class="badge bg-soft-success">Cleared</span>
+        {% endif %}
+      </td>
+      <td class="text-end text-nowrap">
+        <a class="btn btn-sm btn-outline-primary" href="{{ r.employee.get_absolute_url }}">View clearance</a>
+      </td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="8"><div class="empty-state">No exiting employees found (set an <strong>Exit / leaving date</strong> on an employee to track F&amp;F here).</div></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div></div>
+{% endblock %}

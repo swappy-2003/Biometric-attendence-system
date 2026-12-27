@@ -67,7 +67,10 @@ class EmployeeSalaryForm(BootstrapMixin, forms.ModelForm):
 class PayslipAdjustForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Payslip
-        fields = ["overtime_pay_override", "bonus", "arrears", "other_deduction", "leave_encashed_days", "remarks"]
+        fields = [
+            "overtime_pay_override", "bonus", "arrears", "other_deduction",
+            "leave_encashed_days", "is_on_hold", "hold_reason", "remarks",
+        ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

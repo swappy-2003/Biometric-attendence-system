@@ -9,7 +9,8 @@ from django.db.models import Q
 from attendance.engine import compute_attendance
 from employees.models import Employee, EmployeeSuspension
 
-from .models import ComponentRule, EmployeeLoan, EmployeeSalary, ExpenseClaim, Payslip, SalaryComponent
+from .models import (ComponentRule, EmployeeLoan, EmployeeSalary, ExpenseClaim, Payslip,
+                     SalaryComponent, SalaryStructure, SalaryStructureItem)
 
 TWO_DP = Decimal("0.01")
 ONE_DP = Decimal("0.1")
@@ -134,6 +135,94 @@ def seed_hospital_payslip_preset():
         )
         if was_created:
             created += 1
+    return created
+
+
+def seed_paycalc_preset():
+    """Seed components, 3 salary structures (<259, 259-4999, 5000+), and Extra Allowance rules from PAYCALC.PRG."""
+    comp_defs = [
+        ("BASIC", "BASIC", SalaryComponent.KIND_EARNING, SalaryComponent.CALC_FIXED, Decimal("15000.00"), True, 10, ""),
+        ("DA", "D.A.", SalaryComponent.KIND_EARNING, SalaryComponent.CALC_FIXED, Decimal("1020.00"), True, 20, ""),
+        ("SP_DA", "SP. DA", SalaryComponent.KIND_EARNING, SalaryComponent.CALC_PCT_BASIC, Decimal("18.00"), False, 30, ""),
+        ("HRA", "HOUSE RENT", SalaryComponent.KIND_EARNING, SalaryComponent.CALC_PCT_CUSTOM, Decimal("28.00"), False, 40, "BASIC + DA + SP_DA"),
+        ("WASH_ALL", "WASHING ALLOW", SalaryComponent.KIND_EARNING, SalaryComponent.CALC_FIXED, Decimal("0.00"), True, 50, ""),
+        ("SP_ALL", "SPECIAL ALLOW", SalaryComponent.KIND_EARNING, SalaryComponent.CALC_FIXED, Decimal("0.00"), True, 60, ""),
+        ("TEA_A", "TEA ALLOW", SalaryComponent.KIND_EARNING, SalaryComponent.CALC_FIXED, Decimal("0.00"), True, 70, ""),
+        ("TRA_ALL", "TRAVELLING ALL", SalaryComponent.KIND_EARNING, SalaryComponent.CALC_FIXED, Decimal("0.00"), True, 80, ""),
+        ("MEDI_A", "MEDICAL ALLOW", SalaryComponent.KIND_EARNING, SalaryComponent.CALC_FIXED, Decimal("0.00"), True, 90, ""),
+        ("NIGHTS", "NIGHTS", SalaryComponent.KIND_EARNING, SalaryComponent.CALC_FIXED, Decimal("0.00"), False, 100, ""),
+        ("EXTRA_ALLOW", "EXTRA ALLOW", SalaryComponent.KIND_EARNING, SalaryComponent.CALC_FIXED, Decimal("500.00"), False, 110, ""),
+        ("PF", "PROV. FUND", SalaryComponent.KIND_DEDUCTION, SalaryComponent.CALC_PCT_CUSTOM, Decimal("12.00"), False, 120, "BASIC + DA + SP_DA"),
+        ("PT", "PROF. TAX", SalaryComponent.KIND_DEDUCTION, SalaryComponent.CALC_PT_MH, Decimal("200.00"), False, 130, ""),
+        ("ADV", "ADVANCE", SalaryComponent.KIND_DEDUCTION, SalaryComponent.CALC_FIXED, Decimal("0.00"), False, 140, ""),
+        ("INST", "INSTALLMENT", SalaryComponent.KIND_DEDUCTION, SalaryComponent.CALC_FIXED, Decimal("0.00"), False, 150, ""),
+        ("LIC", "LIC PREMIUM", SalaryComponent.KIND_DEDUCTION, SalaryComponent.CALC_FIXED, Decimal("0.00"), False, 160, ""),
+        ("MEDICINE", "MEDICINE", SalaryComponent.KIND_DEDUCTION, SalaryComponent.CALC_FIXED, Decimal("0.00"), False, 170, ""),
+        ("INST_B", "INSTALLMENT B", SalaryComponent.KIND_DEDUCTION, SalaryComponent.CALC_FIXED, Decimal("0.00"), False, 180, ""),
+    ]
+    comps = {}
+    created = 0
+    for code, name, kind, calc_type, amt, pro_rata, order, formula in comp_defs:
+        c = SalaryComponent.objects.filter(Q(code=code) | Q(name=name)).first()
+        was_new = c is None
+        if was_new:
+            c = SalaryComponent.objects.create(
+                code=code, name=name, kind=kind, calc_type=calc_type,
+                default_amount=amt, is_pro_rata=pro_rata, sort_order=order, formula=formula,
+            )
+        elif code in ("DA", "SP_DA", "HRA", "PF", "PT", "EXTRA_ALLOW"):
+            c.calc_type = calc_type
+            c.default_amount = amt
+            c.is_pro_rata = pro_rata
+            c.formula = formula
+            c.save(update_fields=["calc_type", "default_amount", "is_pro_rata", "formula"])
+        comps[code] = c
+        if was_new:
+            created += 1
+
+    # 3 structures matching PAYCALC.PRG tiers
+    perm_low, _ = SalaryStructure.objects.get_or_create(
+        name="PAYCALC Permanent (< 259)",
+        defaults={"description": "Regular staff ID < 259 (Extra Allow 500, DA, SP_DA 18%, HRA 28%, PF 12%, PT)"},
+    )
+    perm_mid, _ = SalaryStructure.objects.get_or_create(
+        name="PAYCALC Permanent (259-4999)",
+        defaults={"description": "Regular staff ID 259-4999 (Extra Allow 400, DA, SP_DA 18%, HRA 28%, PF 12%, PT)"},
+    )
+    temp_high, _ = SalaryStructure.objects.get_or_create(
+        name="PAYCALC Staff (5000+)",
+        defaults={"description": "Staff ID >= 5000 (no DA, SP_DA, HRA, PF, or Extra Allow)"},
+    )
+
+    perm_codes = [
+        "BASIC", "DA", "SP_DA", "HRA", "WASH_ALL", "SP_ALL", "TEA_A", "TRA_ALL", "MEDI_A",
+        "NIGHTS", "EXTRA_ALLOW", "PF", "PT", "ADV", "INST", "LIC", "MEDICINE", "INST_B",
+    ]
+    for struct, extra_amt in ((perm_low, Decimal("500.00")), (perm_mid, Decimal("400.00"))):
+        for code in perm_codes:
+            amt = extra_amt if code == "EXTRA_ALLOW" else comps[code].default_amount
+            SalaryStructureItem.objects.get_or_create(structure=struct, component=comps[code], defaults={"amount": amt})
+
+    high_codes = [
+        "BASIC", "WASH_ALL", "SP_ALL", "TEA_A", "TRA_ALL", "MEDI_A",
+        "NIGHTS", "PT", "ADV", "INST", "LIC", "MEDICINE", "INST_B",
+    ]
+    for code in high_codes:
+        SalaryStructureItem.objects.get_or_create(
+            structure=temp_high, component=comps[code], defaults={"amount": comps[code].default_amount}
+        )
+
+    # Extra Allowance rules
+    extra_c = comps["EXTRA_ALLOW"]
+    for r_name, cond, thresh in (
+        ("No Extra Allowance if Absent > 0", ComponentRule.COND_ABSENT_GT, 0),
+        ("No Extra Allowance if Total Leaves > 12", ComponentRule.COND_LEAVE_GT, 12),
+        ("No Extra Allowance if Emp ID > 5000", ComponentRule.COND_EMP_NO_GT, 5000),
+    ):
+        ComponentRule.objects.get_or_create(
+            component=extra_c, condition_type=cond,
+            defaults={"name": r_name, "threshold": thresh, "action": ComponentRule.ACTION_ZERO, "is_active": True},
+        )
     return created
 
 
@@ -329,6 +418,20 @@ def calculate_payslip_data(
     if reimb_total > 0:
         earnings.append({"code": "REIMB", "name": "Expense Reimbursement", "kind": "earning", "amount": str(reimb_total)})
 
+    # Leave encashment (LSALARY): ((BASIC_RATE + DA_RATE) / total_days) * leave_encashed_days
+    le_days_dec = Decimal(str(leave_encashed_days or 0))
+    if le_days_dec > 0 and total_days:
+        b_rate = Decimal("0.00")
+        da_rate = Decimal("0.00")
+        for it in items:
+            if it.component.is_active and it.component.code == "BASIC":
+                b_rate = Decimal(assignment.basic_override if assignment.basic_override is not None else it.amount)
+            elif it.component.is_active and it.component.code == "DA" and it.component.calc_type == SalaryComponent.CALC_FIXED:
+                da_rate = Decimal(it.amount)
+        lsalary = _q2(((b_rate + da_rate) / Decimal(total_days)) * le_days_dec)
+        if lsalary > 0:
+            earnings.append({"code": "LSALARY", "name": "Leave Encashment", "kind": "earning", "amount": str(lsalary)})
+
     # Suspension / subsistence allowance calculated separately per suspension event's configured rule
     suspension_allowance = Decimal("0.00")
     if susp_day_counts and total_days:
@@ -393,6 +496,15 @@ def calculate_payslip_data(
             if comp.wage_cap is not None:
                 base = min(base, comp.wage_cap)
             amt = _q2(base * item.amount / Decimal("100"))
+        elif comp.calc_type == SalaryComponent.CALC_PT_MH:
+            if getattr(emp, "gender", "") == "female" and gross_earnings <= Decimal("25000.00"):
+                amt = Decimal("0.00")
+            elif gross_earnings > Decimal("10000.00"):
+                amt = Decimal("200.00")
+            elif gross_earnings > Decimal("7500.00"):
+                amt = Decimal("175.00")
+            else:
+                amt = Decimal("0.00")
         else:
             amt = Decimal("0.00")
         amt = _apply_rules(comp.pk, amt)

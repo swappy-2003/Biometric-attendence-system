@@ -82,6 +82,7 @@
   <a class="nav-link {% if ns == 'payroll' and url == 'component_list' or ns == 'payroll' and url == 'component_create' or ns == 'payroll' and url == 'component_edit' %}active{% endif %}" href="{% url 'payroll:component_list' %}"><i class="bi bi-sliders"></i>{{ "Pay components"|tr:lang }}</a>
   <a class="nav-link {% if ns == 'payroll' and url == 'loan_list' %}active{% endif %}" href="{% url 'payroll:loan_list' %}"><i class="bi bi-cash-coin"></i>{{ "Loans & advances"|tr:lang }}</a>
   <a class="nav-link {% if ns == 'payroll' and url == 'expense_list' %}active{% endif %}" href="{% url 'payroll:expense_list' %}"><i class="bi bi-receipt"></i>{{ "Expense claims"|tr:lang }}</a>
+  <a class="nav-link {% if ns == 'payroll' and url == 'fnf_list' %}active{% endif %}" href="{% url 'payroll:fnf_list' %}"><i class="bi bi-box-arrow-right"></i>{{ "F&F Settlement"|tr:lang }}</a>
   <a class="nav-link {% if url == 'leaves' or url == 'leave_create' %}active{% endif %}" href="{% url 'attendance:leaves' %}"><i class="bi bi-airplane"></i>{{ "Leave requests"|tr:lang }}
     {% if nav_counts.leaves %}<span class="badge text-bg-warning">{{ nav_counts.leaves }}</span>{% endif %}</a>
   <a class="nav-link {% if url == 'regularizations' %}active{% endif %}" href="{% url 'attendance:regularizations' %}"><i class="bi bi-pencil-square"></i>{{ "Missed punch requests"|tr:lang }}

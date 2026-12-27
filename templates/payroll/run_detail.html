@@ -13,7 +13,8 @@
   </div>
   <div class="actions">
     <a class="btn btn-light" href="?export=xlsx"><i class="bi bi-file-earmark-excel me-1"></i>Payroll Excel</a>
-    <a class="btn btn-light" href="?export=bank_xlsx"><i class="bi bi-bank me-1"></i>Bank Transfer Excel</a>
+    <a class="btn btn-light" href="?export=bank_xlsx" title="Excludes payslips marked On Hold"><i class="bi bi-bank me-1"></i>Bank Transfer Excel</a>
+    <a class="btn btn-light" href="?export=dept_xlsx"><i class="bi bi-diagram-3 me-1"></i>Dept Summary</a>
     <div class="btn-group">
       <button type="button" class="btn btn-light dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-shield-check me-1"></i>Statutory</button>
       <ul class="dropdown-menu dropdown-menu-end">
@@ -30,6 +31,7 @@
       <button class="btn btn-light"><i class="bi bi-envelope me-1"></i>Email payslips</button>
     </form>
     {% if run.status == 'draft' %}
+      <a class="btn btn-outline-primary" href="{% url 'payroll:run_bulk_adjust' run.pk %}"><i class="bi bi-upload me-1"></i>Bulk adjust</a>
       <form method="post" action="{% url 'payroll:run_action' run.pk %}" class="d-inline">{% csrf_token %}
         <input type="hidden" name="action" value="recalculate">
         <button class="btn btn-outline-primary"><i class="bi bi-arrow-repeat me-1"></i>Recalculate</button>
@@ -63,8 +65,34 @@
   <div class="col-6 col-md-3"><div class="card stat-card"><div class="icon bg-soft-danger"><i class="bi bi-dash-circle"></i></div>
     <div><div class="value">{{ totals.deductions|floatformat:0|intcomma }}</div><div class="label">Total deductions</div></div></div></div>
   <div class="col-6 col-md-3"><div class="card stat-card"><div class="icon bg-soft-success"><i class="bi bi-wallet2"></i></div>
-    <div><div class="value">{{ totals.net|floatformat:0|intcomma }}</div><div class="label">Net payable</div></div></div></div>
+    <div><div class="value">{{ totals.net|floatformat:0|intcomma }}</div><div class="label">Net payable{% if totals.hold_count %} · <span class="text-warning-emphasis">{{ totals.hold_count }} on hold</span>{% endif %}</div></div></div></div>
 </div>
+
+{% if dept_summary %}
+<details class="card mb-3">
+  <summary class="card-header fw-semibold" style="cursor:pointer">
+    <i class="bi bi-diagram-3 me-1"></i>Department breakdown ({{ dept_summary|length }} department{{ dept_summary|length|pluralize }})
+    <span class="small text-secondary fw-normal ms-2">Click to expand before locking</span>
+  </summary>
+  <div class="table-responsive">
+    <table class="table table-sm mb-0">
+      <thead><tr><th>Department</th><th class="text-end">Employees</th><th class="text-end">On Hold</th><th class="text-end">Gross</th><th class="text-end">Deductions</th><th class="text-end">Net Pay</th></tr></thead>
+      <tbody>
+        {% for d in dept_summary %}
+        <tr>
+          <td class="fw-semibold">{{ d.name }}</td>
+          <td class="text-end">{{ d.count }}</td>
+          <td class="text-end">{% if d.hold_count %}<span class="badge bg-soft-warning">{{ d.hold_count }}</span>{% else %}0{% endif %}</td>
+          <td class="text-end">₹{{ d.gross|floatformat:2|intcomma }}</td>
+          <td class="text-end text-danger">₹{{ d.deductions|floatformat:2|intcomma }}</td>
+          <td class="text-end fw-bold">₹{{ d.net|floatformat:2|intcomma }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</details>
+{% endif %}
 
 <div class="card">
   <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
@@ -94,6 +122,7 @@
       {% for p in payslips %}
         <tr class="run-row" data-search="{{ p.employee.name|lower }} {{ p.employee.device_user_id|lower }} {{ p.employee.department.name|default:''|lower }}" data-changed="{% if p.net_diff %}1{% else %}0{% endif %}">
           <td><a class="fw-semibold" href="{{ p.employee.get_absolute_url }}">{{ p.employee.name }}</a>
+            {% if p.is_on_hold %}<span class="badge bg-soft-warning ms-1" title="{{ p.hold_reason|default:'Excluded from Bank Transfer Excel' }}">On Hold</span>{% endif %}
             <div class="small text-secondary mono">#{{ p.employee.device_user_id }}</div></td>
           <td class="small">{{ p.employee.department|default:"—" }}</td>
           <td class="text-end text-nowrap">{{ p.payable_days }} / {{ p.total_days }}</td>
@@ -119,6 +148,11 @@
               <button class="btn btn-sm btn-light" {% if not p.employee.email %}disabled title="Employee has no email address"{% else %}title="Email PDF to {{ p.employee.email }}"{% endif %}><i class="bi bi-envelope"></i></button>
             </form>
             {% if run.is_editable %}
+              <form method="post" action="{% url 'payroll:payslip_toggle_hold' p.pk %}" class="d-inline">{% csrf_token %}
+                <button class="btn btn-sm {% if p.is_on_hold %}btn-warning{% else %}btn-outline-secondary{% endif %}" title="{% if p.is_on_hold %}Release hold{% else %}Hold salary from Bank Transfer{% endif %}">
+                  {% if p.is_on_hold %}Release{% else %}Hold{% endif %}
+                </button>
+              </form>
               <a class="btn btn-sm btn-outline-primary" href="{% url 'payroll:payslip_adjust' p.pk %}">Adjust</a>
             {% endif %}
             {% endif %}
