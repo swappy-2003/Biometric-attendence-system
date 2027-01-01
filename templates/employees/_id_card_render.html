@@ -1,0 +1,180 @@
+{% if side != "back" %}
+<div class="idcard idcard-{{ card.orientation }} idcard-{{ card.style }} idcard-front" data-idc-card="front" style="--idc-accent:{{ card.accent }};--idc-secondary:{{ card.secondary }};--idc-name-scale:{{ card.name_scale|default:100 }}%">
+  <div class="idc-sidebar-rail"></div>
+  <div class="idc-deco idc-deco-corner-tl"></div>
+  <div class="idc-deco idc-deco-corner-br"></div>
+  <svg class="idc-deco idc-deco-geo-top" viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">
+    <polygon points="35,0 100,0 100,60" style="fill:var(--idc-secondary);opacity:.3"/>
+  </svg>
+  <svg class="idc-deco idc-deco-geo-bot" viewBox="0 0 200 32" preserveAspectRatio="none" aria-hidden="true">
+    <polygon points="0,32 0,14 140,32" style="fill:var(--idc-accent);opacity:.18"/>
+    <polygon points="70,32 200,8 200,32" style="fill:var(--idc-secondary);opacity:.25"/>
+  </svg>
+  <div class="idc-main-col">
+    <div class="idc-hdr">
+      <span class="idc-slot"></span>
+      {% if card.company_logo_url %}
+        <img class="idc-logo" data-idc-show="show_logo" src="{{ card.company_logo_url }}" alt="{{ card.company_name }}" {% if not card.cfg.show_logo %}style="display:none"{% endif %}>
+      {% endif %}
+      <div class="idc-org">
+        <div class="idc-trust" data-idc-text="org_trust_name" {% if not card.trust_name %}style="display:none"{% endif %}>{{ card.trust_name }}</div>
+        <div class="idc-org-name" data-idc-text="org_display_name" data-fallback="{{ card.company_name }}">{{ card.company_name }}</div>
+        <div class="idc-org-sub" data-idc-text="org_tagline" {% if not card.company_subtitle %}style="display:none"{% endif %}>{{ card.company_subtitle }}</div>
+      </div>
+      <svg class="idc-deco idc-deco-wave" viewBox="0 0 200 24" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0,10 Q55,26 120,8 T200,10 L200,24 L0,24 Z" style="fill:var(--idc-secondary)"/>
+        <path d="M0,16 Q62,28 128,13 T200,15 L200,24 L0,24 Z" fill="#ffffff"/>
+      </svg>
+    </div>
+    <div class="idc-title-band" data-idc-text="card_title" {% if not card.card_title %}style="display:none"{% endif %}>{{ card.card_title }}</div>
+
+    <div class="idc-body">
+      <div class="idc-photo-col">
+        <div class="idc-photo-wrap">
+          <div class="idc-photo">
+            {% if card.employee.photo_url %}
+              <img src="{{ card.employee.photo_url }}" alt="{{ card.employee.name }}">
+            {% else %}
+              <span class="idc-initials">{{ card.initials }}</span>
+            {% endif %}
+          </div>
+          <img class="idc-stamp-photo" data-idc-stamp="photo_corner"
+               src="{{ card.cfg.stamp_url|default:'' }}" alt="Official stamp"
+               {% if not card.stamp_url or card.stamp_position != "photo_corner" %}style="display:none"{% endif %}>
+        </div>
+        {% if card.is_temp %}
+        <div><span class="idc-temp-pill" data-idc-show="show_temp_badge" data-idc-lbl="temp_pill" {% if not card.cfg.show_temp_badge %}style="display:none"{% endif %}>{{ card.labels.temp_pill }}</span></div>
+        {% endif %}
+      </div>
+
+      <div class="idc-details-col">
+        <div class="idc-name">{{ card.employee.name }}</div>
+        {% if card.employee.designation %}
+          <div class="idc-desig" data-idc-show="show_designation" {% if not card.cfg.show_designation %}style="display:none"{% endif %}>{{ card.employee.designation.name }}</div>
+        {% endif %}
+        <div class="idc-divider"></div>
+        <div class="idc-meta">
+          <div class="idc-meta-row"><span class="idc-meta-k" data-idc-lbl="emp_id">{{ card.labels.emp_id }}</span><span class="idc-meta-v fw-bold">{{ card.employee.device_user_id }}</span></div>
+          {% if card.employee.department %}
+            <div class="idc-meta-row" data-idc-show="show_department" {% if not card.cfg.show_department %}style="display:none"{% endif %}><span class="idc-meta-k" data-idc-lbl="department">{{ card.labels.department }}</span><span class="idc-meta-v">{{ card.employee.department.name }}</span></div>
+          {% endif %}
+          {% if card.employee.location %}
+            <div class="idc-meta-row" data-idc-show="show_branch" {% if not card.cfg.show_branch %}style="display:none"{% endif %}><span class="idc-meta-k" data-idc-lbl="branch">{{ card.labels.branch }}</span><span class="idc-meta-v">{{ card.employee.location.name }}</span></div>
+          {% endif %}
+          {% if card.employee.blood_group %}
+            <div class="idc-meta-row" data-idc-show="show_blood_group" {% if not card.cfg.show_blood_group %}style="display:none"{% endif %}><span class="idc-meta-k" data-idc-lbl="blood_group">{{ card.labels.blood_group }}</span><span class="idc-meta-v idc-blood">{{ card.employee.blood_group }}</span></div>
+          {% endif %}
+          {% if card.phone_display %}
+            <div class="idc-meta-row" data-idc-show="show_phone" {% if not card.cfg.show_phone %}style="display:none"{% endif %}><span class="idc-meta-k" data-idc-lbl="phone">{{ card.labels.phone }}</span><span class="idc-meta-v">{{ card.phone_display }}</span></div>
+          {% endif %}
+          {% if card.employee.join_date %}
+            <div class="idc-meta-row" data-idc-show="show_join_date" {% if not card.cfg.show_join_date %}style="display:none"{% endif %}><span class="idc-meta-k" data-idc-lbl="join_date">{{ card.labels.join_date }}</span><span class="idc-meta-v">{{ card.employee.join_date|date:"d M Y" }}</span></div>
+          {% endif %}
+          <div class="idc-meta-row" data-idc-validity-row {% if not card.validity_text %}style="display:none"{% endif %}><span class="idc-meta-k" data-idc-lbl="validity">{{ card.labels.validity }}</span><span class="idc-meta-v" data-idc-validity-text>{{ card.validity_text }}</span></div>
+          {% if card.licence_no %}
+            <div class="idc-meta-row" data-idc-show="show_licence_no" {% if not card.cfg.show_licence_no %}style="display:none"{% endif %}><span class="idc-meta-k">Reg No.</span><span class="idc-meta-v mono">{{ card.licence_no }}</span></div>
+          {% endif %}
+        </div>
+        {% if card.barcode_svg_html %}
+        <div class="idc-barcode-wrap" data-idc-barcode="front" {% if not card.cfg.show_barcode or card.barcode_position != "front" %}style="display:none"{% endif %}>
+          {{ card.barcode_svg_html|safe }}
+        </div>
+        {% endif %}
+        <div class="idc-front-sig" data-idc-show="show_signature_front" {% if not card.cfg.show_signature_front %}style="display:none"{% endif %}>
+          <div>
+            {% if card.company_signature_url %}<img class="idc-front-sig-img" src="{{ card.company_signature_url }}" alt="Signature">{% endif %}
+            <div class="idc-front-sig-lbl" data-idc-text="signatory_label" data-fallback="{{ card.signatory_title }}">{{ card.signatory_title }}</div>
+          </div>
+          <img class="idc-stamp-sig" data-idc-stamp="signature"
+               src="{{ card.cfg.stamp_url|default:'' }}" alt="Official stamp"
+               {% if not card.stamp_url or card.stamp_position != "signature" %}style="display:none"{% endif %}>
+        </div>
+      </div>
+    </div>
+
+    <div class="idc-ftr">
+      <div class="idc-ftr-addr" data-idc-show="show_front_footer" data-idc-text="front_footer_text" data-fallback="{{ card.front_footer_text }}" {% if not card.cfg.show_front_footer or not card.front_footer_text %}style="display:none"{% endif %}>{{ card.front_footer_text }}</div>
+      <div class="idc-ftr-row" data-idc-ftr-fallback {% if card.cfg.show_front_footer and card.front_footer_text %}style="display:none"{% endif %}>
+        <span><span data-idc-lbl="emp_id">{{ card.labels.emp_id }}</span>: {{ card.employee.device_user_id }}</span>
+        <span data-idc-validity-text>{{ card.validity_text }}</span>
+      </div>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="idcard idcard-{{ card.orientation }} idcard-{{ card.style }} idcard-back" data-idc-card="back" style="--idc-accent:{{ card.accent }};--idc-secondary:{{ card.secondary }}">
+  <div class="idc-sidebar-rail"></div>
+  <div class="idc-deco idc-deco-corner-tl"></div>
+  <div class="idc-deco idc-deco-corner-br"></div>
+  <svg class="idc-deco idc-deco-geo-bot" viewBox="0 0 200 32" preserveAspectRatio="none" aria-hidden="true">
+    <polygon points="0,32 0,14 140,32" style="fill:var(--idc-accent);opacity:.16"/>
+    <polygon points="70,32 200,8 200,32" style="fill:var(--idc-secondary);opacity:.22"/>
+  </svg>
+  <div class="idc-main-col">
+  <div class="idc-back-hdr" data-idc-text="org_display_name" data-fallback="{{ card.company_name }}">{{ card.company_name }}
+    <svg class="idc-deco idc-deco-wave" viewBox="0 0 200 24" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0,12 Q60,24 125,10 T200,12 L200,24 L0,24 Z" style="fill:var(--idc-secondary)"/>
+      <path d="M0,17 Q65,26 130,14 T200,16 L200,24 L0,24 Z" fill="#ffffff"/>
+    </svg>
+  </div>
+  <div class="idc-back-body">
+    {% if card.emergency_line %}
+    <div data-idc-show="show_emergency_contact" {% if not card.cfg.show_emergency_contact %}style="display:none"{% endif %}>
+      <div class="idc-label" data-idc-lbl="emergency">{{ card.labels.emergency }}</div>
+      <div class="fw-bold">{{ card.emergency_line }}</div>
+    </div>
+    {% endif %}
+    {% if card.employee.blood_group %}
+    <div class="d-flex justify-content-between" data-idc-show="show_blood_group" {% if not card.cfg.show_blood_group %}style="display:none"{% endif %}>
+      <span class="idc-label" data-idc-lbl="blood_group">{{ card.labels.blood_group }}</span>
+      <span class="fw-bold idc-blood">{{ card.employee.blood_group }}</span>
+    </div>
+    {% endif %}
+    {% if card.employee.card_number %}
+    <div class="d-flex justify-content-between" data-idc-show="show_rfid_number" {% if not card.cfg.show_rfid_number %}style="display:none"{% endif %}>
+      <span class="idc-label" data-idc-lbl="rfid">{{ card.labels.rfid }}</span>
+      <span class="mono">{{ card.employee.card_number }}</span>
+    </div>
+    {% endif %}
+    {% if card.employee.address %}
+    <div data-idc-show="show_address" {% if not card.cfg.show_address %}style="display:none"{% endif %}>
+      <div class="idc-label" data-idc-lbl="address">{{ card.labels.address }}</div>
+      <div style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">{{ card.employee.address }}</div>
+    </div>
+    {% endif %}
+    <div class="idc-note" data-idc-text="back_note" {% if not card.back_note %}style="display:none"{% endif %}>{{ card.back_note }}</div>
+    {% if card.barcode_svg_html %}
+    <div class="idc-barcode-wrap" data-idc-barcode="back" {% if not card.cfg.show_barcode or card.barcode_position != "back" %}style="display:none"{% endif %}>
+      {{ card.barcode_svg_html|safe }}
+    </div>
+    {% endif %}
+    <div class="idc-sign-block">
+      <div style="min-width:0">
+        <div data-idc-show="show_signature" {% if not card.cfg.show_signature %}style="display:none"{% endif %}>
+          {% if card.company_signature_url %}
+            <img class="idc-sign-img" src="{{ card.company_signature_url }}" alt="Authorized signature">
+          {% else %}
+            <div class="idc-sign-line"></div>
+          {% endif %}
+          <div class="fw-bold" style="font-size:5.1pt" data-idc-text="signatory_label" data-fallback="{{ card.signatory_title }}">{{ card.signatory_title }}</div>
+        </div>
+        {% if card.card_serial %}<div class="idc-serial">{{ card.card_serial }}</div>{% endif %}
+      </div>
+      {% if card.qr_svg_html %}
+      <div class="idc-qr-wrap" data-idc-show="show_qr_code" {% if not card.cfg.show_qr_code %}style="display:none"{% endif %}>
+        <div class="idc-qr-box">{{ card.qr_svg_html|safe }}</div>
+        <div class="idc-qr-cap" data-idc-lbl="verify_cap">{{ card.labels.verify_cap }}</div>
+      </div>
+      {% endif %}
+    </div>
+    {% if card.company_contact_line or card.company_address %}
+    <div class="idc-org-ftr">
+      {% if card.company_contact_line %}<div>{{ card.company_contact_line }}</div>{% endif %}
+      {% if card.company_address %}<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ card.company_address }}</div>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  <div class="idc-back-bar"></div>
+  </div>
+</div>
+{% endif %}

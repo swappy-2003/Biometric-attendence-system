@@ -280,6 +280,31 @@ def my_document_download(request, pk):
 
 
 @employee_required
+def my_id_card(request):
+    from employees.id_cards import build_id_card_context
+    from employees.models import IDCardSettings
+
+    cfg = IDCardSettings.get()
+    if not cfg.allow_self_service_view:
+        messages.warning(request, "Digital ID card access is currently disabled by HR.")
+        return redirect("selfservice:home")
+    card = build_id_card_context(request.employee, cfg, request=request)
+    return render(request, "selfservice/id_card.html", {"employee": request.employee, "card": card})
+
+
+@employee_required
+def my_id_card_pdf(request):
+    from employees.id_cards import single_id_card_pdf_response
+    from employees.models import IDCardSettings
+
+    cfg = IDCardSettings.get()
+    if not cfg.allow_self_service_view:
+        messages.warning(request, "Digital ID card download is currently disabled by HR.")
+        return redirect("selfservice:home")
+    return single_id_card_pdf_response(request.employee, cfg, request=request)
+
+
+@employee_required
 @require_POST
 def my_document_delete(request, pk):
     from core.models import ActivityLog
@@ -306,6 +331,8 @@ urlpatterns = [
     path("letters/<int:pk>/pdf/", my_letter_pdf, name="letter_pdf"),
     path("helpdesk/", my_helpdesk, name="helpdesk"),
     path("profile/", my_profile, name="profile"),
+    path("id-card/", my_id_card, name="id_card"),
+    path("id-card/pdf/", my_id_card_pdf, name="id_card_pdf"),
     path("documents/<int:pk>/download/", my_document_download, name="document_download"),
     path("documents/<int:pk>/delete/", my_document_delete, name="document_delete"),
 ]

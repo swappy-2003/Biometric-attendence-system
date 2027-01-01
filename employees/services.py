@@ -261,6 +261,7 @@ _IMPORT_ALIASES = {
     "email": "email", "email address": "email",
     "phone": "phone", "mobile": "phone", "mobile number": "phone",
     "gender": "gender", "sex": "gender",
+    "blood group": "blood_group", "blood_group": "blood_group", "blood": "blood_group",
     "birthday": "birthday", "dob": "birthday", "date of birth": "birthday",
     "join date": "join_date", "join_date": "join_date", "joining date": "join_date",
     "probation end date": "probation_end_date", "probation_end_date": "probation_end_date", "probation": "probation_end_date",
@@ -457,6 +458,12 @@ def import_employees_from_file(uploaded_file, update_existing=False):
             g_raw = _clean_import_str(row.get("gender")).lower()
             if g_raw in ("male", "female", "other"):
                 defaults["gender"] = g_raw
+
+        if _has_val("blood_group"):
+            bg_raw = _clean_import_str(row.get("blood_group")).upper().replace(" ", "").replace("−", "-")
+            valid_bgs = {k for k, _ in Employee.BLOOD_GROUP_CHOICES if k}
+            if bg_raw in valid_bgs:
+                defaults["blood_group"] = bg_raw
 
         text_fields = [
             ("email", 254, False),

@@ -1,0 +1,544 @@
+{% extends "base.html" %}
+{% block title %}ID Card Settings{% endblock %}
+{% block head %}
+{% include "employees/_id_card_styles.html" %}
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-sliders me-2"></i>ID Card Designer &amp; Settings</h1>
+    <div class="text-secondary">Pick a template, tune dual colors, switch English/Marathi/Hindi, and watch the live preview update instantly.</div>
+  </div>
+  <div class="actions">
+    <a class="btn btn-light" href="{% url 'employees:id_card_hub' %}"><i class="bi bi-arrow-left me-1"></i>Back to ID cards</a>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-7">
+    <form method="post" enctype="multipart/form-data" id="idcSettingsForm">{% csrf_token %}
+      <div class="card mb-3">
+        <div class="card-header"><i class="bi bi-grid-1x2 me-1"></i>1. Choose Template Design (10 Styles)</div>
+        <div class="card-body">
+          <div class="tpl-picker-grid mb-3" id="tplPickerGrid" style="--pv-p:{{ sample_card.accent|default:'#1d4ed8' }};--pv-s:{{ sample_card.secondary|default:'#f59e0b' }}">
+            <div class="tpl-tile" data-style="wave">
+              <div class="tpl-mini"><div style="height:18px;background:var(--pv-p);border-bottom:3px solid var(--pv-s);border-bottom-left-radius:50% 8px;border-bottom-right-radius:50% 8px"></div><div style="width:14px;height:14px;border-radius:50%;border:2px solid var(--pv-p);margin:-7px auto 0;background:#fff"></div></div>
+              <div class="small fw-semibold">Wave</div>
+            </div>
+            <div class="tpl-tile" data-style="badge_pill">
+              <div class="tpl-mini"><div style="height:20px;background:var(--pv-p);border-bottom-left-radius:50% 6px;border-bottom-right-radius:50% 6px"></div><div style="width:16px;height:16px;border-radius:4px;border:2px solid #fff;background:#e2e8f0;margin:-10px auto 2px;box-shadow:0 1px 2px rgba(0,0,0,.2)"></div><div style="width:32px;height:5px;border-radius:9px;background:var(--pv-s);margin:0 auto"></div></div>
+              <div class="small fw-semibold">Medical Pill</div>
+            </div>
+            <div class="tpl-tile" data-style="geometric">
+              <div class="tpl-mini"><div style="height:15px;background:var(--pv-p);border-bottom:3px solid var(--pv-s)"></div><div style="position:absolute;bottom:0;left:0;right:0;height:8px;background:linear-gradient(165deg,transparent 50%,var(--pv-p) 50%);opacity:.4"></div><div style="position:absolute;bottom:0;left:0;right:0;height:6px;background:linear-gradient(15deg,transparent 50%,var(--pv-s) 50%);opacity:.6"></div></div>
+              <div class="small fw-semibold">Geometric</div>
+            </div>
+            <div class="tpl-tile" data-style="corner_frame">
+              <div class="tpl-mini"><div style="position:absolute;top:0;left:0;width:24px;height:18px;border-top:4px solid var(--pv-p);border-left:4px solid var(--pv-p)"></div><div style="position:absolute;bottom:0;right:0;width:24px;height:18px;border-bottom:4px solid var(--pv-s);border-right:4px solid var(--pv-s)"></div></div>
+              <div class="small fw-semibold">Corner Frame</div>
+            </div>
+            <div class="tpl-tile" data-style="sidebar">
+              <div class="tpl-mini"><div style="position:absolute;top:0;bottom:0;left:0;width:10px;background:var(--pv-p);border-right:3px solid var(--pv-s)"></div><div style="margin:8px 0 0 20px;width:28px;height:4px;background:#cbd5e1"></div><div style="margin:4px 0 0 20px;width:20px;height:3px;background:#e2e8f0"></div></div>
+              <div class="small fw-semibold">Executive Split</div>
+            </div>
+            <div class="tpl-tile" data-style="gradient">
+              <div class="tpl-mini"><div style="height:16px;background:linear-gradient(125deg,var(--pv-p),var(--pv-s))"></div><div style="width:16px;height:16px;border-radius:50%;border:2px solid var(--pv-s);margin:3px auto 0;background:#e2e8f0"></div></div>
+              <div class="small fw-semibold">Aurora</div>
+            </div>
+            <div class="tpl-tile" data-style="dark_hero">
+              <div class="tpl-mini" style="background:var(--pv-p);border-top:3px solid var(--pv-s);border-bottom:3px solid var(--pv-s)"><div style="width:15px;height:15px;border-radius:50%;border:2px solid var(--pv-s);margin:9px auto 0;background:rgba(255,255,255,.2)"></div></div>
+              <div class="small fw-semibold">Executive Dark</div>
+            </div>
+            <div class="tpl-tile" data-style="modern">
+              <div class="tpl-mini"><div style="height:4px;background:var(--pv-p)"></div><div style="height:2px;background:var(--pv-s)"></div><div style="width:14px;height:16px;border:1.5px solid var(--pv-p);margin:8px auto 0;background:#e2e8f0"></div></div>
+              <div class="small fw-semibold">Modern Clean</div>
+            </div>
+            <div class="tpl-tile" data-style="lanyard">
+              <div class="tpl-mini"><div style="height:18px;background:var(--pv-p);border-bottom:2px solid var(--pv-s)"><div style="width:16px;height:3px;border-radius:2px;background:#fff;margin:0 auto;position:relative;top:3px"></div></div></div>
+              <div class="small fw-semibold">Lanyard</div>
+            </div>
+            <div class="tpl-tile" data-style="classic">
+              <div class="tpl-mini"><div style="height:14px;background:var(--pv-p)"></div><div style="position:absolute;bottom:0;left:0;right:0;height:6px;background:var(--pv-p)"></div></div>
+              <div class="small fw-semibold">Classic</div>
+            </div>
+          </div>
+
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label fw-semibold" for="{{ form.orientation.id_for_label }}">{{ form.orientation.label }}</label>
+              {{ form.orientation }}
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold" for="{{ form.style.id_for_label }}">{{ form.style.label }}</label>
+              {{ form.style }}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header"><i class="bi bi-palette me-1"></i>2. Color Palette &amp; Language</div>
+        <div class="card-body row g-3">
+          <div class="col-md-6">
+            <label class="form-label fw-semibold" for="{{ form.accent_color.id_for_label }}">{{ form.accent_color.label }}</label>
+            <div class="input-group">
+              <input type="color" class="form-control form-control-color" id="primaryPicker" value="{{ sample_card.accent|default:'#1d4ed8' }}" title="Pick primary color">
+              {{ form.accent_color }}
+            </div>
+            {% if form.accent_color.errors %}<div class="text-danger small">{{ form.accent_color.errors|join:", " }}</div>{% endif %}
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold" for="{{ form.secondary_color.id_for_label }}">{{ form.secondary_color.label }}</label>
+            <div class="input-group">
+              <input type="color" class="form-control form-control-color" id="secondaryPicker" value="{{ sample_card.secondary|default:'#f59e0b' }}" title="Pick secondary color">
+              {{ form.secondary_color }}
+            </div>
+            {% if form.secondary_color.errors %}<div class="text-danger small">{{ form.secondary_color.errors|join:", " }}</div>{% endif %}
+          </div>
+          <div class="col-12">
+            <div class="small fw-semibold text-secondary mb-1">Curated 1-click palettes</div>
+            <div class="d-flex flex-wrap gap-2">
+              {% for name, p1, p2 in color_presets %}
+              <button type="button" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1 color-preset-btn"
+                      data-primary="{{ p1 }}" data-secondary="{{ p2 }}">
+                <span style="width:12px;height:12px;border-radius:3px;background:{{ p1 }};display:inline-block"></span>
+                <span style="width:12px;height:12px;border-radius:3px;background:{{ p2 }};display:inline-block"></span>
+                <span>{{ name }}</span>
+              </button>
+              {% endfor %}
+            </div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold" for="{{ form.card_language.id_for_label }}">{{ form.card_language.label }}</label>
+            {{ form.card_language }}
+            <div class="form-text">Instant live translation. Use Browser Print → Save as PDF for Hindi/Marathi fonts.</div>
+          </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold" for="{{ form.validity_months.id_for_label }}">{{ form.validity_months.label }}</label>
+              {{ form.validity_months }}
+              {% if form.validity_months.errors %}<div class="text-danger small">{{ form.validity_months.errors|join:", " }}</div>{% endif %}
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold" for="{{ form.barcode_position.id_for_label }}">{{ form.barcode_position.label }}</label>
+              {{ form.barcode_position }}
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold" for="{{ form.name_font_scale.id_for_label }}">{{ form.name_font_scale.label }}</label>
+              {{ form.name_font_scale }}
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold" for="{{ form.secondary_contact_number.id_for_label }}">{{ form.secondary_contact_number.label }}</label>
+              {{ form.secondary_contact_number }}
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold" for="{{ form.duplex_offset_x_mm.id_for_label }}">{{ form.duplex_offset_x_mm.label }}</label>
+              {{ form.duplex_offset_x_mm }}
+              <div class="form-text">{{ form.duplex_offset_x_mm.help_text }}</div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold" for="{{ form.duplex_offset_y_mm.id_for_label }}">{{ form.duplex_offset_y_mm.label }}</label>
+              {{ form.duplex_offset_y_mm }}
+              <div class="form-text">{{ form.duplex_offset_y_mm.help_text }}</div>
+            </div>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header"><i class="bi bi-building me-1"></i>3. Branding, Headings &amp; Official Stamp</div>
+        <div class="card-body row g-3">
+          <div class="col-md-6">
+            <label class="form-label fw-semibold" for="{{ form.org_trust_name.id_for_label }}">{{ form.org_trust_name.label }}</label>
+            {{ form.org_trust_name }}
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold" for="{{ form.org_display_name.id_for_label }}">{{ form.org_display_name.label }}</label>
+            {{ form.org_display_name }}
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold" for="{{ form.org_tagline.id_for_label }}">{{ form.org_tagline.label }}</label>
+            {{ form.org_tagline }}
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold" for="{{ form.card_title.id_for_label }}">{{ form.card_title.label }}</label>
+            {{ form.card_title }}
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold" for="{{ form.signatory_label.id_for_label }}">{{ form.signatory_label.label }}</label>
+            {{ form.signatory_label }}
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold" for="{{ form.stamp_position.id_for_label }}">{{ form.stamp_position.label }}</label>
+            {{ form.stamp_position }}
+          </div>
+          <div class="col-12">
+            <label class="form-label fw-semibold" for="{{ form.front_footer_text.id_for_label }}">{{ form.front_footer_text.label }}</label>
+            {{ form.front_footer_text }}
+            <div class="form-text">{{ form.front_footer_text.help_text }}</div>
+          </div>
+          <div class="col-12">
+            <label class="form-label fw-semibold" for="{{ form.stamp_upload.id_for_label }}">{{ form.stamp_upload.label }}</label>
+            <div class="d-flex align-items-center gap-3">
+              {% if cfg.stamp_url %}
+                <img src="{{ cfg.stamp_url }}" alt="Stamp" id="stampThumb" style="width:48px;height:48px;object-fit:contain" class="border rounded p-1 bg-white">
+              {% endif %}
+              <div class="flex-grow-1">{{ form.stamp_upload }}</div>
+            </div>
+            {% if form.stamp_upload.errors %}<div class="text-danger small">{{ form.stamp_upload.errors|join:", " }}</div>{% endif %}
+            {% if cfg.stamp_url %}
+              <div class="form-check mt-2">
+                {{ form.clear_stamp }}
+                <label class="form-check-label" for="{{ form.clear_stamp.id_for_label }}">{{ form.clear_stamp.label }}</label>
+              </div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header"><i class="bi bi-check2-square me-1"></i>4. Visible Fields &amp; Options</div>
+        <div class="card-body">
+          <div class="row g-2">
+            {% for field in form %}
+              {% if field.name|slice:":5" == "show_" or field.name == "allow_self_service_view" or field.name == "auto_create_asset" %}
+              <div class="col-sm-6">
+                <div class="form-check">
+                  {{ field }}
+                  <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                </div>
+              </div>
+              {% endif %}
+            {% endfor %}
+          </div>
+          <div class="mt-3">
+            <label class="form-label fw-semibold" for="{{ form.back_note.id_for_label }}">{{ form.back_note.label }}</label>
+            {{ form.back_note }}
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header" data-bs-toggle="collapse" href="#customLabelsBox" role="button" aria-expanded="false">
+          <i class="bi bi-translate me-1"></i>5. Custom Field Label Overrides <span class="text-secondary small">(optional)</span>
+        </div>
+        <div class="collapse" id="customLabelsBox">
+          <div class="card-body row g-2">
+            {% for field in form %}
+              {% if field.name|slice:":6" == "label_" %}
+              <div class="col-sm-6 col-md-4">
+                <label class="form-label small mb-1" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+              </div>
+              {% endif %}
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <div class="mb-4 d-flex flex-wrap gap-2">
+        <button type="submit" class="btn btn-primary btn-lg"><i class="bi bi-check2 me-1"></i>Save ID card settings</button>
+      </div>
+    </form>
+
+    <div class="card mb-3">
+      <div class="card-header"><i class="bi bi-bookmark-star me-1"></i>Saved Design Presets &amp; Reset</div>
+      <div class="card-body">
+        <form method="post" action="{% url 'employees:id_card_preset_save' %}" class="d-flex flex-wrap gap-2 mb-3">{% csrf_token %}
+          <input type="text" name="preset_name" class="form-control form-control-sm" style="max-width:260px" placeholder="Preset name (e.g. Hospital Marathi)" required>
+          <button type="submit" class="btn btn-sm btn-outline-primary"><i class="bi bi-save me-1"></i>Save current as preset</button>
+        </form>
+        {% if saved_presets %}
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          {% for p in saved_presets %}
+          <div class="btn-group btn-group-sm">
+            <form method="post" action="{% url 'employees:id_card_preset_apply' p.pk %}" class="d-inline">{% csrf_token %}
+              <button class="btn btn-outline-secondary" title="Apply preset">{{ p.name }}</button>
+            </form>
+            <form method="post" action="{% url 'employees:id_card_preset_delete' p.pk %}" class="d-inline" data-confirm="Delete preset '{{ p.name }}'?">{% csrf_token %}
+              <button class="btn btn-outline-danger" title="Delete preset"><i class="bi bi-x"></i></button>
+            </form>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="small text-secondary mb-3">No saved presets yet. Save your current style, colors, and language above for 1-click switching.</div>
+        {% endif %}
+        <form method="post" action="{% url 'employees:id_card_settings_reset' %}" data-confirm="Reset all ID card settings to defaults?">{% csrf_token %}
+          <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset to defaults</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card mb-4">
+      <div class="card-header"><i class="bi bi-palette2 me-1"></i>Department / Role Color Rules</div>
+      <div class="card-body">
+        <div class="small text-secondary mb-2">Automatically color-code cards by Department or Employment Type (e.g., Doctors = Navy, Nursing = Teal, Temp = Amber).</div>
+        <form method="post" action="{% url 'employees:id_card_color_rule_save' %}" class="row g-2 align-items-end mb-3">{% csrf_token %}
+          <div class="col-sm-3"><label class="form-label small mb-1">Department</label>{{ color_rule_form.department }}</div>
+          <div class="col-sm-3"><label class="form-label small mb-1">Type</label>{{ color_rule_form.employment_type }}</div>
+          <div class="col-sm-2"><label class="form-label small mb-1">Primary</label>{{ color_rule_form.primary_color }}</div>
+          <div class="col-sm-2"><label class="form-label small mb-1">Secondary</label>{{ color_rule_form.secondary_color }}</div>
+          <div class="col-sm-2"><button type="submit" class="btn btn-sm btn-primary w-100">Add</button></div>
+        </form>
+        {% if color_rules %}
+        <ul class="list-group list-group-flush small">
+          {% for r in color_rules %}
+          <li class="list-group-item d-flex align-items-center gap-2 px-0">
+            <span style="width:14px;height:14px;border-radius:3px;background:{{ r.primary_color }};display:inline-block"></span>
+            <span style="width:14px;height:14px;border-radius:3px;background:{{ r.secondary_color }};display:inline-block"></span>
+            <span class="fw-semibold">{{ r }}</span>
+            <form method="post" action="{% url 'employees:id_card_color_rule_delete' r.pk %}" class="ms-auto">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger py-0 px-2"><i class="bi bi-trash"></i></button>
+            </form>
+          </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-5">
+    <div class="card position-sticky" style="top:72px">
+      <div class="card-header d-flex align-items-center">
+        <span><i class="bi bi-eye me-1"></i>Live Preview</span>
+        <span class="badge bg-soft-success ms-auto"><i class="bi bi-lightning-charge-fill me-1"></i>Real-time</span>
+      </div>
+      <div class="card-body">
+        {% if sample_card %}
+          <div class="d-flex flex-wrap gap-3 justify-content-center" id="livePreviewWrap"
+               data-join-date="{% if sample_card.employee.join_date %}{{ sample_card.employee.join_date|date:'Y-m-d' }}{% endif %}">
+            <div>
+              <div class="small text-secondary text-uppercase text-center mb-1">Front</div>
+              {% include "employees/_id_card_render.html" with card=sample_card side="front" %}
+            </div>
+            <div id="liveBackPane" {% if not sample_card.show_both_sides %}style="display:none"{% endif %}>
+              <div class="small text-secondary text-uppercase text-center mb-1">Back</div>
+              {% include "employees/_id_card_render.html" with card=sample_card side="back" %}
+            </div>
+          </div>
+          <div class="small text-secondary text-center mt-2">
+            Previewing with <strong>{{ sample_card.employee.name }}</strong>. Changes update live — click <strong>Save</strong> to apply to all cards.
+          </div>
+        {% else %}
+          <div class="text-secondary small">Add an active employee to see a live preview here.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const form = document.getElementById("idcSettingsForm");
+  if (!form) return;
+
+  const STYLES = ["classic", "modern", "lanyard", "wave", "sidebar", "gradient", "geometric", "badge_pill", "corner_frame", "dark_hero"];
+  const PRESETS = {
+    en: { emp_id: "Emp No.", department: "Dept", branch: "Branch", blood_group: "Blood", phone: "Cont No.", join_date: "Joined", validity: "Validity", emergency: "Emergency Contact", address: "Employee Address", rfid: "Card / RFID No.", verify_cap: "SCAN TO VERIFY", temp_pill: "TEMPORARY" },
+    mr: { emp_id: "कर्मचारी क्र.", department: "विभाग", branch: "शाखा", blood_group: "रक्तगट", phone: "संपर्क क्र.", join_date: "रुजू दिनांक", validity: "वैधता", emergency: "आपत्कालीन संपर्क", address: "कर्मचारी पत्ता", rfid: "कार्ड / RFID क्र.", verify_cap: "पडताळणी करा", temp_pill: "तात्पुरते" },
+    hi: { emp_id: "कर्मचारी क्र.", department: "विभाग", branch: "शाखा", blood_group: "रक्त समूह", phone: "संपर्क नं.", join_date: "कार्यग्रहण तिथि", validity: "वैधता", emergency: "आपातकालीन संपर्क", address: "कर्मचारी पता", rfid: "कार्ड / RFID नं.", verify_cap: "सत्यापन करें", temp_pill: "अस्थायी" }
+  };
+
+  const el = (name) => form.elements[name];
+  const isHex = (v) => /^#[0-9a-fA-F]{6}$/.test((v || "").trim());
+  const frontCard = document.querySelector('[data-idc-card="front"]');
+  const backCard = document.querySelector('[data-idc-card="back"]');
+  const tplGrid = document.getElementById("tplPickerGrid");
+  const primaryPicker = document.getElementById("primaryPicker");
+  const secondaryPicker = document.getElementById("secondaryPicker");
+  const wrap = document.getElementById("livePreviewWrap");
+  const backPane = document.getElementById("liveBackPane");
+
+  function fmtDate(d, mode) {
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const yyyy = d.getFullYear();
+    const mons = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return mode === "short" ? `${mons[d.getMonth()]} ${yyyy}` : `${dd}/${mm}/${yyyy}`;
+  }
+
+  function addMonths(d, m) {
+    const out = new Date(d.getFullYear(), d.getMonth() + m, d.getDate());
+    return out;
+  }
+
+  function refreshTiles() {
+    const sty = el("style").value;
+    document.querySelectorAll(".tpl-tile").forEach((t) => {
+      t.classList.toggle("active", t.dataset.style === sty);
+    });
+  }
+
+  function applyLive() {
+    if (!frontCard && !backCard) return;
+
+    // 1. Style & Orientation
+    const sty = el("style").value || "wave";
+    const ori = el("orientation").value || "portrait";
+    [frontCard, backCard].forEach((c) => {
+      if (!c) return;
+      c.classList.toggle("idcard-portrait", ori === "portrait");
+      c.classList.toggle("idcard-landscape", ori === "landscape");
+      if (c === frontCard) {
+        STYLES.forEach((s) => c.classList.remove("idcard-" + s));
+        c.classList.add("idcard-" + sty);
+      }
+    });
+    refreshTiles();
+
+    // 2. Colors
+    const pCol = isHex(el("accent_color").value) ? el("accent_color").value.trim() : primaryPicker.value;
+    const sCol = isHex(el("secondary_color").value) ? el("secondary_color").value.trim() : secondaryPicker.value;
+    [frontCard, backCard].forEach((c) => {
+      if (!c) return;
+      c.style.setProperty("--idc-accent", pCol);
+      c.style.setProperty("--idc-secondary", sCol);
+    });
+    if (tplGrid) {
+      tplGrid.style.setProperty("--pv-p", pCol);
+      tplGrid.style.setProperty("--pv-s", sCol);
+    }
+
+    // 3. Language & Labels
+    const lang = el("card_language").value || "en";
+    const base = Object.assign({}, PRESETS[lang] || PRESETS.en);
+    ["emp_id", "department", "branch", "blood_group", "phone", "join_date", "validity", "emergency"].forEach((k) => {
+      const inp = el("label_" + k);
+      if (inp && inp.value.trim()) base[k] = inp.value.trim();
+    });
+    document.querySelectorAll("[data-idc-lbl]").forEach((node) => {
+      const key = node.dataset.idcLbl;
+      if (base[key]) node.textContent = base[key];
+    });
+
+    // 4. Text fields
+    ["org_trust_name", "org_display_name", "org_tagline", "card_title", "signatory_label", "front_footer_text", "back_note"].forEach((name) => {
+      const inp = el(name);
+      if (!inp) return;
+      const val = inp.value.trim();
+      document.querySelectorAll(`[data-idc-text="${name}"]`).forEach((node) => {
+        const fallback = node.dataset.fallback || "";
+        const eff = val || fallback;
+        node.textContent = eff;
+        if (name === "front_footer_text") {
+          const showFtr = el("show_front_footer") ? el("show_front_footer").checked : true;
+          node.style.display = (showFtr && eff) ? "" : "none";
+          const fb = document.querySelector("[data-idc-ftr-fallback]");
+          if (fb) fb.style.display = (showFtr && eff) ? "none" : "";
+        } else {
+          node.style.display = eff ? "" : "none";
+        }
+      });
+    });
+
+    // 5. Validity calculation
+    const months = parseInt(el("validity_months").value || "0", 10) || 0;
+    const rangeOn = el("show_validity_range") ? el("show_validity_range").checked : true;
+    let valText = "";
+    if (months > 0) {
+      const jd = wrap && wrap.dataset.joinDate ? new Date(wrap.dataset.joinDate + "T00:00:00") : new Date();
+      const end = addMonths(jd, months);
+      valText = rangeOn ? `${fmtDate(jd, "full")} to ${fmtDate(end, "full")}` : fmtDate(end, "short");
+    }
+    const vRow = document.querySelector("[data-idc-validity-row]");
+    if (vRow) vRow.style.display = valText ? "" : "none";
+    document.querySelectorAll("[data-idc-validity-text]").forEach((n) => (n.textContent = valText));
+
+    // 6. Toggle visibility checkboxes
+    document.querySelectorAll("[data-idc-show]").forEach((node) => {
+      const key = node.dataset.idcShow;
+      const cb = el(key);
+      if (!cb) return;
+      if (key === "show_front_footer") return; // handled above
+      node.style.display = cb.checked ? "" : "none";
+    });
+    if (backPane && el("show_both_sides")) {
+      backPane.style.display = el("show_both_sides").checked ? "" : "none";
+    }
+
+    // 7. Stamp position & visibility
+    const showStamp = el("show_stamp") ? el("show_stamp").checked : false;
+    const stampPos = el("stamp_position") ? el("stamp_position").value : "photo_corner";
+    document.querySelectorAll("[data-idc-stamp]").forEach((img) => {
+      const hasSrc = Boolean(img.getAttribute("src"));
+      img.style.display = (showStamp && hasSrc && img.dataset.idcStamp === stampPos) ? "" : "none";
+    });
+
+    // 8. Barcode toggle & position
+    const showBar = el("show_barcode") ? el("show_barcode").checked : false;
+    const barPos = el("barcode_position") ? el("barcode_position").value : "front";
+    document.querySelectorAll("[data-idc-barcode]").forEach((n) => {
+      n.style.display = (showBar && n.dataset.idcBarcode === barPos) ? "" : "none";
+    });
+
+    // 9. Name font scale
+    const scaleEl = el("name_font_scale");
+    const scalePct = scaleEl ? Math.max(80, Math.min(120, parseInt(scaleEl.value || "100", 10) || 100)) : 100;
+    if (frontCard) frontCard.style.setProperty("--idc-name-scale", (scalePct / 100).toFixed(2));
+  }
+
+  // Clickable template tiles
+  document.querySelectorAll(".tpl-tile").forEach((tile) => {
+    tile.addEventListener("click", () => {
+      el("style").value = tile.dataset.style;
+      applyLive();
+    });
+  });
+
+  // Sync color pickers <-> hex inputs
+  primaryPicker.addEventListener("input", () => {
+    el("accent_color").value = primaryPicker.value;
+    applyLive();
+  });
+  secondaryPicker.addEventListener("input", () => {
+    el("secondary_color").value = secondaryPicker.value;
+    applyLive();
+  });
+  el("accent_color").addEventListener("input", () => {
+    if (isHex(el("accent_color").value)) primaryPicker.value = el("accent_color").value;
+    applyLive();
+  });
+  el("secondary_color").addEventListener("input", () => {
+    if (isHex(el("secondary_color").value)) secondaryPicker.value = el("secondary_color").value;
+    applyLive();
+  });
+
+  // One-click palettes
+  document.querySelectorAll(".color-preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      el("accent_color").value = btn.dataset.primary;
+      el("secondary_color").value = btn.dataset.secondary;
+      primaryPicker.value = btn.dataset.primary;
+      secondaryPicker.value = btn.dataset.secondary;
+      applyLive();
+    });
+  });
+
+  // Live stamp file preview
+  const stampInput = el("stamp_upload");
+  if (stampInput) {
+    stampInput.addEventListener("change", () => {
+      const f = stampInput.files && stampInput.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = (ev) => {
+        document.querySelectorAll("[data-idc-stamp]").forEach((img) => img.setAttribute("src", ev.target.result));
+        const th = document.getElementById("stampThumb");
+        if (th) th.setAttribute("src", ev.target.result);
+        applyLive();
+      };
+      r.readAsDataURL(f);
+    });
+  }
+
+  // Bind every input/select/checkbox
+  form.querySelectorAll("input, select, textarea").forEach((ctrl) => {
+    ctrl.addEventListener("input", applyLive);
+    ctrl.addEventListener("change", applyLive);
+  });
+
+  applyLive();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,284 @@
+{% extends "base.html" %}
+{% load app_tags %}
+{% block title %}Employee ID Cards{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-person-vcard me-2"></i>Employee ID Cards</h1>
+    <div class="text-secondary">Preview, customize, and print CR80 employee ID cards (single or A4 bulk sheet).</div>
+  </div>
+  <div class="actions">
+    <a class="btn btn-outline-primary" href="{% url 'employees:id_card_settings' %}"><i class="bi bi-sliders me-1"></i>Card settings</a>
+  </div>
+</div>
+
+<ul class="nav nav-tabs mb-3">
+  <li class="nav-item">
+    <a class="nav-link {% if tab != 'issued' %}active{% endif %}" href="?tab=cards">
+      <i class="bi bi-people me-1"></i>Employees &amp; Print
+    </a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link {% if tab == 'issued' %}active{% endif %}" href="?tab=issued">
+      <i class="bi bi-patch-check me-1"></i>Issued Cards
+      {% if active_issued_count %}<span class="badge bg-soft-success ms-1">{{ active_issued_count }}</span>{% endif %}
+      {% if expiring_cards_count %}<span class="badge text-bg-warning ms-1" title="Expiring or expired">{{ expiring_cards_count }}</span>{% endif %}
+    </a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link {% if tab == 'visitors' %}active{% endif %}" href="?tab=visitors">
+      <i class="bi bi-person-badge me-1"></i>Visitor Passes
+      {% if active_visitors_count %}<span class="badge bg-soft-info ms-1">{{ active_visitors_count }}</span>{% endif %}
+    </a>
+  </li>
+</ul>
+
+{% if tab == 'visitors' %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div class="small text-secondary">Quick printable temporary passes for visitors, vendors, interns, or contractors.</div>
+  <a class="btn btn-sm btn-primary" href="{% url 'employees:visitor_pass_create' %}"><i class="bi bi-plus-lg me-1"></i>New visitor pass</a>
+</div>
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr><th>Pass #</th><th>Visitor</th><th>Type</th><th>Host</th><th>Valid Until</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+        {% for vp in visitor_passes %}
+        <tr>
+          <td class="mono fw-semibold">{{ vp.pass_no }}</td>
+          <td><div class="fw-semibold">{{ vp.visitor_name }}</div>{% if vp.organization %}<div class="small text-secondary">{{ vp.organization }}</div>{% endif %}</td>
+          <td><span class="badge bg-soft-warning">{{ vp.get_pass_type_display }}</span></td>
+          <td class="small">{{ vp.host_employee.name|default:"—" }}</td>
+          <td class="small {% if vp.is_expired and vp.status == 'active' %}text-danger fw-semibold{% endif %}">{{ vp.valid_until|date:"d M Y, H:i" }}</td>
+          <td><span class="badge {% if vp.status == 'active' %}bg-soft-success{% elif vp.status == 'checked_out' %}bg-soft-secondary{% else %}bg-soft-danger{% endif %}">{{ vp.get_status_display }}</span></td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:visitor_pass_print' vp.pk %}"><i class="bi bi-printer me-1"></i>Print</a>
+            {% if vp.status == 'active' %}
+            <form method="post" action="{% url 'employees:visitor_pass_checkout' vp.pk %}" class="d-inline">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-success">Check out</button>
+            </form>
+            {% endif %}
+            <form method="post" action="{% url 'employees:visitor_pass_delete' vp.pk %}" class="d-inline" data-confirm="Delete pass {{ vp.pass_no }}?">{% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="text-center text-secondary py-4">No visitor passes yet. Click <strong>New visitor pass</strong> to create one.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% elif tab == 'issued' %}
+<form class="filter-bar row g-2 align-items-end mb-3">
+  <input type="hidden" name="tab" value="issued">
+  <div class="col-md-3">
+    <select class="form-select" name="card_status">
+      <option value="all" {% if card_status == 'all' %}selected{% endif %}>All statuses</option>
+      <option value="expiring" {% if card_status == 'expiring' %}selected{% endif %}>Expiring / expired (30 days)</option>
+      {% for val, label in card_statuses %}
+        <option value="{{ val }}" {% if card_status == val %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-auto"><button class="btn btn-outline-primary"><i class="bi bi-funnel me-1"></i>Filter</button></div>
+</form>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Serial</th>
+          <th>Employee</th>
+          <th>Issued</th>
+          <th>Valid Until</th>
+          <th>Status</th>
+          <th>Printed</th>
+          <th>Asset</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in issued_cards %}
+        <tr>
+          <td class="mono fw-semibold">{{ c.card_serial }}</td>
+          <td><a class="fw-semibold text-decoration-none" href="{{ c.employee.get_absolute_url }}">{{ c.employee.name }}</a>
+            <div class="small text-secondary">{{ c.employee.department|default:"—" }}</div></td>
+          <td class="small">{{ c.issued_date|date:"d M Y" }}</td>
+          <td class="small">{% if c.valid_until %}{{ c.valid_until|date:"d M Y" }}{% else %}—{% endif %}</td>
+          <td>
+            <span class="badge {% if c.status == 'active' %}bg-soft-success{% elif c.status == 'replaced' %}bg-soft-secondary{% else %}bg-soft-danger{% endif %}">{{ c.get_status_display }}</span>
+            {% if c.status == 'active' and c.is_expired %}<span class="badge text-bg-danger ms-1">Expired</span>{% elif c.is_expiring_soon %}<span class="badge text-bg-warning ms-1">Soon</span>{% endif %}
+          </td>
+          <td class="small text-secondary">{% if c.print_count %}{{ c.print_count }}× · {{ c.printed_at|date:"d M" }}{% else %}—{% endif %}</td>
+          <td class="small">{% if c.asset_id %}<a class="mono" href="{% url 'employees:asset_edit' c.asset_id %}">{{ c.asset.asset_tag }}</a>{% else %}—{% endif %}</td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:id_card' c.employee_id %}"><i class="bi bi-eye"></i></a>
+            <a class="btn btn-sm btn-light" href="{% url 'verify_id_card' c.verify_token %}" target="_blank" rel="noopener" title="QR Verification Page"><i class="bi bi-qr-code-scan"></i></a>
+            {% if c.status == 'active' %}
+              <form method="post" action="{% url 'employees:id_card_status' c.pk %}" class="d-inline" data-confirm="Mark {{ c.card_serial }} as LOST?">{% csrf_token %}
+                <input type="hidden" name="status" value="lost">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="btn btn-sm btn-outline-warning">Lost</button>
+              </form>
+              <form method="post" action="{% url 'employees:id_card_status' c.pk %}" class="d-inline" data-confirm="REVOKE {{ c.card_serial }}?">{% csrf_token %}
+                <input type="hidden" name="status" value="revoked">
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="btn btn-sm btn-outline-danger">Revoke</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="8" class="text-center text-secondary py-4">No tracked ID cards issued yet. Open any employee's card preview and click <strong>Issue card</strong>.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-3">
+    <div class="card card-body py-2">
+      <div class="small text-secondary">Total in view</div>
+      <div class="fs-4 fw-bold">{{ total_count }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card card-body py-2">
+      <div class="small text-secondary">Ready to print</div>
+      <div class="fs-4 fw-bold text-success">{{ ready_count }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card card-body py-2">
+      <div class="small text-secondary">Missing photo</div>
+      <div class="fs-4 fw-bold {% if missing_photo_count %}text-warning{% endif %}">{{ missing_photo_count }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card card-body py-2">
+      <div class="small text-secondary">Missing blood group</div>
+      <div class="fs-4 fw-bold {% if missing_bg_count %}text-secondary{% endif %}">{{ missing_bg_count }}</div>
+    </div>
+  </div>
+</div>
+
+<form class="filter-bar row g-2 align-items-end mb-3">
+  <div class="col-md-3"><input class="form-control" name="q" value="{{ q }}" placeholder="Name, ID, phone"></div>
+  <div class="col-md-2">
+    <select class="form-select" name="department">
+      <option value="">All departments</option>
+      {% for d in departments %}<option value="{{ d.pk }}" {% if request.GET.department == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-md-2">
+    <select class="form-select" name="status">
+      <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
+      <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option>
+      <option value="all" {% if status == 'all' %}selected{% endif %}>All</option>
+    </select>
+  </div>
+  <div class="col-md-3">
+    <select class="form-select" name="readiness">
+      <option value="all" {% if readiness == 'all' %}selected{% endif %}>All readiness states</option>
+      <option value="ready" {% if readiness == 'ready' %}selected{% endif %}>Ready to print</option>
+      <option value="not_issued" {% if readiness == 'not_issued' %}selected{% endif %}>Not yet issued ({{ not_issued_count }})</option>
+      <option value="incomplete" {% if readiness == 'incomplete' %}selected{% endif %}>Missing any detail</option>
+      <option value="missing_photo" {% if readiness == 'missing_photo' %}selected{% endif %}>Missing photo</option>
+      <option value="missing_blood" {% if readiness == 'missing_blood' %}selected{% endif %}>Missing blood group</option>
+    </select>
+  </div>
+  <div class="col-auto"><button class="btn btn-outline-primary"><i class="bi bi-funnel me-1"></i>Filter</button></div>
+</form>
+
+<form method="post" action="{% url 'employees:id_card_bulk' %}" id="idCardBulkForm">{% csrf_token %}
+  <div class="card card-body py-2 mb-2 d-none" id="idcBulkBar">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <span><strong id="idcBulkCount">0</strong> selected</span>
+      <button type="submit" class="btn btn-sm btn-outline-primary" data-no-spin><i class="bi bi-printer me-1"></i>Print A4 Sheet</button>
+      <button type="submit" class="btn btn-sm btn-success" formaction="{% url 'employees:id_card_bulk_issue' %}" data-no-spin><i class="bi bi-patch-check me-1"></i>Bulk Issue + QR &amp; Print</button>
+      <button type="submit" class="btn btn-sm btn-primary" formaction="{% url 'employees:id_card_bulk_pdf' %}" data-no-spin><i class="bi bi-file-earmark-pdf me-1"></i>Download A4 PDF</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead>
+          <tr>
+            <th style="width:32px"><input class="form-check-input" type="checkbox" id="idcSelectAll" title="Select all"></th>
+            <th>ID</th>
+            <th>Employee</th>
+            <th>Department</th>
+            <th>Designation</th>
+            <th>Blood</th>
+            <th>Readiness</th>
+            <th class="text-end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in rows %}
+          {% with e=r.employee %}
+          <tr>
+            <td><input class="form-check-input idc-check" type="checkbox" name="ids" value="{{ e.pk }}"></td>
+            <td class="mono">{{ e.device_user_id }}</td>
+            <td>
+              <a class="fw-semibold d-inline-flex align-items-center gap-2 text-decoration-none" href="{{ e.get_absolute_url }}">
+                {% if e.photo_url %}
+                  <img src="{{ e.photo_url }}" alt="" class="rounded-circle flex-shrink-0" style="width:28px;height:28px;object-fit:cover">
+                {% else %}
+                  <span class="rounded-circle bg-light border d-inline-grid text-secondary flex-shrink-0" style="width:28px;height:28px;place-items:center"><i class="bi bi-person"></i></span>
+                {% endif %}
+                <span>{{ e.name }}</span>
+              </a>
+              {% if e.employment_type == 'temporary' %}<span class="badge bg-soft-info ms-1">Temp</span>{% endif %}
+            </td>
+            <td>{{ e.department|default:"—" }}</td>
+            <td>{{ e.designation|default:"—" }}</td>
+            <td>{% if e.blood_group %}<span class="badge bg-soft-danger">{{ e.blood_group }}</span>{% else %}<span class="text-secondary">—</span>{% endif %}</td>
+            <td class="small">
+              {% if not r.missing %}
+                <span class="badge bg-soft-success"><i class="bi bi-check-lg me-1"></i>Ready</span>
+              {% else %}
+                <span class="text-warning-emphasis">Missing: {{ r.missing|join:", " }}</span>
+              {% endif %}
+            </td>
+            <td class="text-end text-nowrap">
+              <a class="btn btn-sm btn-outline-primary" href="{% url 'employees:id_card' e.pk %}"><i class="bi bi-eye me-1"></i>Preview</a>
+              <a class="btn btn-sm btn-light" href="{% url 'employees:id_card_pdf' e.pk %}" title="Download CR80 PDF"><i class="bi bi-file-earmark-pdf"></i></a>
+            </td>
+          </tr>
+          {% endwith %}
+          {% empty %}
+          <tr><td colspan="8" class="text-center text-secondary py-4">No employees match the current filters.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const boxes = () => [...document.querySelectorAll(".idc-check")];
+  const update = () => {
+    const n = boxes().filter((b) => b.checked).length;
+    document.getElementById("idcBulkCount").textContent = n;
+    document.getElementById("idcBulkBar").classList.toggle("d-none", n === 0);
+  };
+  const selAll = document.getElementById("idcSelectAll");
+  if (!selAll) return;
+  selAll.addEventListener("change", (e) => {
+    boxes().forEach((b) => (b.checked = e.target.checked));
+    update();
+  });
+  boxes().forEach((b) => b.addEventListener("change", update));
+})();
+</script>
+{% endblock %}

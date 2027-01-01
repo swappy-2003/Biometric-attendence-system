@@ -1258,3 +1258,496 @@ class BulkImportAndUpdateTests(TestCase):
         self.assertContains(resp, "monthFullscreenBtn")
         self.assertContains(resp, f"{reverse('employees:detail', args=[e1.pk])}?month=2026-12")
         self.assertContains(resp, f"{reverse('employees:detail', args=[e10.pk])}?month=2026-12")
+
+    def test_id_card_module_single_bulk_pdf_and_settings(self):
+        import base64
+        import io
+        from django.contrib.auth import get_user_model
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from core.models import SystemSetting
+        from .models import Department, Designation, IDCardSettings, Location
+        from .services import import_employees_from_file
+
+        # Minimal valid 1x1 PNG
+        tiny_png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        )
+        s = SystemSetting.get()
+        s.company_name = "Sanjivani Hospital"
+        s.company_phone = "0250-123456"
+        s.company_logo = tiny_png
+        s.company_logo_type = "image/png"
+        s.company_signature = tiny_png
+        s.company_signature_type = "image/png"
+        s.save()
+
+        dept = Department.objects.create(name="Nursing")
+        desig = Designation.objects.create(name="Staff Nurse")
+        loc = Location.objects.create(name="Virar Main")
+        emp_full = Employee.objects.create(
+            device_user_id="801",
+            name="Meera Patel",
+            department=dept,
+            designation=desig,
+            location=loc,
+            blood_group="O+",
+            join_date=dt.date(2026, 1, 15),
+            emergency_contact_name="Raj Patel",
+            emergency_contact_phone="9876543210",
+            address="12 MG Road, Virar",
+            card_number=445566,
+            photo=tiny_png,
+            photo_type="image/png",
+        )
+        emp_webp = Employee.objects.create(
+            device_user_id="802",
+            name="Temp Staff",
+            employment_type=Employee.TYPE_TEMPORARY,
+            photo=b"RIFF\x10\x00\x00\x00WEBPfake",
+            photo_type="image/webp",
+        )
+
+        # Blood group shown on employee detail with ID card button
+        detail = self.client.get(reverse("employees:detail", args=[emp_full.pk]))
+        self.assertContains(detail, reverse("employees:id_card", args=[emp_full.pk]))
+        self.assertContains(detail, "O+")
+
+        # Global search finds ID Cards page
+        self.assertContains(self.client.get(reverse("global_search") + "?q=ID Card"), "ID Cards")
+
+        # ID Card Hub + readiness filters
+        hub = self.client.get(reverse("employees:id_card_hub"))
+        self.assertEqual(hub.status_code, 200)
+        self.assertContains(hub, "Meera Patel")
+        self.assertContains(hub, "Temp Staff")
+        hub_ready = self.client.get(reverse("employees:id_card_hub") + "?readiness=ready")
+        self.assertContains(hub_ready, "Meera Patel")
+        self.assertNotContains(hub_ready, "Temp Staff")
+        hub_missing_bg = self.client.get(reverse("employees:id_card_hub") + "?readiness=missing_blood")
+        self.assertNotContains(hub_missing_bg, "Meera Patel")
+        self.assertContains(hub_missing_bg, "Temp Staff")
+
+        # Settings save & invalid hex rejected
+        bad_cfg = self.client.post(reverse("employees:id_card_settings"), {
+            "card_title": "STAFF ID", "orientation": "landscape", "style": "modern",
+            "accent_color": "#zzzz", "validity_months": 24,
+        })
+        self.assertEqual(bad_cfg.status_code, 200)
+        self.assertContains(bad_cfg, "valid hex color")
+
+        ok_cfg = self.client.post(reverse("employees:id_card_settings"), {
+            "card_title": "STAFF IDENTITY",
+            "orientation": IDCardSettings.ORIENTATION_LANDSCAPE,
+            "style": IDCardSettings.STYLE_MODERN,
+            "card_language": IDCardSettings.LANG_EN,
+            "stamp_position": IDCardSettings.STAMP_PHOTO,
+            "barcode_position": "front",
+            "name_font_scale": 100,
+            "duplex_offset_x_mm": 0,
+            "duplex_offset_y_mm": 0,
+            "accent_color": "#1e40af",
+            "secondary_color": "#f59e0b",
+            "validity_months": 24,
+            "show_logo": "on",
+            "show_department": "on",
+            "show_designation": "on",
+            "show_branch": "on",
+            "show_blood_group": "on",
+            "show_join_date": "on",
+            "show_emergency_contact": "on",
+            "show_address": "on",
+            "show_rfid_number": "on",
+            "show_signature": "on",
+            "show_both_sides": "on",
+            "show_temp_badge": "on",
+            "back_note": "Return to HR if found.",
+        }, follow=True)
+        self.assertContains(ok_cfg, "ID Card settings saved.")
+        cfg = IDCardSettings.get()
+        self.assertEqual(cfg.orientation, IDCardSettings.ORIENTATION_LANDSCAPE)
+        self.assertEqual(cfg.accent_color, "#1e40af")
+
+        # Single preview across styles & orientations
+        for ori in ("portrait", "landscape"):
+            for sty in ("classic", "modern", "lanyard"):
+                p = self.client.get(reverse("employees:id_card", args=[emp_full.pk]) + f"?orientation={ori}&style={sty}&sides=both")
+                self.assertEqual(p.status_code, 200)
+                self.assertContains(p, "Meera Patel")
+                self.assertContains(p, "O+")
+
+        # WebP notice shown cleanly
+        wp = self.client.get(reverse("employees:id_card", args=[emp_webp.pk]))
+        self.assertContains(wp, "WebP/GIF")
+        self.assertContains(wp, "TEMPORARY")
+
+        # Single PDF (PNG photo + front/back, and WebP fallback without crashing)
+        pdf1 = self.client.get(reverse("employees:id_card_pdf", args=[emp_full.pk]))
+        self.assertEqual(pdf1.status_code, 200)
+        self.assertEqual(pdf1["Content-Type"], "application/pdf")
+        self.assertTrue(pdf1.content.startswith(b"%PDF-1.4"))
+        self.assertIn(b"Meera Patel", pdf1.content)
+        self.assertIn(b"ImLogo", pdf1.content)
+        self.assertIn(b"ImSign", pdf1.content)
+        self.assertIn(b"/Count 2", pdf1.content)
+
+        pdf_front = self.client.get(reverse("employees:id_card_pdf", args=[emp_full.pk]) + "?sides=front")
+        self.assertIn(b"/Count 1", pdf_front.content)
+
+        pdf_webp = self.client.get(reverse("employees:id_card_pdf", args=[emp_webp.pk]))
+        self.assertEqual(pdf_webp.status_code, 200)
+        self.assertTrue(pdf_webp.content.startswith(b"%PDF-1.4"))
+
+        # Bulk print HTML & A4 PDF across >1 page
+        extra_emps = [Employee.objects.create(device_user_id=f"9{i:02d}", name=f"Card User {i}") for i in range(9)]
+        all_ids = [emp_full.pk, emp_webp.pk] + [e.pk for e in extra_emps]
+        bulk_html = self.client.post(reverse("employees:id_card_bulk"), {"ids": all_ids})
+        self.assertEqual(bulk_html.status_code, 200)
+        self.assertContains(bulk_html, "A4 ID Card Print Sheet")
+        self.assertContains(bulk_html, "Meera Patel")
+
+        bulk_pdf = self.client.post(reverse("employees:id_card_bulk_pdf"), {"ids": all_ids})
+        self.assertEqual(bulk_pdf.status_code, 200)
+        self.assertEqual(bulk_pdf["Content-Type"], "application/pdf")
+        self.assertTrue(bulk_pdf.content.startswith(b"%PDF-1.4"))
+        # 11 landscape cards at 8/page -> 2 front + 2 back = 4 pages
+        self.assertIn(b"/Count 4", bulk_pdf.content)
+
+        # Blood group CSV import & XLSX export
+        csv_data = "Employee ID,Name,Blood group\n850,Blood Test Emp,ab-\n".encode("utf-8")
+        summary = import_employees_from_file(SimpleUploadedFile("bg.csv", csv_data))
+        self.assertEqual(summary["created"], 1)
+        self.assertEqual(Employee.objects.get(device_user_id="850").blood_group, "AB-")
+
+        xlsx_resp = self.client.get(reverse("employees:list") + "?export=xlsx")
+        self.assertEqual(xlsx_resp.status_code, 200)
+        self.assertIn("spreadsheetml", xlsx_resp["Content-Type"])
+
+        # Non-staff user redirected away from staff ID card endpoints
+        User = get_user_model()
+        emp_user = User.objects.create_user("nonstaff_idc", "", "Pass12345", is_staff=False)
+        emp_full.user = emp_user
+        emp_full.save(update_fields=["user"])
+        self.client.force_login(emp_user)
+        self.assertEqual(self.client.get(reverse("employees:id_card_hub")).status_code, 302)
+        self.assertEqual(self.client.get(reverse("employees:id_card_pdf", args=[emp_full.pk])).status_code, 302)
+
+    def test_id_card_phase2_tracking_qr_verify_assets_email_and_selfservice(self):
+        from django.contrib.auth import get_user_model
+        from django.core import mail
+        from django.test import override_settings
+        from core.models import SystemSetting
+        from .models import CompanyAsset, Department, Designation, EmployeeIDCard, IDCardSettings, Location
+
+        s = SystemSetting.get()
+        s.company_name = "City Hospital"
+        s.company_phone = "022-99998888"
+        s.smtp_host = "localhost"
+        s.smtp_username = "hr@example.com"
+        s.smtp_from_email = "hr@example.com"
+        s.save()
+
+        dept = Department.objects.create(name="ICU")
+        desig = Designation.objects.create(name="Senior Nurse")
+        loc = Location.objects.create(name="Main Wing")
+        User = get_user_model()
+        emp_user = User.objects.create_user("idc_self", "", "Pass12345", is_staff=False)
+        emp = Employee.objects.create(
+            device_user_id="910",
+            name="Priya Nair",
+            department=dept,
+            designation=desig,
+            location=loc,
+            email="priya@example.com",
+            phone="9988776655",
+            address="Secret Residential Address 42",
+            tax_id="ABCDE9999F",
+            aadhaar_number="123412341234",
+            bank_account_number="998877665544",
+            card_number=778899,
+            user=emp_user,
+        )
+
+        # Issue first card with auto asset sync
+        soon = timezone.localdate() + dt.timedelta(days=10)
+        r1 = self.client.post(reverse("employees:id_card_issue", args=[emp.pk]), {
+            "valid_until": soon.isoformat(),
+            "reissue_reason": "New joiner",
+            "sync_asset": "on",
+        }, follow=True)
+        self.assertContains(r1, "Issued ID card")
+        card1 = EmployeeIDCard.objects.get(employee=emp)
+        self.assertEqual(card1.status, EmployeeIDCard.STATUS_ACTIVE)
+        self.assertTrue(card1.card_serial.startswith("IDC-"))
+        self.assertIsNotNone(card1.asset)
+        self.assertEqual(card1.asset.category, "id_card")
+        self.assertEqual(card1.asset.status, CompanyAsset.STATUS_ASSIGNED)
+
+        # Card preview shows QR SVG & serial; PDF contains SCAN TO VERIFY
+        preview = self.client.get(reverse("employees:id_card", args=[emp.pk]))
+        self.assertContains(preview, "<svg")
+        self.assertContains(preview, card1.card_serial)
+        pdf = self.client.get(reverse("employees:id_card_pdf", args=[emp.pk]))
+        self.assertEqual(pdf.status_code, 200)
+        self.assertIn(b"SCAN TO VERIFY", pdf.content)
+
+        # Expiring card alert shows in Issued tab & top-bar notifications
+        issued_tab = self.client.get(reverse("employees:id_card_hub") + "?tab=issued&card_status=expiring")
+        self.assertContains(issued_tab, card1.card_serial)
+        self.assertContains(issued_tab, "Expiring employee ID cards")
+
+        # Email ID card PDF
+        mail.outbox.clear()
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            em = self.client.post(reverse("employees:id_card_email", args=[emp.pk]), follow=True)
+            self.assertContains(em, "Emailed ID card PDF to priya@example.com")
+            self.assertEqual(len(mail.outbox), 1)
+            self.assertEqual(len(mail.outbox[0].attachments), 1)
+            self.assertEqual(mail.outbox[0].attachments[0][2], "application/pdf")
+
+        # Reissue marks card1 replaced and creates card2
+        self.client.post(reverse("employees:id_card_issue", args=[emp.pk]), {
+            "reissue_reason": "Damaged badge",
+            "sync_asset": "on",
+        })
+        card1.refresh_from_db()
+        self.assertEqual(card1.status, EmployeeIDCard.STATUS_REPLACED)
+        card2 = EmployeeIDCard.objects.get(employee=emp, status=EmployeeIDCard.STATUS_ACTIVE)
+        self.assertNotEqual(card1.verify_token, card2.verify_token)
+
+        # Public QR verification page (logged out) exposes NO sensitive PII
+        self.client.logout()
+        v_ok = self.client.get(reverse("verify_id_card", args=[card2.verify_token]))
+        self.assertEqual(v_ok.status_code, 200)
+        self.assertContains(v_ok, "Verified Active Employee")
+        self.assertContains(v_ok, "Priya Nair")
+        self.assertContains(v_ok, card2.card_serial)
+        for secret in ("9988776655", "priya@example.com", "Secret Residential Address", "ABCDE9999F", "123412341234", "998877665544"):
+            self.assertNotContains(v_ok, secret)
+
+        v_old = self.client.get(reverse("verify_id_card", args=[card1.verify_token]))
+        self.assertContains(v_old, "Replaced by Newer Card")
+
+        # Self-service digital ID card & toggle
+        self.client.force_login(emp_user)
+        ss_html = self.client.get(reverse("selfservice:id_card"))
+        self.assertEqual(ss_html.status_code, 200)
+        self.assertContains(ss_html, card2.card_serial)
+        self.assertContains(ss_html, "<svg")
+        ss_pdf = self.client.get(reverse("selfservice:id_card_pdf"))
+        self.assertEqual(ss_pdf["Content-Type"], "application/pdf")
+
+        cfg = IDCardSettings.get()
+        cfg.allow_self_service_view = False
+        cfg.save()
+        self.assertEqual(self.client.get(reverse("selfservice:id_card")).status_code, 302)
+        self.assertEqual(self.client.get(reverse("selfservice:id_card_pdf")).status_code, 302)
+
+        # Staff marks card2 lost -> retires linked asset & updates QR verification status
+        self.client.force_login(User.objects.get(username="admin"))
+        self.client.post(reverse("employees:id_card_status", args=[card2.pk]), {"status": "lost", "note": "Left on bus"})
+        card2.refresh_from_db()
+        card2.asset.refresh_from_db()
+        self.assertEqual(card2.status, EmployeeIDCard.STATUS_LOST)
+        self.assertEqual(card2.asset.status, CompanyAsset.STATUS_RETIRED)
+
+        self.client.logout()
+        v_lost = self.client.get(reverse("verify_id_card", args=[card2.verify_token]))
+        self.assertContains(v_lost, "Reported Lost")
+
+    def test_id_card_customization_templates_languages_and_stamp(self):
+        import base64
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .models import Designation, IDCardSettings
+
+        tiny_png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        )
+        desig = Designation.objects.create(name="Pharmacist")
+        emp = Employee.objects.create(
+            device_user_id="664",
+            name="Rohit Kamble",
+            designation=desig,
+            phone="9822502284",
+            join_date=dt.date(2027, 1, 1),
+            photo=tiny_png,
+            photo_type="image/png",
+        )
+
+        # Save rich customization (trust line, tagline, front footer, dual colors, Marathi, stamp)
+        resp = self.client.post(reverse("employees:id_card_settings"), {
+            "card_title": "STAFF ID CARD",
+            "org_trust_name": "Swami Vivekanand Medical Mission",
+            "org_display_name": "Sanjivani Hospital",
+            "org_tagline": "Many Hopes... One Hospital",
+            "front_footer_text": "Station Road, Virar (W), Palghar - 401303",
+            "signatory_label": "Secretary",
+            "orientation": IDCardSettings.ORIENTATION_LANDSCAPE,
+            "style": IDCardSettings.STYLE_WAVE,
+            "card_language": IDCardSettings.LANG_MR,
+            "accent_color": "#1d4ed8",
+            "secondary_color": "#f59e0b",
+            "validity_months": 12,
+            "barcode_position": "front",
+            "name_font_scale": 100,
+            "duplex_offset_x_mm": 0,
+            "duplex_offset_y_mm": 0,
+            "stamp_position": IDCardSettings.STAMP_PHOTO,
+            "stamp_upload": SimpleUploadedFile("stamp.png", tiny_png, content_type="image/png"),
+            "label_emp_id": "Emp No.",
+            "show_stamp": "on",
+            "show_logo": "on",
+            "show_designation": "on",
+            "show_phone": "on",
+            "show_validity_range": "on",
+            "show_signature_front": "on",
+            "show_front_footer": "on",
+            "show_both_sides": "on",
+        }, follow=True)
+        self.assertContains(resp, "ID Card settings saved.")
+        cfg = IDCardSettings.get()
+        self.assertTrue(bool(cfg.stamp_image))
+        self.assertEqual(self.client.get(reverse("employees:id_card_stamp")).status_code, 200)
+
+        # All 10 templates & both orientations render cleanly
+        for sty in ("classic", "modern", "lanyard", "wave", "sidebar", "gradient", "geometric", "badge_pill", "corner_frame", "dark_hero"):
+            for ori in ("portrait", "landscape"):
+                page = self.client.get(
+                    reverse("employees:id_card", args=[emp.pk]) + f"?style={sty}&orientation={ori}"
+                )
+                self.assertEqual(page.status_code, 200)
+                self.assertContains(page, "Swami Vivekanand Medical Mission")
+                self.assertContains(page, "Many Hopes... One Hospital")
+                self.assertContains(page, "Station Road, Virar (W)")
+                self.assertContains(page, "Secretary")
+                self.assertContains(page, "01/01/2027 to 01/01/2028")
+                self.assertContains(page, "Emp No.")  # custom label override wins
+                self.assertContains(page, "संपर्क क्र.")  # Marathi preset label
+                self.assertContains(page, "वैधता")       # Marathi preset label
+                self.assertContains(page, reverse("employees:id_card_stamp"))
+                self.assertContains(page, "Devanagari")  # Unicode print tip
+
+        # PDF export works across all 10 styles and embeds ImStamp
+        for sty in ("classic", "modern", "lanyard", "wave", "sidebar", "gradient", "geometric", "badge_pill", "corner_frame", "dark_hero"):
+            pdf = self.client.get(
+                reverse("employees:id_card_pdf", args=[emp.pk]) + f"?style={sty}&accent=%231d4ed8&secondary=%23f59e0b&lang=en"
+            )
+            self.assertEqual(pdf.status_code, 200)
+            self.assertTrue(pdf.content.startswith(b"%PDF-1.4"))
+            self.assertIn(b"ImStamp", pdf.content)
+            self.assertIn(b"01/01/2027 to 01/01/2028", pdf.content)
+
+    def test_id_card_phase3_barcode_rules_presets_bulk_issue_and_visitors(self):
+        from .models import Department, EmployeeIDCard, IDCardColorRule, IDCardPreset, IDCardSettings, LicenceVehicle, VisitorPass
+
+        dept_doc = Department.objects.create(name="Medical")
+        dept_nur = Department.objects.create(name="Nursing")
+        e_doc = Employee.objects.create(
+            device_user_id="5006", name="Dr. Manoj", department=dept_doc,
+            phone="9822502284", employment_type=Employee.TYPE_PERMANENT,
+        )
+        e_nur = Employee.objects.create(
+            device_user_id="5007", name="Sister Anu", department=dept_nur,
+            phone="9123456789", employment_type=Employee.TYPE_TEMPORARY,
+        )
+        LicenceVehicle.objects.create(
+            record_type=LicenceVehicle.RECORD_LICENCE, title="MMC Registration",
+            identifier="MMC-2026-8812", employee=e_doc, status=LicenceVehicle.STATUS_ACTIVE,
+        )
+
+        # Configure barcode, licence no, secondary helpline, font scale, duplex offset
+        cfg = IDCardSettings.get()
+        cfg.show_barcode = True
+        cfg.barcode_position = "front"
+        cfg.show_licence_no = True
+        cfg.secondary_contact_number = "9552502284"
+        cfg.show_phone = True
+        cfg.name_font_scale = 92
+        cfg.duplex_offset_x_mm = 1.5
+        cfg.duplex_offset_y_mm = -1.0
+        cfg.save()
+
+        # Color rules precedence: dept+type > dept > type > default
+        r_doc = self.client.post(reverse("employees:id_card_color_rule_save"), {
+            "department": dept_doc.pk, "employment_type": "",
+            "primary_color": "#1e3a8a", "secondary_color": "#38bdf8",
+        })
+        self.assertEqual(r_doc.status_code, 302)
+        self.client.post(reverse("employees:id_card_color_rule_save"), {
+            "department": "", "employment_type": Employee.TYPE_TEMPORARY,
+            "primary_color": "#b45309", "secondary_color": "#f59e0b",
+        })
+        self.assertEqual(IDCardColorRule.objects.count(), 2)
+
+        # Preview checks: barcode SVG, licence no, helpline, font scale, dept color override
+        p_doc = self.client.get(reverse("employees:id_card", args=[e_doc.pk]))
+        self.assertContains(p_doc, "Barcode 5006")
+        self.assertContains(p_doc, "MMC-2026-8812")
+        self.assertContains(p_doc, "9822502284 / 9552502284")
+        self.assertContains(p_doc, "--idc-accent:#1e3a8a")
+        self.assertContains(p_doc, "--idc-name-scale:92%")
+
+        p_nur = self.client.get(reverse("employees:id_card", args=[e_nur.pk]))
+        self.assertContains(p_nur, "--idc-accent:#b45309")
+
+        # Detail page onboarding link & canvas cropper
+        detail = self.client.get(reverse("employees:detail", args=[e_doc.pk]))
+        self.assertContains(detail, "cropCanvas")
+        self.assertContains(detail, reverse("employees:id_card", args=[e_doc.pk]))
+
+        # Hub 'not_issued' filter shows both before issuing
+        hub_un = self.client.get(reverse("employees:id_card_hub") + "?readiness=not_issued")
+        self.assertContains(hub_un, "Dr. Manoj")
+        self.assertContains(hub_un, "Sister Anu")
+
+        # Bulk issue tracked cards -> redirects to bulk print & records print_count
+        bi = self.client.post(reverse("employees:id_card_bulk_issue"), {"ids": [e_doc.pk, e_nur.pk]}, follow=True)
+        self.assertContains(bi, "Issued 2 tracked ID card(s)")
+        self.assertContains(bi, "translate(1.5mm, -1.0mm)")
+        c_doc = EmployeeIDCard.objects.get(employee=e_doc, status=EmployeeIDCard.STATUS_ACTIVE)
+        self.assertEqual(c_doc.print_count, 1)
+        self.assertIsNotNone(c_doc.printed_at)
+
+        # Bulk PDF bumps print_count & applies duplex offset cleanly
+        bpdf = self.client.post(reverse("employees:id_card_bulk_pdf"), {"ids": [e_doc.pk, e_nur.pk]})
+        self.assertEqual(bpdf.status_code, 200)
+        self.assertTrue(bpdf.content.startswith(b"%PDF-1.4"))
+        c_doc.refresh_from_db()
+        self.assertEqual(c_doc.print_count, 2)
+
+        # Save preset, reset to defaults, re-apply preset, delete preset
+        self.client.post(reverse("employees:id_card_preset_save"), {"preset_name": "Hospital Blue"})
+        preset = IDCardPreset.objects.get(name="Hospital Blue")
+        self.client.post(reverse("employees:id_card_settings_reset"))
+        cfg.refresh_from_db()
+        self.assertEqual(cfg.secondary_contact_number, "")
+        self.assertFalse(cfg.show_licence_no)
+        self.client.post(reverse("employees:id_card_preset_apply", args=[preset.pk]))
+        cfg.refresh_from_db()
+        self.assertEqual(cfg.secondary_contact_number, "9552502284")
+        self.assertTrue(cfg.show_licence_no)
+        self.client.post(reverse("employees:id_card_preset_delete", args=[preset.pk]))
+        self.assertFalse(IDCardPreset.objects.filter(pk=preset.pk).exists())
+
+        # Visitor quick pass: create, print (QR + barcode), list tab, checkout, delete
+        now = timezone.localtime()
+        vp_resp = self.client.post(reverse("employees:visitor_pass_create"), {
+            "visitor_name": "Karan Mehta",
+            "phone": "9000011111",
+            "organization": "Apex Diagnostics",
+            "pass_type": VisitorPass.TYPE_VENDOR,
+            "purpose": "Lab machine calibration",
+            "host_employee": e_doc.pk,
+            "valid_from": now.strftime("%Y-%m-%dT%H:%M"),
+            "valid_until": (now + dt.timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M"),
+        }, follow=True)
+        vp = VisitorPass.objects.get(visitor_name="Karan Mehta")
+        self.assertContains(vp_resp, vp.pass_no)
+        self.assertContains(vp_resp, "Vendor")
+        self.assertContains(vp_resp, f"Barcode {vp.pass_no}")
+        vtab = self.client.get(reverse("employees:id_card_hub") + "?tab=visitors")
+        self.assertContains(vtab, vp.pass_no)
+        self.client.post(reverse("employees:visitor_pass_checkout", args=[vp.pk]))
+        vp.refresh_from_db()
+        self.assertEqual(vp.status, VisitorPass.STATUS_CHECKED_OUT)
+        self.client.post(reverse("employees:visitor_pass_delete", args=[vp.pk]))
+        self.assertFalse(VisitorPass.objects.filter(pk=vp.pk).exists())

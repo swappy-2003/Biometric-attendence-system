@@ -8,6 +8,7 @@ from attendance import selfservice
 from attendance.views import holiday_crud, leavetype_crud, shift_crud
 from core import views as core_views
 from core.login import ProtectedLoginView
+from employees import views as employee_views
 from employees.views import department_crud, designation_crud, location_crud
 
 admin.site.site_header = "Biometric Attendance - Database admin"
@@ -37,6 +38,8 @@ urlpatterns = [
     path("company-logo/", core_views.company_logo, name="company_logo"),
     path("company-signature/", core_views.company_signature, name="company_signature"),
     path("activity/", core_views.activity_log, name="activity_log"),
+    path("id/verify/<str:token>/", employee_views.verify_id_card, name="verify_id_card"),
+    path("id/verify/<str:token>/photo/", employee_views.verify_id_card_photo, name="verify_id_card_photo"),
     path("employees/", include("employees.urls")),
     path("devices/", include("devices.urls")),
     path("attendance/", include("attendance.urls")),

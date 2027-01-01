@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}New Visitor / Temp Pass{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-person-badge me-2"></i>Create Visitor / Temporary Pass</h1>
+    <div class="text-secondary">Issue a quick printable badge for visitors, vendors, interns, or contractors.</div>
+  </div>
+  <div class="actions">
+    <a class="btn btn-light" href="{% url 'employees:id_card_hub' %}?tab=visitors"><i class="bi bi-arrow-left me-1"></i>Back to passes</a>
+  </div>
+</div>
+
+<div class="card" style="max-width:720px">
+  <div class="card-body">
+    <form method="post">{% csrf_token %}
+      <div class="row g-3">
+        {% for field in form %}
+        <div class="{% if field.name == 'notes' or field.name == 'purpose' %}col-12{% else %}col-md-6{% endif %}">
+          <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {{ field }}
+          {% if field.errors %}<div class="text-danger small">{{ field.errors|join:", " }}</div>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="mt-4 d-flex gap-2">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-printer me-1"></i>Create &amp; Preview Pass</button>
+        <a class="btn btn-light" href="{% url 'employees:id_card_hub' %}?tab=visitors">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

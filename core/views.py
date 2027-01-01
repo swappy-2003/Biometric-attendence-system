@@ -563,6 +563,7 @@ def global_search(request):
         ("Employees", "People", reverse("employees:list"), "bi-people"),
         ("Locations / Branches", "Setup", reverse("location_list"), "bi-geo-alt"),
         ("Departments", "People", reverse("department_list"), "bi-diagram-3"),
+        ("ID Cards", "People", reverse("employees:id_card_hub"), "bi-person-vcard"),
         ("Letters & templates", "People", reverse("employees:letter_templates"), "bi-file-earmark-richtext"),
         ("Company assets", "People", reverse("employees:asset_list"), "bi-laptop"),
         ("Insurance policies", "People", reverse("employees:insurance_list"), "bi-shield-plus"),

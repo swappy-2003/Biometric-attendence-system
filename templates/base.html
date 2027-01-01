@@ -43,6 +43,7 @@
   <a class="nav-link {% if ns == 'employees' and url == 'list' or ns == 'employees' and url == 'detail' or ns == 'employees' and url == 'create' or ns == 'employees' and url == 'edit' or ns == 'employees' and url == 'import' or ns == 'employees' and url == 'removed' %}active{% endif %}" href="{% url 'employees:list' %}"><i class="bi bi-people"></i>{{ "Employees"|tr:lang }}</a>
   <a class="nav-link {% if url == 'department_list' or url == 'department_create' or url == 'department_edit' %}active{% endif %}" href="{% url 'department_list' %}"><i class="bi bi-diagram-3"></i>{{ "Departments"|tr:lang }}</a>
   <a class="nav-link {% if url == 'designation_list' or url == 'designation_create' or url == 'designation_edit' %}active{% endif %}" href="{% url 'designation_list' %}"><i class="bi bi-person-badge"></i>{{ "Designations"|tr:lang }}</a>
+  <a class="nav-link {% if 'id_card' in url %}active{% endif %}" href="{% url 'employees:id_card_hub' %}"><i class="bi bi-person-vcard"></i>{{ "ID Cards"|tr:lang }}</a>
   <a class="nav-link {% if 'letter' in url %}active{% endif %}" href="{% url 'employees:letter_templates' %}"><i class="bi bi-file-earmark-richtext"></i>{{ "Letters & templates"|tr:lang }}</a>
   <a class="nav-link {% if 'asset' in url %}active{% endif %}" href="{% url 'employees:asset_list' %}"><i class="bi bi-laptop"></i>{{ "Assets"|tr:lang }}</a>
   <a class="nav-link {% if 'insurance' in url %}active{% endif %}" href="{% url 'employees:insurance_list' %}"><i class="bi bi-shield-plus"></i>{{ "Insurance"|tr:lang }}</a>
@@ -134,6 +135,7 @@
   <a class="nav-link {% if url == 'expenses' %}active{% endif %}" href="{% url 'selfservice:expenses' %}"><i class="bi bi-receipt"></i>{{ "My expenses"|tr:lang }}</a>
   <a class="nav-link {% if url == 'records' %}active{% endif %}" href="{% url 'selfservice:records' %}"><i class="bi bi-folder-check"></i>{{ "My letters & assets"|tr:lang }}</a>
   <a class="nav-link {% if url == 'profile' %}active{% endif %}" href="{% url 'selfservice:profile' %}"><i class="bi bi-person-circle"></i>{{ "My profile & docs"|tr:lang }}</a>
+  <a class="nav-link {% if url == 'id_card' %}active{% endif %}" href="{% url 'selfservice:id_card' %}"><i class="bi bi-person-vcard"></i>{{ "My ID card"|tr:lang }}</a>
   <a class="nav-link {% if url == 'helpdesk' %}active{% endif %}" href="{% url 'selfservice:helpdesk' %}"><i class="bi bi-life-preserver"></i>{{ "Helpdesk"|tr:lang }}</a>
 </aside>
 <script>

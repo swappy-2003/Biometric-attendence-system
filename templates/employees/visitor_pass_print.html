@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Pass · {{ vp.pass_no }}{% endblock %}
+{% block head %}
+<style>
+.vpass {
+  width: 53.98mm;
+  height: 85.6mm;
+  border: 0.4mm solid #cbd5e1;
+  border-radius: 3mm;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  box-sizing: border-box;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.vpass-hdr { background: #d97706; color: #fff; text-align: center; padding: 3mm 2.5mm 2.2mm; }
+.vpass-type { background: #1e293b; color: #fbbf24; text-align: center; font-size: 7pt; font-weight: 800; letter-spacing: .1em; padding: 1mm; text-transform: uppercase; }
+.vpass-body { flex: 1; padding: 3mm; display: flex; flex-direction: column; gap: 1.4mm; text-align: center; }
+.vpass-qr { width: 16mm; height: 16mm; margin: 1mm auto 0; border: 0.25mm solid #e2e8f0; padding: 0.4mm; }
+.vpass-qr svg { width: 100%; height: 100%; display: block; }
+.vpass-bar svg { width: 85%; height: 4.5mm; display: block; margin: 1mm auto 0; }
+.vpass-ftr { background: #f8fafc; border-top: 0.25mm solid #e2e8f0; font-size: 4.6pt; color: #475569; padding: 1.2mm 2mm; text-align: center; }
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+  html, body, .app-main, .app-content { display: block !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; background: #fff !important; }
+  .app-sidebar, .app-topbar, .no-print { display: none !important; }
+  .vpass-wrap { margin: 8mm auto !important; padding: 1.5mm !important; border: 0.3mm dashed #9ca3af !important; display: inline-block !important; break-inside: avoid !important; }
+}
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head no-print">
+  <div>
+    <h1 class="page-title"><i class="bi bi-person-badge me-2"></i>{{ vp.get_pass_type_display }} Pass · {{ vp.pass_no }}</h1>
+    <div class="text-secondary">{{ vp.visitor_name }} · Valid until {{ vp.valid_until|date:"d M Y, H:i" }}</div>
+  </div>
+  <div class="actions">
+    <a class="btn btn-light" href="{% url 'employees:id_card_hub' %}?tab=visitors"><i class="bi bi-arrow-left me-1"></i>All passes</a>
+    <button type="button" class="btn btn-primary" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print Pass</button>
+    {% if vp.status == 'active' %}
+    <form method="post" action="{% url 'employees:visitor_pass_checkout' vp.pk %}" class="d-inline">{% csrf_token %}
+      <button class="btn btn-outline-success"><i class="bi bi-box-arrow-right me-1"></i>Check out</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="text-center">
+  <div class="vpass-wrap d-inline-block shadow-sm rounded">
+    <div class="vpass">
+      <div class="vpass-hdr">
+        <div class="fw-bold" style="font-size:8pt">{{ company_name }}</div>
+        {% if company_subtitle %}<div style="font-size:4.7pt;opacity:.9">{{ company_subtitle }}</div>{% endif %}
+      </div>
+      <div class="vpass-type">{{ vp.get_pass_type_display }}</div>
+      <div class="vpass-body">
+        <div class="mono fw-bold" style="font-size:6.2pt;color:#64748b">{{ vp.pass_no }}</div>
+        <div class="fw-bold" style="font-size:10pt;line-height:1.15">{{ vp.visitor_name }}</div>
+        {% if vp.organization %}<div style="font-size:5.8pt;color:#475569">{{ vp.organization }}</div>{% endif %}
+        <div style="font-size:5.2pt;text-align:left;background:#f8fafc;border:0.25mm solid #e2e8f0;border-radius:1.5mm;padding:1.4mm 2mm;margin-top:1mm">
+          {% if vp.purpose %}<div><strong>Purpose:</strong> {{ vp.purpose }}</div>{% endif %}
+          {% if vp.host_employee %}<div><strong>Host:</strong> {{ vp.host_employee.name }}</div>{% endif %}
+          {% if vp.phone %}<div><strong>Phone:</strong> {{ vp.phone }}</div>{% endif %}
+          <div><strong>From:</strong> {{ vp.valid_from|date:"d M Y, H:i" }}</div>
+          <div><strong>Until:</strong> <span class="fw-bold text-danger">{{ vp.valid_until|date:"d M Y, H:i" }}</span></div>
+        </div>
+        <div class="vpass-qr">{{ qr_svg_html|safe }}</div>
+        <div class="vpass-bar">{{ barcode_svg_html|safe }}</div>
+      </div>
+      <div class="vpass-ftr">Please wear visibly &amp; return at reception on exit.{% if company_phone %} · {{ company_phone }}{% endif %}</div>
+    </div>
+  </div>
+</div>
+{% endblock %}

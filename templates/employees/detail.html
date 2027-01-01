@@ -40,6 +40,7 @@
   <div class="actions">
     <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#enrollModal" {% if not employee.is_active %}disabled{% endif %}><i class="bi bi-fingerprint me-1"></i>Register fingerprint</button>
     <a class="btn btn-light" href="{% url 'attendance:employee_card' employee.pk %}"><i class="bi bi-calendar3 me-1"></i>Attendance card</a>
+    <a class="btn btn-light" href="{% url 'employees:id_card' employee.pk %}"><i class="bi bi-person-vcard me-1"></i>ID card</a>
     <a class="btn btn-light" href="{% url 'attendance:manual_punch' %}?employee={{ employee.pk }}"><i class="bi bi-plus-circle me-1"></i>Manual punch</a>
     <a class="btn btn-light" href="{% url 'employees:login' employee.pk %}"><i class="bi bi-key me-1"></i>Self-service login</a>
     <a class="btn btn-outline-primary" href="{% url 'employees:edit' employee.pk %}"><i class="bi bi-pencil me-1"></i>Edit</a>
@@ -94,6 +95,7 @@
         {% if employee.promoted_date %}<div class="item"><div class="k">Promoted to permanent</div><div class="v">{{ employee.promoted_date|date:"d M Y" }}</div></div>{% endif %}
         {% if employee.exit_date %}<div class="item"><div class="k">Exit date</div><div class="v text-danger">{{ employee.exit_date|date:"d M Y" }}</div></div>{% endif %}
         {% if employee.gender %}<div class="item"><div class="k">Gender</div><div class="v">{{ employee.get_gender_display }}</div></div>{% endif %}
+        {% if employee.blood_group %}<div class="item"><div class="k">Blood group</div><div class="v fw-semibold text-danger">{{ employee.blood_group }}</div></div>{% endif %}
         {% if employee.emergency_contact_name or employee.emergency_contact_phone %}<div class="item"><div class="k">Emergency contact</div><div class="v">{{ employee.emergency_contact_name }}{% if employee.emergency_contact_phone %} · {{ employee.emergency_contact_phone }}{% endif %}</div></div>{% endif %}
         {% if employee.bank_name or employee.bank_account_number %}<div class="item"><div class="k">Bank account</div><div class="v">{{ employee.bank_name }}{% if employee.bank_account_number %} · <span class="mono">{{ employee.bank_account_number }}</span>{% endif %}{% if employee.bank_ifsc %} ({{ employee.bank_ifsc }}){% endif %}</div></div>{% endif %}
         {% if employee.tax_id %}<div class="item"><div class="k">PAN / Tax ID</div><div class="v mono">{{ employee.tax_id }}</div></div>{% endif %}
@@ -149,7 +151,7 @@
           <i class="bi {% if done %}bi-check-circle-fill text-success{% else %}bi-circle text-secondary{% endif %}"></i>
           <div class="flex-grow-1">
             <div class="{% if done %}text-decoration-line-through text-secondary{% else %}fw-semibold{% endif %}">{{ label }}</div>
-            {% if not done %}<div class="text-secondary" style="font-size:.75rem">{{ hint }}</div>{% endif %}
+            {% if not done %}<div class="text-secondary" style="font-size:.75rem">{{ hint }}{% if "ID card" in label %} · <a href="{% url 'employees:id_card' employee.pk %}">Open ID card →</a>{% endif %}</div>{% endif %}
           </div>
         </li>
         {% endfor %}
@@ -401,11 +403,20 @@
             <i class="bi bi-person" style="font-size:5rem"></i>
           {% endif %}
         </div>
-        <form method="post" action="{% url 'employees:quick_photo' employee.pk %}" enctype="multipart/form-data" class="text-start">{% csrf_token %}
-          <label class="form-label small fw-semibold" for="quickPhotoInput">Upload new photo (PNG, JPG, WebP, GIF · max 1 MB)</label>
+        <form method="post" action="{% url 'employees:quick_photo' employee.pk %}" enctype="multipart/form-data" class="text-start" id="quickPhotoForm">{% csrf_token %}
+          <label class="form-label small fw-semibold" for="quickPhotoInput">Upload new photo (PNG, JPG, WebP, GIF · auto-cropped &amp; converted to JPG for PDF)</label>
           <div class="input-group input-group-sm">
             <input type="file" name="photo_upload" id="quickPhotoInput" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif" required>
             <button type="submit" class="btn btn-primary">Upload</button>
+          </div>
+          <div id="cropWrap" class="d-none mt-3 text-center border rounded p-2 bg-light">
+            <div class="small text-secondary mb-1">Drag to position · slide to zoom (saves crisp 3:4 portrait JPEG for ID cards)</div>
+            <canvas id="cropCanvas" width="240" height="290" class="border bg-white rounded" style="cursor:grab;touch-action:none"></canvas>
+            <div class="d-flex align-items-center justify-content-center gap-2 mt-2">
+              <i class="bi bi-zoom-out small text-secondary"></i>
+              <input type="range" id="cropZoom" min="1" max="3" step="0.05" value="1" class="form-range" style="max-width:180px">
+              <i class="bi bi-zoom-in small text-secondary"></i>
+            </div>
           </div>
         </form>
         {% if employee.photo_url %}
@@ -499,6 +510,63 @@ document.addEventListener("DOMContentLoaded", function () {
       if (next) next.click();
     }
   });
+
+  // Zero-dependency HTML5 canvas photo cropper + auto JPEG conversion for ID cards
+  const photoInput = document.getElementById("quickPhotoInput");
+  const cropWrap = document.getElementById("cropWrap");
+  const canvas = document.getElementById("cropCanvas");
+  const zoomInput = document.getElementById("cropZoom");
+  const qForm = document.getElementById("quickPhotoForm");
+  if (photoInput && cropWrap && canvas && zoomInput && qForm) {
+    const ctx = canvas.getContext("2d");
+    let img = null, scale = 1, offX = 0, offY = 0, dragging = false, startX = 0, startY = 0;
+    function draw() {
+      if (!img) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const base = Math.max(canvas.width / img.width, canvas.height / img.height);
+      const s = base * scale;
+      const dw = img.width * s, dh = img.height * s;
+      const maxX = Math.max(0, (dw - canvas.width) / 2);
+      const maxY = Math.max(0, (dh - canvas.height) / 2);
+      offX = Math.max(-maxX, Math.min(maxX, offX));
+      offY = Math.max(-maxY, Math.min(maxY, offY));
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, (canvas.width - dw) / 2 + offX, (canvas.height - dh) / 2 + offY, dw, dh);
+    }
+    photoInput.addEventListener("change", () => {
+      const f = photoInput.files && photoInput.files[0];
+      if (!f) { cropWrap.classList.add("d-none"); img = null; return; }
+      const url = URL.createObjectURL(f);
+      const im = new Image();
+      im.onload = () => {
+        img = im; scale = 1; offX = 0; offY = 0; zoomInput.value = "1";
+        cropWrap.classList.remove("d-none");
+        draw();
+      };
+      im.src = url;
+    });
+    zoomInput.addEventListener("input", () => { scale = parseFloat(zoomInput.value) || 1; draw(); });
+    canvas.addEventListener("pointerdown", (ev) => { dragging = true; startX = ev.clientX; startY = ev.clientY; canvas.setPointerCapture(ev.pointerId); });
+    canvas.addEventListener("pointermove", (ev) => {
+      if (!dragging) return;
+      offX += ev.clientX - startX; offY += ev.clientY - startY;
+      startX = ev.clientX; startY = ev.clientY; draw();
+    });
+    canvas.addEventListener("pointerup", () => { dragging = false; });
+    qForm.addEventListener("submit", (ev) => {
+      if (!img || qForm.dataset.cropped === "1") return;
+      ev.preventDefault();
+      canvas.toBlob((blob) => {
+        if (!blob) { qForm.dataset.cropped = "1"; qForm.submit(); return; }
+        const dt = new DataTransfer();
+        dt.items.add(new File([blob], "employee_photo.jpg", { type: "image/jpeg" }));
+        photoInput.files = dt.files;
+        qForm.dataset.cropped = "1";
+        qForm.submit();
+      }, "image/jpeg", 0.90);
+    });
+  }
 });
 </script>
 {% endblock %}

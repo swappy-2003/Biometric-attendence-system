@@ -1,0 +1,285 @@
+{% extends "base.html" %}
+{% block title %}ID Card · {{ employee.name }}{% endblock %}
+{% block head %}
+{% include "employees/_id_card_styles.html" %}
+<style>
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+  html, body {
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    display: block !important;
+  }
+  .app-sidebar, .app-topbar, .no-print { display: none !important; }
+  .app-main, .app-content {
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    display: block !important;
+  }
+  .idcard-sheet-grid {
+    display: block !important;
+    text-align: center !important;
+    margin: 8mm auto 0 !important;
+    padding: 0 !important;
+  }
+  .idcard-print-page {
+    display: inline-block !important;
+    vertical-align: top !important;
+    text-align: left !important;
+    margin: 0 4mm 6mm !important;
+    padding: 1.5mm !important;
+    border: 0.3mm dashed #9ca3af !important;
+    border-radius: 3.5mm !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  .idcard-print-label {
+    display: block !important;
+    font-size: 7pt !important;
+    color: #6b7280 !important;
+    text-align: center !important;
+    margin-bottom: 1.5mm !important;
+    text-transform: uppercase !important;
+    letter-spacing: .06em !important;
+  }
+  .idcard-preview-wrap-portrait,
+  .idcard-preview-wrap-landscape {
+    width: auto !important;
+    height: auto !important;
+    display: block !important;
+  }
+  .idcard-preview-scale {
+    transform: none !important;
+    box-shadow: none !important;
+    display: block !important;
+  }
+  .idcard {
+    border: 0.35mm solid #cbd5e1 !important;
+    border-radius: 3mm !important;
+    box-shadow: none !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+.idcard-print-label { display: none; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head no-print">
+  <div>
+    <h1 class="page-title"><i class="bi bi-person-vcard me-2"></i>ID Card · {{ employee.name }}</h1>
+    <div class="text-secondary">CR80 standard ({% if card.orientation == 'portrait' %}53.98 × 85.6 mm{% else %}85.6 × 53.98 mm{% endif %}) · ID <span class="mono">{{ employee.device_user_id }}</span></div>
+  </div>
+  <div class="actions">
+    <a class="btn btn-light" href="{{ employee.get_absolute_url }}"><i class="bi bi-arrow-left me-1"></i>Back to employee</a>
+    <a class="btn btn-light" href="{% url 'employees:id_card_hub' %}"><i class="bi bi-collection me-1"></i>All ID cards</a>
+    <button type="button" class="btn btn-outline-primary" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
+    <a class="btn btn-primary" href="{% url 'employees:id_card_pdf' employee.pk %}?orientation={{ card.orientation }}&style={{ card.style }}&sides={% if card.show_both_sides %}both{% else %}front{% endif %}&accent={{ card.accent|urlencode }}&secondary={{ card.secondary|urlencode }}&lang={{ card.card_language }}"><i class="bi bi-file-earmark-pdf me-1"></i>Download CR80 PDF</a>
+    <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#issueCardModal"><i class="bi bi-patch-check me-1"></i>{% if card.card_record %}Reissue card{% else %}Issue card{% endif %}</button>
+    <form method="post" action="{% url 'employees:id_card_email' employee.pk %}" class="d-inline" data-confirm="Email this ID card PDF to {{ employee.email|default:'employee' }}?">{% csrf_token %}
+      <input type="hidden" name="orientation" value="{{ card.orientation }}">
+      <input type="hidden" name="style" value="{{ card.style }}">
+      <input type="hidden" name="sides" value="{% if card.show_both_sides %}both{% else %}front{% endif %}">
+      <button class="btn btn-outline-secondary" {% if not employee.email %}disabled title="Employee has no email"{% endif %}><i class="bi bi-envelope me-1"></i>Email PDF</button>
+    </form>
+  </div>
+</div>
+
+<div class="card mb-3 no-print">
+  <div class="card-body py-2">
+    <form method="get" class="d-flex flex-wrap align-items-center gap-3 small">
+      <div class="d-flex align-items-center gap-2">
+        <label class="fw-semibold mb-0" for="oriSel">Orientation</label>
+        <select class="form-select form-select-sm" id="oriSel" name="orientation" onchange="this.form.submit()" style="width:auto">
+          <option value="portrait" {% if card.orientation == 'portrait' %}selected{% endif %}>Portrait (Vertical)</option>
+          <option value="landscape" {% if card.orientation == 'landscape' %}selected{% endif %}>Landscape (Horizontal)</option>
+        </select>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <label class="fw-semibold mb-0" for="styleSel">Template</label>
+        <select class="form-select form-select-sm" id="styleSel" name="style" onchange="this.form.submit()" style="width:auto">
+          {% for val, label in styles %}
+            <option value="{{ val }}" {% if card.style == val %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <label class="fw-semibold mb-0" for="langSel">Language</label>
+        <select class="form-select form-select-sm" id="langSel" name="lang" onchange="this.form.submit()" style="width:auto">
+          {% for val, label in languages %}
+            <option value="{{ val }}" {% if card.card_language == val %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <label class="fw-semibold mb-0" for="sidesSel">Sides</label>
+        <select class="form-select form-select-sm" id="sidesSel" name="sides" onchange="this.form.submit()" style="width:auto">
+          <option value="both" {% if card.show_both_sides %}selected{% endif %}>Front &amp; Back</option>
+          <option value="front" {% if not card.show_both_sides %}selected{% endif %}>Front only</option>
+        </select>
+      </div>
+      <div class="d-flex align-items-center gap-1" title="Custom colors">
+        <input type="color" name="accent" value="{{ card.accent }}" class="form-control form-control-color form-control-sm p-0 border" style="width:26px;height:26px" onchange="this.form.submit()" title="Primary color">
+        <input type="color" name="secondary" value="{{ card.secondary }}" class="form-control form-control-color form-control-sm p-0 border" style="width:26px;height:26px" onchange="this.form.submit()" title="Secondary color">
+      </div>
+      <div class="d-flex align-items-center gap-1" title="Quick color palettes">
+        {% for name, p1, p2 in color_presets %}
+          <a href="?orientation={{ card.orientation }}&style={{ card.style }}&sides={% if card.show_both_sides %}both{% else %}front{% endif %}&lang={{ card.card_language }}&accent={{ p1|urlencode }}&secondary={{ p2|urlencode }}"
+             class="rounded-circle border d-inline-block" style="width:18px;height:18px;background:linear-gradient(135deg,{{ p1 }} 50%,{{ p2 }} 50%)" title="{{ name }}"></a>
+        {% endfor %}
+      </div>
+      <a class="ms-auto text-decoration-none" href="{% url 'employees:id_card_settings' %}"><i class="bi bi-sliders me-1"></i>Edit default settings</a>
+    </form>
+  </div>
+</div>
+
+{% if card.missing_fields %}
+<div class="alert alert-warning small d-flex align-items-center gap-2 no-print">
+  <i class="bi bi-exclamation-triangle-fill"></i>
+  <div><strong>Recommended info missing:</strong> {{ card.missing_fields|join:", " }}.
+    <a href="{% url 'employees:edit' employee.pk %}" class="alert-link ms-1">Update employee profile →</a></div>
+</div>
+{% endif %}
+{% if card.has_non_latin %}
+<div class="alert alert-info small d-flex align-items-center gap-2 no-print">
+  <i class="bi bi-translate"></i>
+  <div>This card contains <strong>Hindi / Marathi (Devanagari)</strong> text. Use <strong>Print → Save as PDF</strong> in your browser to keep Devanagari script crisp (the pure-Python CR80 PDF engine supports English/Latin-1 only).</div>
+</div>
+{% endif %}
+{% if card.pdf_photo_unsupported %}
+<div class="alert alert-info small d-flex align-items-center gap-2 no-print">
+  <i class="bi bi-info-circle-fill"></i>
+  <div>This employee's photo is in WebP/GIF format. Browser <strong>Print</strong> renders it cleanly; for <strong>PDF export</strong>, upload a JPG or PNG photo so it embeds inside the PDF.</div>
+</div>
+{% endif %}
+
+<div class="d-flex flex-wrap gap-5 align-items-start idcard-sheet-grid mt-3">
+  <div class="idcard-print-page">
+    <div class="idcard-print-label">Front</div>
+    <div class="small fw-semibold text-secondary text-uppercase mb-2 no-print">Front</div>
+    <div class="idcard-preview-wrap-{{ card.orientation }}">
+      <div class="idcard-preview-scale shadow-sm rounded">
+        {% include "employees/_id_card_render.html" with card=card side="front" %}
+      </div>
+    </div>
+  </div>
+  {% if card.show_both_sides %}
+  <div class="idcard-print-page">
+    <div class="idcard-print-label">Back</div>
+    <div class="small fw-semibold text-secondary text-uppercase mb-2 no-print">Back</div>
+    <div class="idcard-preview-wrap-{{ card.orientation }}">
+      <div class="idcard-preview-scale shadow-sm rounded">
+        {% include "employees/_id_card_render.html" with card=card side="back" %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+<div class="small text-secondary mt-3 no-print">
+  <i class="bi bi-printer me-1"></i><strong>Print tip:</strong> In Safari/Chrome print dialog, turn <strong>Print backgrounds</strong> ON and keep <strong>Scaling at 100%</strong> for exact CR80 size on A4 paper. For direct PVC card printers, use <strong>Download CR80 PDF</strong>.
+</div>
+
+{% if card.card_record and card.verify_url %}
+<div class="alert alert-success small d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 no-print">
+  <div>
+    <i class="bi bi-qr-code me-1"></i>
+    <strong>Active Card:</strong> <span class="mono">{{ card.card_serial }}</span>
+    (issued {{ card.card_record.issued_date|date:"d M Y" }}{% if card.card_record.valid_until %}, valid until {{ card.card_record.valid_until|date:"d M Y" }}{% endif %})
+    {% if card.card_record.asset_id %} · Linked asset <a href="{% url 'employees:asset_edit' card.card_record.asset_id %}" class="alert-link mono">{{ card.card_record.asset.asset_tag }}</a>{% endif %}
+  </div>
+  <a href="{{ card.verify_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success"><i class="bi bi-box-arrow-up-right me-1"></i>Test QR verification page</a>
+</div>
+{% elif not card.card_record %}
+<div class="alert alert-light border small mt-4 no-print">
+  <i class="bi bi-qr-code me-1"></i>No tracked badge issued yet. Click <strong>Issue card</strong> above to generate a unique serial number, QR verification code, and optional linked <strong>Company Asset</strong>.
+</div>
+{% endif %}
+
+{% if card_history %}
+<div class="card mt-3 no-print">
+  <div class="card-header"><i class="bi bi-clock-history me-1"></i>Issued Card History</div>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Serial</th><th>Issued</th><th>Valid Until</th><th>Status</th><th>Reason</th><th>Asset</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+        {% for c in card_history %}
+        <tr>
+          <td class="mono fw-semibold">{{ c.card_serial }}</td>
+          <td class="small">{{ c.issued_date|date:"d M Y" }}</td>
+          <td class="small">{% if c.valid_until %}{{ c.valid_until|date:"d M Y" }}{% else %}—{% endif %}</td>
+          <td>
+            <span class="badge {% if c.status == 'active' %}bg-soft-success{% elif c.status == 'replaced' %}bg-soft-secondary{% else %}bg-soft-danger{% endif %}">{{ c.get_status_display }}</span>
+            {% if c.is_expired and c.status == 'active' %}<span class="badge text-bg-warning ms-1">Expired</span>{% endif %}
+          </td>
+          <td class="small text-secondary">{{ c.reissue_reason|default:"—" }}</td>
+          <td class="small">{% if c.asset_id %}<a class="mono" href="{% url 'employees:asset_edit' c.asset_id %}">{{ c.asset.asset_tag }}</a>{% else %}—{% endif %}</td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-light" href="{% url 'verify_id_card' c.verify_token %}" target="_blank" rel="noopener" title="Open QR verification page"><i class="bi bi-qr-code-scan"></i></a>
+            {% if c.status == 'active' %}
+              <form method="post" action="{% url 'employees:id_card_status' c.pk %}" class="d-inline" data-confirm="Mark {{ c.card_serial }} as LOST? This invalidates the QR code and retires any linked asset.">{% csrf_token %}
+                <input type="hidden" name="status" value="lost">
+                <button class="btn btn-sm btn-outline-warning" title="Mark lost">Lost</button>
+              </form>
+              <form method="post" action="{% url 'employees:id_card_status' c.pk %}" class="d-inline" data-confirm="REVOKE {{ c.card_serial }}? This invalidates the QR code and retires any linked asset.">{% csrf_token %}
+                <input type="hidden" name="status" value="revoked">
+                <button class="btn btn-sm btn-outline-danger" title="Revoke card">Revoke</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="modal fade no-print" id="issueCardModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post" action="{% url 'employees:id_card_issue' employee.pk %}">{% csrf_token %}
+        <div class="modal-header">
+          <h5 class="modal-title"><i class="bi bi-patch-check me-2"></i>{% if card.card_record %}Reissue{% else %}Issue{% endif %} ID Card · {{ employee.name }}</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          {% if card.card_record %}
+            <div class="alert alert-warning small py-2">Existing active card <strong class="mono">{{ card.card_serial }}</strong> will automatically be marked <strong>Replaced</strong>.</div>
+          {% endif %}
+          <div class="mb-3">
+            <label class="form-label fw-semibold" for="{{ issue_form.valid_until.id_for_label }}">{{ issue_form.valid_until.label }}</label>
+            {{ issue_form.valid_until }}
+            <div class="form-text">{{ issue_form.valid_until.help_text }}</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold" for="{{ issue_form.reissue_reason.id_for_label }}">{{ issue_form.reissue_reason.label }}</label>
+            {{ issue_form.reissue_reason }}
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold" for="{{ issue_form.notes.id_for_label }}">{{ issue_form.notes.label }}</label>
+            {{ issue_form.notes }}
+          </div>
+          <div class="form-check">
+            {{ issue_form.sync_asset }}
+            <label class="form-check-label" for="{{ issue_form.sync_asset.id_for_label }}">{{ issue_form.sync_asset.label }}</label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-success"><i class="bi bi-patch-check me-1"></i>Issue &amp; Generate QR</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

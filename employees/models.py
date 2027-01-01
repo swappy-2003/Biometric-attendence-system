@@ -81,6 +81,13 @@ class Employee(models.Model):
     EMPLOYMENT_TYPE_CHOICES = [(TYPE_PERMANENT, "Permanent"), (TYPE_TEMPORARY, "Temporary")]
 
     GENDER_CHOICES = [("", "—"), ("male", "Male"), ("female", "Female"), ("other", "Other")]
+    BLOOD_GROUP_CHOICES = [
+        ("", "—"),
+        ("A+", "A+"), ("A-", "A-"),
+        ("B+", "B+"), ("B-", "B-"),
+        ("AB+", "AB+"), ("AB-", "AB-"),
+        ("O+", "O+"), ("O-", "O-"),
+    ]
 
     device_user_id = models.CharField(
         "Employee ID (device PIN)", max_length=24, unique=True,
@@ -105,6 +112,7 @@ class Employee(models.Model):
     promoted_date = models.DateField("Promoted to permanent on", null=True, blank=True)
     exit_date = models.DateField("Exit / leaving date", null=True, blank=True)
     gender = models.CharField(max_length=10, choices=GENDER_CHOICES, blank=True)
+    blood_group = models.CharField("Blood group", max_length=4, choices=BLOOD_GROUP_CHOICES, blank=True)
     address = models.TextField(blank=True)
     emergency_contact_name = models.CharField("Emergency contact name", max_length=120, blank=True)
     emergency_contact_phone = models.CharField("Emergency contact phone", max_length=30, blank=True)
@@ -974,3 +982,472 @@ class EmployeeSuspension(models.Model):
         if self.allowance_mode == self.MODE_FIXED_MONTHLY:
             return f"₹{self.allowance_rate}/month"
         return self.get_allowance_mode_display()
+
+
+class IDCardSettings(models.Model):
+    """Singleton (pk=1) holding default Employee ID Card layout and field visibility settings."""
+
+    ORIENTATION_PORTRAIT = "portrait"
+    ORIENTATION_LANDSCAPE = "landscape"
+    ORIENTATION_CHOICES = [
+        (ORIENTATION_PORTRAIT, "Portrait (Vertical · 54 × 86 mm)"),
+        (ORIENTATION_LANDSCAPE, "Landscape (Horizontal · 86 × 54 mm)"),
+    ]
+
+    STYLE_CLASSIC = "classic"
+    STYLE_MODERN = "modern"
+    STYLE_LANYARD = "lanyard"
+    STYLE_WAVE = "wave"
+    STYLE_SIDEBAR = "sidebar"
+    STYLE_GRADIENT = "gradient"
+    STYLE_GEOMETRIC = "geometric"
+    STYLE_BADGE_PILL = "badge_pill"
+    STYLE_CORNER_FRAME = "corner_frame"
+    STYLE_DARK_HERO = "dark_hero"
+    STYLE_CHOICES = [
+        (STYLE_WAVE, "Two-Tone Wave (Curved dual-color flow)"),
+        (STYLE_BADGE_PILL, "Medical Pill (Floating photo & role pill)"),
+        (STYLE_GEOMETRIC, "Geometric Chevron (Sharp angled accents)"),
+        (STYLE_CORNER_FRAME, "Architectural Frame (Modern corner blocks)"),
+        (STYLE_SIDEBAR, "Executive Split (Vertical colored rail)"),
+        (STYLE_GRADIENT, "Aurora Clinical (Gradient & circular ring)"),
+        (STYLE_DARK_HERO, "Executive Dark (Deep premium badge)"),
+        (STYLE_MODERN, "Modern Clean (White minimalist)"),
+        (STYLE_LANYARD, "Hospital Lanyard (Top punch-slot band)"),
+        (STYLE_CLASSIC, "Classic Branded (Solid header & footer)"),
+    ]
+
+    LANG_EN = "en"
+    LANG_MR = "mr"
+    LANG_HI = "hi"
+    LANG_CUSTOM = "custom"
+    LANGUAGE_CHOICES = [
+        (LANG_EN, "English"),
+        (LANG_MR, "Marathi (मराठी)"),
+        (LANG_HI, "Hindi (हिन्दी)"),
+        (LANG_CUSTOM, "Custom labels"),
+    ]
+
+    STAMP_PHOTO = "photo_corner"
+    STAMP_SIGNATURE = "signature"
+    STAMP_POSITION_CHOICES = [
+        (STAMP_PHOTO, "Bottom corner of photo"),
+        (STAMP_SIGNATURE, "Beside authorized signature"),
+    ]
+
+    card_title = models.CharField(
+        "Card heading", max_length=60, default="EMPLOYEE ID CARD",
+        help_text="Heading displayed on the card front (supports English, Hindi & Marathi).",
+    )
+    org_trust_name = models.CharField(
+        "Trust / parent org line", max_length=120, blank=True, default="",
+        help_text="Optional small line above company name (e.g. Swami Vivekanand Medical Mission).",
+    )
+    org_display_name = models.CharField(
+        "Card organization name override", max_length=120, blank=True, default="",
+        help_text="Optional override for the name printed on cards (useful for Marathi/Hindi name). Blank = Portal company name.",
+    )
+    org_tagline = models.CharField(
+        "Tagline / subtitle override", max_length=160, blank=True, default="",
+        help_text="Optional tagline or location line below org name (e.g. Many Hopes... One Hospital).",
+    )
+    front_footer_text = models.CharField(
+        "Front footer text (address / email / phone)", max_length=240, blank=True, default="",
+        help_text="Shown in the bottom bar when 'Show front footer' is on. Leave blank to auto-use Company address & email.",
+    )
+    signatory_label = models.CharField(
+        "Signatory title override", max_length=80, blank=True, default="",
+        help_text="e.g. Secretary, HR Manager, सेक्रेटरी. Leave blank to use portal default signatory title.",
+    )
+    orientation = models.CharField(
+        "Default orientation", max_length=12, choices=ORIENTATION_CHOICES, default=ORIENTATION_PORTRAIT,
+    )
+    style = models.CharField(
+        "Card layout style", max_length=16, choices=STYLE_CHOICES, default=STYLE_WAVE,
+    )
+    card_language = models.CharField(
+        "Card label language", max_length=10, choices=LANGUAGE_CHOICES, default=LANG_EN,
+    )
+    accent_color = models.CharField(
+        "Primary color", max_length=7, blank=True, default="",
+        help_text="Hex color (e.g. #1e40af). Leave blank to use the portal theme color.",
+    )
+    secondary_color = models.CharField(
+        "Secondary accent color", max_length=7, blank=True, default="#f59e0b",
+        help_text="Used for ribbons, wave curves, and split stripes (e.g. #ea580c, #0ea5e9, #d97706).",
+    )
+    label_name = models.CharField("Label: Name", max_length=40, blank=True, default="")
+    label_designation = models.CharField("Label: Designation", max_length=40, blank=True, default="")
+    label_emp_id = models.CharField("Label: Employee ID", max_length=40, blank=True, default="")
+    label_department = models.CharField("Label: Department", max_length=40, blank=True, default="")
+    label_branch = models.CharField("Label: Branch", max_length=40, blank=True, default="")
+    label_blood_group = models.CharField("Label: Blood group", max_length=40, blank=True, default="")
+    label_phone = models.CharField("Label: Contact / Phone", max_length=40, blank=True, default="")
+    label_join_date = models.CharField("Label: Join date", max_length=40, blank=True, default="")
+    label_validity = models.CharField("Label: Validity", max_length=40, blank=True, default="")
+    label_emergency = models.CharField("Label: Emergency contact", max_length=40, blank=True, default="")
+    stamp_image = models.BinaryField(null=True, blank=True, editable=False)
+    stamp_image_type = models.CharField(max_length=50, blank=True, editable=False)
+    stamp_updated_at = models.DateTimeField(null=True, blank=True, editable=False)
+    show_stamp = models.BooleanField("Show official stamp / seal", default=True)
+    stamp_position = models.CharField(
+        "Stamp position", max_length=16, choices=STAMP_POSITION_CHOICES, default=STAMP_PHOTO,
+    )
+    validity_months = models.PositiveSmallIntegerField(
+        "Validity period (months)", default=12,
+        help_text="Printed validity from join date/issue date (0 = do not show expiry).",
+    )
+    show_logo = models.BooleanField("Show company logo", default=True)
+    show_department = models.BooleanField("Show department", default=True)
+    show_designation = models.BooleanField("Show designation", default=True)
+    show_branch = models.BooleanField("Show branch / location", default=True)
+    show_blood_group = models.BooleanField("Show blood group", default=True)
+    show_join_date = models.BooleanField("Show join date", default=True)
+    show_phone = models.BooleanField("Show employee contact no.", default=True)
+    show_validity_range = models.BooleanField("Show full validity range (From – To)", default=True)
+    show_signature_front = models.BooleanField("Show signature on card front", default=True)
+    show_front_footer = models.BooleanField("Show address / email footer on card front", default=True)
+    show_emergency_contact = models.BooleanField("Show emergency contact (back)", default=True)
+    show_address = models.BooleanField("Show employee address (back)", default=True)
+    show_rfid_number = models.BooleanField("Show RFID card number (back)", default=True)
+    show_signature = models.BooleanField("Show authorized signature (back)", default=True)
+    show_both_sides = models.BooleanField("Include back side in print & PDF", default=True)
+    show_temp_badge = models.BooleanField("Highlight temporary staff badge", default=True)
+    show_qr_code = models.BooleanField("Show QR verification code (back)", default=True)
+    show_barcode = models.BooleanField("Show Code 128 barcode (Emp ID)", default=True)
+    barcode_position = models.CharField(
+        "Barcode position", max_length=10,
+        choices=[("front", "Card front"), ("back", "Card back")],
+        default="front",
+    )
+    show_licence_no = models.BooleanField(
+        "Show licence / reg. no. (from Licences & Vehicles)", default=False,
+    )
+    secondary_contact_number = models.CharField(
+        "Secondary / helpline phone", max_length=40, blank=True, default="",
+        help_text="Optional second number appended to contact phone (e.g. hospital helpline).",
+    )
+    name_font_scale = models.PositiveSmallIntegerField(
+        "Name text size (%)", default=100,
+        help_text="Adjust employee name font size (80 to 120%) for long names.",
+    )
+    duplex_offset_x_mm = models.FloatField(
+        "Duplex back-page X offset (mm)", default=0.0,
+        help_text="Nudge bulk A4 back sheets horizontally (-15 to +15 mm) to match your printer.",
+    )
+    duplex_offset_y_mm = models.FloatField(
+        "Duplex back-page Y offset (mm)", default=0.0,
+        help_text="Nudge bulk A4 back sheets vertically (-15 to +15 mm) to match your printer.",
+    )
+    allow_self_service_view = models.BooleanField(
+        "Employees can view/download their digital ID card", default=True,
+    )
+    auto_create_asset = models.BooleanField(
+        "Auto-create Company Asset when issuing a card", default=True,
+        help_text="Creates/updates an 'ID / Access Card' asset linked to the employee for onboarding & offboarding checks.",
+    )
+    back_note = models.TextField(
+        "Back-side return / disclaimer note", blank=True,
+        default="This card is the property of the organization. If found, please return it to HR or contact the office below.",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "ID Card settings"
+
+    def __str__(self):
+        return "ID Card settings"
+
+    @classmethod
+    def get(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def resolved_color(self, settings_obj=None):
+        import re
+        c = (self.accent_color or "").strip()
+        if re.match(r"^#[0-9a-fA-F]{6}$", c):
+            return c
+        from core.models import SystemSetting
+        s = settings_obj or SystemSetting.get()
+        tc = (s.theme_color or "").strip()
+        return tc if re.match(r"^#[0-9a-fA-F]{6}$", tc) else "#4f9a2c"
+
+    def resolved_secondary_color(self):
+        import re
+        c = (self.secondary_color or "").strip()
+        return c if re.match(r"^#[0-9a-fA-F]{6}$", c) else "#f59e0b"
+
+    @property
+    def stamp_url(self):
+        if self.stamp_image and self.stamp_image_type:
+            from django.urls import reverse
+            ver = int(self.stamp_updated_at.timestamp()) if self.stamp_updated_at else 1
+            return f"{reverse('employees:id_card_stamp')}?v={ver}"
+        return ""
+
+    def resolved_labels(self):
+        presets = {
+            self.LANG_EN: {
+                "name": "Name",
+                "designation": "Designation",
+                "emp_id": "Emp No.",
+                "department": "Dept",
+                "branch": "Branch",
+                "blood_group": "Blood",
+                "phone": "Cont No.",
+                "join_date": "Joined",
+                "validity": "Validity",
+                "emergency": "Emergency Contact",
+                "address": "Employee Address",
+                "rfid": "Card / RFID No.",
+                "verify_cap": "SCAN TO VERIFY",
+                "temp_pill": "TEMPORARY",
+            },
+            self.LANG_MR: {
+                "name": "नाव",
+                "designation": "पदनाम",
+                "emp_id": "कर्मचारी क्र.",
+                "department": "विभाग",
+                "branch": "शाखा",
+                "blood_group": "रक्तगट",
+                "phone": "संपर्क क्र.",
+                "join_date": "रुजू दिनांक",
+                "validity": "वैधता",
+                "emergency": "आपत्कालीन संपर्क",
+                "address": "कर्मचारी पत्ता",
+                "rfid": "कार्ड / RFID क्र.",
+                "verify_cap": "पडताळणी करा",
+                "temp_pill": "तात्पुरते",
+            },
+            self.LANG_HI: {
+                "name": "नाम",
+                "designation": "पदनाम",
+                "emp_id": "कर्मचारी क्र.",
+                "department": "विभाग",
+                "branch": "शाखा",
+                "blood_group": "रक्त समूह",
+                "phone": "संपर्क नं.",
+                "join_date": "कार्यग्रहण तिथि",
+                "validity": "वैधता",
+                "emergency": "आपातकालीन संपर्क",
+                "address": "कर्मचारी पता",
+                "rfid": "कार्ड / RFID नं.",
+                "verify_cap": "सत्यापन करें",
+                "temp_pill": "अस्थायी",
+            },
+        }
+        base = dict(presets.get(self.card_language, presets[self.LANG_EN]))
+        for key in (
+            "name", "designation", "emp_id", "department", "branch",
+            "blood_group", "phone", "join_date", "validity", "emergency",
+        ):
+            custom = (getattr(self, f"label_{key}", "") or "").strip()
+            if custom:
+                base[key] = custom
+        return base
+
+
+class EmployeeIDCard(models.Model):
+    """Issued physical/digital employee ID card record with lifecycle & QR verification token."""
+
+    STATUS_ACTIVE = "active"
+    STATUS_REPLACED = "replaced"
+    STATUS_LOST = "lost"
+    STATUS_REVOKED = "revoked"
+    STATUS_CHOICES = [
+        (STATUS_ACTIVE, "Active"),
+        (STATUS_REPLACED, "Replaced"),
+        (STATUS_LOST, "Lost"),
+        (STATUS_REVOKED, "Revoked"),
+    ]
+
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="id_cards")
+    card_serial = models.CharField("Card serial no.", max_length=40, unique=True)
+    issued_date = models.DateField(default=timezone.localdate)
+    valid_until = models.DateField(null=True, blank=True, db_index=True)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_ACTIVE, db_index=True)
+    verify_token = models.CharField(max_length=64, unique=True, db_index=True)
+    reissue_reason = models.CharField(max_length=160, blank=True)
+    notes = models.TextField(blank=True)
+    printed_at = models.DateTimeField(null=True, blank=True)
+    print_count = models.PositiveIntegerField(default=0)
+    asset = models.ForeignKey(
+        CompanyAsset, null=True, blank=True, on_delete=models.SET_NULL, related_name="issued_id_cards"
+    )
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-issued_date", "-id"]
+
+    def __str__(self):
+        return f"{self.card_serial} - {self.employee.name}"
+
+    @property
+    def is_expired(self):
+        return bool(self.valid_until and self.valid_until < timezone.localdate())
+
+    @property
+    def days_to_expiry(self):
+        if not self.valid_until:
+            return None
+        return (self.valid_until - timezone.localdate()).days
+
+    @property
+    def is_expiring_soon(self):
+        if self.status != self.STATUS_ACTIVE or not self.valid_until:
+            return False
+        return 0 <= self.days_to_expiry <= 30
+
+    @property
+    def verification_state(self):
+        """Public status key used on the QR verification page."""
+        if self.status == self.STATUS_REVOKED:
+            return "revoked"
+        if self.status == self.STATUS_LOST:
+            return "lost"
+        if self.status == self.STATUS_REPLACED:
+            return "replaced"
+        if self.employee.status != Employee.STATUS_ACTIVE:
+            return "inactive"
+        if self.employee.active_suspension:
+            return "suspended"
+        if self.is_expired:
+            return "expired"
+        return "valid"
+
+    @classmethod
+    def next_serial(cls, year=None):
+        yr = year or timezone.localdate().year
+        prefix = f"IDC-{yr}-"
+        existing = cls.objects.filter(card_serial__startswith=prefix).values_list("card_serial", flat=True)
+        nums = []
+        for ser in existing:
+            tail = ser[len(prefix):]
+            if tail.isdigit():
+                nums.append(int(tail))
+        return f"{prefix}{max(nums, default=0) + 1:04d}"
+
+    @classmethod
+    def generate_token(cls):
+        import secrets
+        for _ in range(10):
+            tok = secrets.token_urlsafe(16)
+            if not cls.objects.filter(verify_token=tok).exists():
+                return tok
+        return secrets.token_urlsafe(24)
+
+
+class IDCardColorRule(models.Model):
+    """Optional ID card color override matched by Department and/or Employment Type."""
+
+    department = models.ForeignKey(
+        Department, null=True, blank=True, on_delete=models.CASCADE, related_name="id_card_color_rules",
+        help_text="Leave blank to apply across all departments.",
+    )
+    employment_type = models.CharField(
+        "Employment type", max_length=12,
+        choices=[("", "Any type")] + Employee.EMPLOYMENT_TYPE_CHOICES,
+        blank=True, default="",
+    )
+    primary_color = models.CharField(max_length=7, default="#0f766e")
+    secondary_color = models.CharField(max_length=7, default="#14b8a6")
+    label = models.CharField("Rule label", max_length=60, blank=True, default="")
+
+    class Meta:
+        ordering = ["department__name", "employment_type", "id"]
+
+    def __str__(self):
+        parts = []
+        if self.department_id:
+            parts.append(self.department.name)
+        if self.employment_type:
+            parts.append(dict(Employee.EMPLOYMENT_TYPE_CHOICES).get(self.employment_type, self.employment_type))
+        return " / ".join(parts) or self.label or f"Rule #{self.pk}"
+
+
+class IDCardPreset(models.Model):
+    """Named saved ID card design preset for quick one-click switching."""
+
+    name = models.CharField(max_length=80, unique=True)
+    config = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class VisitorPass(models.Model):
+    """Quick printable temporary pass for visitors, vendors, interns, or contractors."""
+
+    TYPE_VISITOR = "visitor"
+    TYPE_VENDOR = "vendor"
+    TYPE_INTERN = "intern"
+    TYPE_CONTRACTOR = "contractor"
+    TYPE_CHOICES = [
+        (TYPE_VISITOR, "Visitor"),
+        (TYPE_VENDOR, "Vendor"),
+        (TYPE_INTERN, "Intern / Trainee"),
+        (TYPE_CONTRACTOR, "Contractor"),
+    ]
+    STATUS_ACTIVE = "active"
+    STATUS_CHECKED_OUT = "checked_out"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_CHOICES = [
+        (STATUS_ACTIVE, "Active"),
+        (STATUS_CHECKED_OUT, "Checked out"),
+        (STATUS_CANCELLED, "Cancelled"),
+    ]
+
+    pass_no = models.CharField(max_length=32, unique=True)
+    visitor_name = models.CharField(max_length=120)
+    phone = models.CharField(max_length=30, blank=True)
+    organization = models.CharField("Company / organization", max_length=120, blank=True)
+    pass_type = models.CharField(max_length=15, choices=TYPE_CHOICES, default=TYPE_VISITOR)
+    purpose = models.CharField(max_length=160, blank=True)
+    host_employee = models.ForeignKey(
+        Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="hosted_passes",
+    )
+    valid_from = models.DateTimeField(default=timezone.now)
+    valid_until = models.DateTimeField()
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default=STATUS_ACTIVE, db_index=True)
+    verify_token = models.CharField(max_length=64, unique=True, db_index=True)
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.pass_no} - {self.visitor_name}"
+
+    @property
+    def is_expired(self):
+        return timezone.now() > self.valid_until
+
+    @classmethod
+    def next_pass_no(cls):
+        yr = timezone.localdate().year
+        prefix = f"VP-{yr}-"
+        nums = []
+        for s in cls.objects.filter(pass_no__startswith=prefix).values_list("pass_no", flat=True):
+            tail = s[len(prefix):]
+            if tail.isdigit():
+                nums.append(int(tail))
+        return f"{prefix}{max(nums, default=0) + 1:04d}"
+
+    @classmethod
+    def generate_token(cls):
+        import secrets
+        return secrets.token_urlsafe(16)

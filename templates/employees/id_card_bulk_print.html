@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Print ID Cards (A4 Sheet){% endblock %}
+{% block head %}
+{% include "employees/_id_card_styles.html" %}
+<style>
+.a4-sheet {
+  width: 210mm;
+  min-height: 297mm;
+  margin: 0 auto 16px;
+  padding: 12mm 10mm;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, .08);
+  display: grid;
+  gap: 5mm;
+  align-content: start;
+  justify-content: center;
+  box-sizing: border-box;
+}
+.a4-sheet-cols-3 { grid-template-columns: repeat(3, 53.98mm); }
+.a4-sheet-cols-2 { grid-template-columns: repeat(2, 85.6mm); }
+.cut-slot {
+  outline: 0.25mm dashed #9ca3af;
+  outline-offset: 0.8mm;
+  border-radius: 3mm;
+}
+.cut-slot-empty {
+  visibility: hidden;
+}
+@media print {
+  @page { size: A4 portrait; margin: 0; }
+  html, body {
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    display: block !important;
+  }
+  .app-sidebar, .app-topbar, .no-print { display: none !important; }
+  .app-main, .app-content {
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    display: block !important;
+  }
+  .a4-sheet {
+    box-shadow: none !important;
+    margin: 0 !important;
+    min-height: 296mm !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  .a4-sheet:last-child { page-break-after: auto !important; break-after: auto !important; }
+  .cut-slot {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  .idcard {
+    border: 0.35mm solid #cbd5e1 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head no-print">
+  <div>
+    <h1 class="page-title"><i class="bi bi-printer me-2"></i>A4 ID Card Print Sheet</h1>
+    <div class="text-secondary">{{ total_cards }} card{{ total_cards|pluralize }} · {{ orientation|title }} · {{ style|title }}{% if show_both_sides %} (back sheets mirrored for long-edge duplex flip){% endif %}</div>
+  </div>
+  <div class="actions">
+    <a class="btn btn-light" href="{% url 'employees:id_card_hub' %}"><i class="bi bi-arrow-left me-1"></i>Back</a>
+    <button type="button" class="btn btn-outline-primary" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print sheets</button>
+    <a class="btn btn-primary" href="{% url 'employees:id_card_bulk_pdf' %}?ids={{ ids_csv }}&orientation={{ orientation }}&style={{ style }}&sides={% if show_both_sides %}both{% else %}front{% endif %}"><i class="bi bi-file-earmark-pdf me-1"></i>Download A4 PDF</a>
+  </div>
+</div>
+
+<div class="alert alert-info small no-print">
+  <i class="bi bi-info-circle me-1"></i><strong>Tip:</strong> In browser Print Preview, enable <strong>Background graphics</strong>, set <strong>Scale: 100%</strong> (Actual size), and turn off Headers &amp; footers so each card prints at exact CR80 size.
+</div>
+
+{% for sheet in sheets %}
+  <div class="small fw-semibold text-secondary text-center mb-1 no-print">Sheet {{ forloop.counter }} — Front</div>
+  <div class="a4-sheet a4-sheet-cols-{{ cols }}">
+    {% for card in sheet.front %}
+      <div class="cut-slot">{% include "employees/_id_card_render.html" with card=card side="front" %}</div>
+    {% endfor %}
+  </div>
+  {% if show_both_sides %}
+    <div class="small fw-semibold text-secondary text-center mb-1 no-print">Sheet {{ forloop.counter }} — Back (mirrored for duplex{% if cfg.duplex_offset_x_mm or cfg.duplex_offset_y_mm %} · offset {{ cfg.duplex_offset_x_mm }}mm, {{ cfg.duplex_offset_y_mm }}mm{% endif %})</div>
+    <div class="a4-sheet a4-sheet-cols-{{ cols }}" style="{% if cfg.duplex_offset_x_mm or cfg.duplex_offset_y_mm %}transform:translate({{ cfg.duplex_offset_x_mm }}mm, {{ cfg.duplex_offset_y_mm }}mm);{% endif %}">
+      {% for card in sheet.back %}
+        {% if card %}
+          <div class="cut-slot">{% include "employees/_id_card_render.html" with card=card side="back" %}</div>
+        {% else %}
+          <div class="cut-slot-empty idcard idcard-{{ orientation }}"></div>
+        {% endif %}
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endfor %}
+{% endblock %}

@@ -21,16 +21,17 @@ from devices.jobs import enqueue
 from devices.models import Device, DeviceJob, DeviceUserLink
 
 from .forms import (AnnouncementForm, BackgroundCheckForm, CandidateForm, CompanyAssetForm, DepartmentForm,
-                    DesignationForm, EmployeeDocumentForm, EmployeeForm, EmployeeImportForm, EmployeeSuspensionForm,
-                    EnrollForm, HelpdeskTicketForm, InsuranceClaimForm, InsuranceEnrollmentForm, InsurancePolicyForm,
-                    InsuranceSettingsForm, IssueLetterForm, JobOpeningForm, LetterTemplateForm, LicenceVehicleForm,
-                    LocationForm, LoginAccountForm, MeetingForm, PerformanceGoalForm, PerformanceReviewForm,
-                    ReinstateSuspensionForm)
+                    DesignationForm, EmployeeDocumentForm, EmployeeForm, EmployeeIDCardIssueForm, EmployeeImportForm,
+                    EmployeeSuspensionForm, EnrollForm, HelpdeskTicketForm, IDCardColorRuleForm, IDCardSettingsForm,
+                    InsuranceClaimForm, InsuranceEnrollmentForm, InsurancePolicyForm, InsuranceSettingsForm,
+                    IssueLetterForm, JobOpeningForm, LetterTemplateForm, LicenceVehicleForm, LocationForm,
+                    LoginAccountForm, MeetingForm, PerformanceGoalForm, PerformanceReviewForm,
+                    ReinstateSuspensionForm, VisitorPassForm)
 from .models import (Announcement, BackgroundCheck, Candidate, CompanyAsset, Department, Designation, Employee,
-                     EmployeeDocument, EmployeeSuspension, FingerprintTemplate, HelpdeskTicket, InsuranceClaim,
-                     InsuranceEnrollment, InsurancePolicy, InsuranceSettings, IssuedLetter, JobOpening,
-                     LetterTemplate, LicenceVehicle, Location, Meeting, PerformanceGoal, PerformanceReview,
-                     RemovedDeviceUser)
+                     EmployeeDocument, EmployeeIDCard, EmployeeSuspension, FingerprintTemplate, HelpdeskTicket,
+                     IDCardColorRule, IDCardPreset, IDCardSettings, InsuranceClaim, InsuranceEnrollment,
+                     InsurancePolicy, InsuranceSettings, IssuedLetter, JobOpening, LetterTemplate, LicenceVehicle,
+                     Location, Meeting, PerformanceGoal, PerformanceReview, RemovedDeviceUser, VisitorPass)
 from .services import DeleteBlocked, delete_employees, forget_removed, import_employees_from_file, link_orphan_punches, migrate_employee_device_id, restore_employee
 
 
@@ -91,7 +92,7 @@ def employee_list(request):
             e.department.name if e.department else "",
             e.designation.name if e.designation else "", e.get_employment_type_display(),
             str(e.shift or ""), e.email, e.phone, e.get_gender_display() if e.gender else "",
-            e.birthday, e.join_date, e.probation_end_date,
+            e.blood_group, e.birthday, e.join_date, e.probation_end_date,
             e.address, e.emergency_contact_name, e.emergency_contact_phone,
             e.aadhaar_number, e.tax_id, e.bank_name, e.bank_account_number, e.bank_ifsc,
             e.uan_number, e.esi_number, e.get_status_display(), e.card_number or "",
@@ -101,13 +102,13 @@ def employee_list(request):
             "employees", "Employees",
             [
                 "Employee ID", "Name", "Branch", "Department", "Designation", "Employment type", "Shift",
-                "Email", "Phone", "Gender", "Birthday", "Join date", "Probation end date",
+                "Email", "Phone", "Gender", "Blood group", "Birthday", "Join date", "Probation end date",
                 "Address", "Emergency contact", "Emergency phone",
                 "Aadhaar", "PAN", "Bank name", "Bank account", "IFSC", "PF / UAN", "ESI",
                 "Status", "Card", "Notes", "Privilege", "Fingerprints", "Devices",
             ],
             rows,
-            col_widths={1: 14, 2: 24, 3: 18, 4: 18, 5: 18, 6: 16, 7: 18, 8: 24, 9: 15, 14: 24, 17: 16, 20: 18},
+            col_widths={1: 14, 2: 24, 3: 18, 4: 18, 5: 18, 6: 16, 7: 18, 8: 24, 9: 15, 11: 12, 15: 24, 18: 16, 21: 18},
         )
     page = paginate(request, qs, 50)
     try:
@@ -232,7 +233,7 @@ def employee_detail(request, pk):
         ("Biometric fingerprint enrolled", employee.fingerprints.exists(), "Enroll on a biometric device"),
         ("Background check initiated", employee.background_checks.exists(), "Add under Background checks"),
         ("Bank account & PAN collected", bool(employee.bank_account_number and employee.tax_id), "Update in Edit profile"),
-        ("ID card / company asset issued", employee.assets.exists(), "Assign under Assets"),
+        ("ID card / company asset issued", employee.assets.exists() or employee.id_cards.filter(status=EmployeeIDCard.STATUS_ACTIVE).exists(), "Issue under ID card or Assets"),
         ("Salary structure assigned", has_salary, "Assign under Employee salaries"),
     ]
 
@@ -653,22 +654,22 @@ def employee_import(request):
     if request.GET.get("template") == "xlsx":
         headers = [
             "Employee ID", "Name", "Branch", "Department", "Designation", "Employment type", "Shift",
-            "Email", "Phone", "Gender", "Birthday", "Join date", "Probation end date",
+            "Email", "Phone", "Gender", "Blood group", "Birthday", "Join date", "Probation end date",
             "Address", "Emergency contact", "Emergency phone",
             "Aadhaar", "PAN", "Bank name", "Bank account", "IFSC", "PF / UAN", "ESI",
             "Status", "Card",
         ]
         sample = [(
             "101", "Asha Sharma", "Main Branch", "Nursing", "Staff Nurse", "Permanent", "",
-            "asha@example.com", "9876543210", "Female", "1994-05-12", "2026-01-15", "2026-07-15",
+            "asha@example.com", "9876543210", "Female", "O+", "1994-05-12", "2026-01-15", "2026-07-15",
             "12 MG Road, Pune", "Ramesh Sharma", "9876500001",
             "123456789012", "ABCDE1234F", "HDFC Bank", "50100123456789", "HDFC0001234", "100123456789", "3112345678",
             "Active", "",
         )]
         return xlsx_response("employee_import_template", "Employees", headers, sample,
                              col_widths={1: 14, 2: 22, 3: 16, 4: 16, 5: 18, 6: 16, 7: 14, 8: 22, 9: 14, 10: 10,
-                                         11: 12, 12: 12, 13: 16, 14: 24, 15: 18, 16: 15, 17: 16, 18: 14,
-                                         19: 16, 20: 18, 21: 14, 22: 16, 23: 14, 24: 10, 25: 12})
+                                         11: 12, 12: 12, 13: 12, 14: 16, 15: 24, 16: 18, 17: 15, 18: 16, 19: 14,
+                                         20: 16, 21: 18, 22: 14, 23: 16, 24: 14, 25: 10, 26: 12})
 
     form = EmployeeImportForm(request.POST or None, request.FILES or None)
     summary = None
@@ -1835,3 +1836,588 @@ def suspension_cancel(request, pk):
     ActivityLog.log(request, "Suspension cancelled", obj.employee, str(obj.start_date))
     messages.success(request, f"Cancelled suspension record for {obj.employee.name}.")
     return redirect(safe_next(request, request.POST.get("next"), reverse("employees:suspension_list")))
+
+
+# ---------------------------------------------------------------- Employee ID Cards
+def _parse_card_overrides(request):
+    ori = (request.GET.get("orientation") or request.POST.get("orientation") or "").strip() or None
+    sty = (request.GET.get("style") or request.POST.get("style") or "").strip() or None
+    sides = (request.GET.get("sides") or request.POST.get("sides") or "").strip()
+    if sides == "front":
+        both = False
+    elif sides == "both":
+        both = True
+    else:
+        both = None
+    return ori, sty, both
+
+
+def _parse_card_extra_overrides(request):
+    accent = (request.GET.get("accent") or request.POST.get("accent") or "").strip() or None
+    secondary = (request.GET.get("secondary") or request.POST.get("secondary") or "").strip() or None
+    lang = (request.GET.get("lang") or request.POST.get("lang") or "").strip() or None
+    return accent, secondary, lang
+
+
+@login_required
+def id_card_stamp(request):
+    cfg = IDCardSettings.get()
+    if not cfg.stamp_image or not cfg.stamp_image_type:
+        raise Http404("No stamp uploaded.")
+    resp = HttpResponse(bytes(cfg.stamp_image), content_type=cfg.stamp_image_type)
+    resp["Cache-Control"] = "private, max-age=3600"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+def _selected_employees_for_cards(request):
+    raw_ids = request.POST.getlist("ids") if request.method == "POST" else request.GET.getlist("ids")
+    if len(raw_ids) == 1 and "," in raw_ids[0]:
+        raw_ids = raw_ids[0].split(",")
+    ids = [int(x) for x in raw_ids if str(x).strip().isdigit()]
+    if not ids:
+        return []
+    qs = Employee.objects.filter(pk__in=ids).select_related("department", "designation", "location")
+    by_id = {e.pk: e for e in qs}
+    return [by_id[i] for i in ids if i in by_id]
+
+
+@staff_required
+def id_card_hub(request):
+    from .id_cards import employee_card_readiness
+
+    cfg = IDCardSettings.get()
+    qs = Employee.objects.select_related("department", "designation", "location").order_by("name")
+    active_loc = str(request.session.get("active_location", "") or "")
+    if active_loc.isdigit():
+        qs = qs.filter(location_id=int(active_loc))
+    status = request.GET.get("status", "active")
+    if status in (Employee.STATUS_ACTIVE, Employee.STATUS_INACTIVE):
+        qs = qs.filter(status=status)
+    dept_id = request.GET.get("department", "").strip()
+    if dept_id.isdigit():
+        qs = qs.filter(department_id=int(dept_id))
+    q = request.GET.get("q", "").strip()
+    if q:
+        qs = qs.filter(Q(name__icontains=q) | Q(device_user_id__iexact=q) | Q(phone__icontains=q))
+    readiness = request.GET.get("readiness", "all")
+    tab = request.GET.get("tab", "cards")
+    card_status = request.GET.get("card_status", "all")
+
+    active_card_ids = set(
+        EmployeeIDCard.objects.filter(status=EmployeeIDCard.STATUS_ACTIVE).values_list("employee_id", flat=True)
+    )
+    all_rows = []
+    ready_count = missing_photo_count = missing_bg_count = not_issued_count = 0
+    for emp in qs:
+        missing = employee_card_readiness(emp)
+        has_issued = emp.pk in active_card_ids
+        if not missing:
+            ready_count += 1
+        if "photo" in missing:
+            missing_photo_count += 1
+        if "blood group" in missing:
+            missing_bg_count += 1
+        if not has_issued:
+            not_issued_count += 1
+        if readiness == "ready" and missing:
+            continue
+        if readiness == "missing_photo" and "photo" not in missing:
+            continue
+        if readiness == "missing_blood" and "blood group" not in missing:
+            continue
+        if readiness == "not_issued" and has_issued:
+            continue
+        if readiness == "incomplete" and not missing:
+            continue
+        all_rows.append({"employee": emp, "missing": missing, "has_issued": has_issued})
+
+    cutoff = timezone.localdate() + dt.timedelta(days=30)
+    issued_qs = EmployeeIDCard.objects.select_related("employee", "employee__department", "asset", "issued_by")
+    if active_loc.isdigit():
+        issued_qs = issued_qs.filter(employee__location_id=int(active_loc))
+    expiring_cards_count = issued_qs.filter(
+        status=EmployeeIDCard.STATUS_ACTIVE, valid_until__isnull=False, valid_until__lte=cutoff
+    ).count()
+    active_issued_count = issued_qs.filter(status=EmployeeIDCard.STATUS_ACTIVE).count()
+    if card_status == "expiring":
+        issued_cards = issued_qs.filter(
+            status=EmployeeIDCard.STATUS_ACTIVE, valid_until__isnull=False, valid_until__lte=cutoff
+        )
+    elif card_status in dict(EmployeeIDCard.STATUS_CHOICES):
+        issued_cards = issued_qs.filter(status=card_status)
+    else:
+        issued_cards = issued_qs
+
+    visitor_passes = VisitorPass.objects.select_related("host_employee")[:50]
+    active_visitors_count = VisitorPass.objects.filter(status=VisitorPass.STATUS_ACTIVE).count()
+
+    return render(request, "employees/id_card_hub.html", {
+        "cfg": cfg,
+        "tab": tab,
+        "rows": all_rows,
+        "issued_cards": issued_cards,
+        "visitor_passes": visitor_passes,
+        "active_visitors_count": active_visitors_count,
+        "card_status": card_status,
+        "card_statuses": EmployeeIDCard.STATUS_CHOICES,
+        "active_issued_count": active_issued_count,
+        "expiring_cards_count": expiring_cards_count,
+        "not_issued_count": not_issued_count,
+        "q": q,
+        "status": status,
+        "readiness": readiness,
+        "departments": Department.objects.all(),
+        "total_count": qs.count(),
+        "ready_count": ready_count,
+        "missing_photo_count": missing_photo_count,
+        "missing_bg_count": missing_bg_count,
+    })
+
+
+@staff_required
+def id_card_settings(request):
+    from .id_cards import COLOR_PRESETS, build_id_card_context
+
+    cfg = IDCardSettings.get()
+    form = IDCardSettingsForm(request.POST or None, request.FILES or None, instance=cfg)
+    if request.method == "POST" and form.is_valid():
+        cfg = form.save(commit=False)
+        if form.cleaned_data.get("clear_stamp"):
+            cfg.stamp_image = None
+            cfg.stamp_image_type = ""
+            cfg.stamp_updated_at = timezone.now()
+        elif form.cleaned_data.get("stamp_upload"):
+            raw_bytes, mime = form.cleaned_data["stamp_upload"]
+            cfg.stamp_image = raw_bytes
+            cfg.stamp_image_type = mime
+            cfg.stamp_updated_at = timezone.now()
+        cfg.save()
+        ActivityLog.log(request, "ID card settings updated")
+        messages.success(request, "ID Card settings saved.")
+        return redirect("employees:id_card_settings")
+    if request.method == "POST":
+        cfg = IDCardSettings.get()
+    sample_emp = (
+        Employee.objects.filter(status=Employee.STATUS_ACTIVE)
+        .select_related("department", "designation", "location")
+        .order_by("-photo_updated_at", "name")
+        .first()
+    )
+    sample_card = build_id_card_context(sample_emp, cfg, request=request) if sample_emp else None
+    return render(request, "employees/id_card_settings.html", {
+        "form": form,
+        "cfg": cfg,
+        "sample_card": sample_card,
+        "color_presets": COLOR_PRESETS,
+        "saved_presets": IDCardPreset.objects.all(),
+        "color_rules": IDCardColorRule.objects.select_related("department"),
+        "color_rule_form": IDCardColorRuleForm(),
+    })
+
+
+@staff_required
+@require_POST
+def id_card_settings_reset(request):
+    from .id_cards import reset_settings_to_defaults
+
+    cfg = IDCardSettings.get()
+    reset_settings_to_defaults(cfg)
+    ActivityLog.log(request, "ID card settings reset to defaults")
+    messages.success(request, "ID Card settings reset to defaults.")
+    return redirect("employees:id_card_settings")
+
+
+@staff_required
+@require_POST
+def id_card_preset_save(request):
+    from .id_cards import snapshot_settings
+
+    name = (request.POST.get("preset_name") or "").strip()[:80]
+    if not name:
+        messages.warning(request, "Enter a name for the preset.")
+        return redirect("employees:id_card_settings")
+    cfg = IDCardSettings.get()
+    preset, created = IDCardPreset.objects.update_or_create(
+        name=name, defaults={"config": snapshot_settings(cfg)}
+    )
+    ActivityLog.log(request, "ID card preset saved", preset.name)
+    messages.success(request, f"{'Saved' if created else 'Updated'} preset '{preset.name}'.")
+    return redirect("employees:id_card_settings")
+
+
+@staff_required
+@require_POST
+def id_card_preset_apply(request, preset_pk):
+    from .id_cards import apply_preset_to_settings
+
+    preset = get_object_or_404(IDCardPreset, pk=preset_pk)
+    cfg = IDCardSettings.get()
+    apply_preset_to_settings(cfg, preset.config)
+    ActivityLog.log(request, "ID card preset applied", preset.name)
+    messages.success(request, f"Applied design preset '{preset.name}'.")
+    return redirect("employees:id_card_settings")
+
+
+@staff_required
+@require_POST
+def id_card_preset_delete(request, preset_pk):
+    preset = get_object_or_404(IDCardPreset, pk=preset_pk)
+    name = preset.name
+    preset.delete()
+    ActivityLog.log(request, "ID card preset deleted", name)
+    messages.success(request, f"Deleted preset '{name}'.")
+    return redirect("employees:id_card_settings")
+
+
+@staff_required
+@require_POST
+def id_card_color_rule_save(request):
+    form = IDCardColorRuleForm(request.POST)
+    if form.is_valid():
+        rule = form.save()
+        ActivityLog.log(request, "ID card color rule added", str(rule))
+        messages.success(request, f"Added color rule for {rule}.")
+    else:
+        messages.error(request, "Could not save color rule. Check color values.")
+    return redirect("employees:id_card_settings")
+
+
+@staff_required
+@require_POST
+def id_card_color_rule_delete(request, rule_pk):
+    rule = get_object_or_404(IDCardColorRule, pk=rule_pk)
+    label = str(rule)
+    rule.delete()
+    ActivityLog.log(request, "ID card color rule deleted", label)
+    messages.success(request, f"Removed color rule for {label}.")
+    return redirect("employees:id_card_settings")
+
+
+@staff_required
+def employee_id_card(request, pk):
+    from .id_cards import COLOR_PRESETS, build_id_card_context, compute_valid_until
+
+    employee = get_object_or_404(
+        Employee.objects.select_related("department", "designation", "location"), pk=pk
+    )
+    cfg = IDCardSettings.get()
+    ori, sty, both = _parse_card_overrides(request)
+    accent, secondary, lang = _parse_card_extra_overrides(request)
+    card = build_id_card_context(
+        employee, cfg, orientation=ori, style=sty, show_both_sides=both, request=request,
+        accent_override=accent, secondary_override=secondary, lang_override=lang,
+    )
+    issue_form = EmployeeIDCardIssueForm(initial={
+        "valid_until": compute_valid_until(employee, cfg),
+        "sync_asset": cfg.auto_create_asset,
+    })
+    return render(request, "employees/id_card_detail.html", {
+        "employee": employee,
+        "cfg": cfg,
+        "card": card,
+        "issue_form": issue_form,
+        "card_history": employee.id_cards.select_related("asset", "issued_by")[:10],
+        "orientations": IDCardSettings.ORIENTATION_CHOICES,
+        "styles": IDCardSettings.STYLE_CHOICES,
+        "languages": IDCardSettings.LANGUAGE_CHOICES,
+        "color_presets": COLOR_PRESETS,
+    })
+
+
+@staff_required
+@require_POST
+def employee_id_card_issue(request, pk):
+    from .id_cards import issue_id_card
+
+    employee = get_object_or_404(Employee, pk=pk)
+    cfg = IDCardSettings.get()
+    form = EmployeeIDCardIssueForm(request.POST)
+    if not form.is_valid():
+        for errs in form.errors.values():
+            for err in errs:
+                messages.error(request, err)
+        return redirect("employees:id_card", pk=employee.pk)
+    card = issue_id_card(
+        employee,
+        user=request.user,
+        valid_until=form.cleaned_data.get("valid_until"),
+        reissue_reason=form.cleaned_data.get("reissue_reason") or "",
+        notes=form.cleaned_data.get("notes") or "",
+        sync_asset=form.cleaned_data.get("sync_asset"),
+        cfg=cfg,
+    )
+    ActivityLog.log(request, "ID card issued", employee, f"{card.card_serial}" + (f" (Asset {card.asset.asset_tag})" if card.asset_id else ""))
+    msg = f"Issued ID card {card.card_serial} to {employee.name}."
+    if card.asset_id:
+        msg += " Linked ID card asset updated."
+    messages.success(request, msg)
+    return redirect("employees:id_card", pk=employee.pk)
+
+
+@staff_required
+@require_POST
+def id_card_status_update(request, card_pk):
+    from .id_cards import update_id_card_status
+
+    card = get_object_or_404(EmployeeIDCard.objects.select_related("employee", "asset"), pk=card_pk)
+    new_status = (request.POST.get("status") or "").strip()
+    note = (request.POST.get("note") or "").strip()[:200]
+    try:
+        update_id_card_status(card, new_status, note=note)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    else:
+        ActivityLog.log(request, f"ID card marked {new_status}", card.employee, f"{card.card_serial} {note}".strip())
+        messages.success(request, f"Marked {card.card_serial} as {card.get_status_display()}.")
+    return redirect(safe_next(request, request.POST.get("next"), reverse("employees:id_card", args=[card.employee_id])))
+
+
+@staff_required
+@require_POST
+def employee_id_card_email(request, pk):
+    from core.mailer import is_email_configured, send_portal_email
+    from .id_cards import build_single_id_card_pdf
+
+    employee = get_object_or_404(
+        Employee.objects.select_related("department", "designation", "location"), pk=pk
+    )
+    if not is_email_configured():
+        messages.error(request, "Email is not configured. Save your SMTP settings in Settings first.")
+        return redirect("employees:id_card", pk=employee.pk)
+    if not employee.email:
+        messages.error(request, f"{employee.name} has no email address on file.")
+        return redirect("employees:id_card", pk=employee.pk)
+    cfg = IDCardSettings.get()
+    s = SystemSetting.get()
+    ori, sty, both = _parse_card_overrides(request)
+    pdf_bytes = build_single_id_card_pdf(
+        employee, cfg, settings_obj=s, orientation=ori, style=sty, show_both_sides=both, request=request
+    )
+    safe_id = "".join(ch for ch in str(employee.device_user_id) if ch.isalnum() or ch in ("-", "_")) or str(employee.pk)
+    try:
+        send_portal_email(
+            subject=f"Your Employee ID Card - {s.company_name}",
+            body=(
+                f"Hi {employee.name},\n\n"
+                f"Please find attached your Employee ID Card (CR80 PDF) from {s.company_name}.\n\n"
+                f"Regards,\nHR Department"
+            ),
+            to=[employee.email],
+            attachments=[(f"id_card_{safe_id}.pdf", pdf_bytes, "application/pdf")],
+        )
+    except Exception as exc:
+        messages.error(request, f"Could not send email: {exc}")
+    else:
+        ActivityLog.log(request, "ID card emailed", employee, employee.email)
+        messages.success(request, f"Emailed ID card PDF to {employee.email}.")
+    return redirect("employees:id_card", pk=employee.pk)
+
+
+def verify_id_card(request, token):
+    """Public QR verification page displaying ONLY safe badge validity details (no sensitive PII)."""
+    card = get_object_or_404(
+        EmployeeIDCard.objects.select_related("employee", "employee__department", "employee__designation", "employee__location"),
+        verify_token=token,
+    )
+    state = card.verification_state
+    state_meta = {
+        "valid": ("Verified Active Employee", "success", "bi-patch-check-fill"),
+        "expired": ("ID Card Expired", "warning", "bi-clock-history"),
+        "lost": ("Reported Lost — Do Not Accept", "danger", "bi-exclamation-octagon-fill"),
+        "revoked": ("Card Revoked — Invalid", "danger", "bi-shield-x"),
+        "replaced": ("Replaced by Newer Card", "warning", "bi-arrow-repeat"),
+        "inactive": ("Employee No Longer Active", "danger", "bi-person-x-fill"),
+        "suspended": ("Employee Currently Suspended", "danger", "bi-pause-circle-fill"),
+    }[state]
+    s = SystemSetting.get()
+    return render(request, "employees/id_card_verify.html", {
+        "card": card,
+        "employee": card.employee,
+        "state": state,
+        "state_label": state_meta[0],
+        "state_variant": state_meta[1],
+        "state_icon": state_meta[2],
+        "company_name": s.company_name,
+        "company_subtitle": s.company_subtitle,
+        "company_phone": s.company_phone,
+        "accent": IDCardSettings.get().resolved_color(s),
+    })
+
+
+def verify_id_card_photo(request, token):
+    """Token-scoped employee photo for the public QR verification page (never exposes numeric PKs)."""
+    card = get_object_or_404(EmployeeIDCard.objects.select_related("employee"), verify_token=token)
+    emp = card.employee
+    if not emp.photo or not emp.photo_type:
+        raise Http404("No photo.")
+    resp = HttpResponse(bytes(emp.photo), content_type=emp.photo_type)
+    resp["Cache-Control"] = "private, max-age=3600"
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@staff_required
+def employee_id_card_pdf(request, pk):
+    from .id_cards import record_card_print, single_id_card_pdf_response
+
+    employee = get_object_or_404(
+        Employee.objects.select_related("department", "designation", "location"), pk=pk
+    )
+    cfg = IDCardSettings.get()
+    ori, sty, both = _parse_card_overrides(request)
+    accent, secondary, lang = _parse_card_extra_overrides(request)
+    record_card_print([employee])
+    ActivityLog.log(request, "ID card PDF downloaded", employee)
+    return single_id_card_pdf_response(
+        employee, cfg, orientation=ori, style=sty, show_both_sides=both, request=request,
+        accent_override=accent, secondary_override=secondary, lang_override=lang,
+    )
+
+
+@staff_required
+@require_POST
+def id_card_bulk_issue(request):
+    from urllib.parse import urlencode
+    from .id_cards import issue_id_card
+
+    employees = _selected_employees_for_cards(request)
+    if not employees:
+        messages.warning(request, "Select at least one employee to issue ID cards.")
+        return redirect("employees:id_card_hub")
+    cfg = IDCardSettings.get()
+    issued = 0
+    for emp in employees:
+        issue_id_card(emp, user=request.user, reissue_reason="Bulk issue", cfg=cfg)
+        issued += 1
+    ActivityLog.log(request, "Bulk ID cards issued", f"{issued} employee(s)")
+    messages.success(request, f"Issued {issued} tracked ID card(s) with QR verification codes.")
+    qs = urlencode({"ids": ",".join(str(e.pk) for e in employees)})
+    return redirect(f"{reverse('employees:id_card_bulk')}?{qs}")
+
+
+@staff_required
+def id_card_bulk(request):
+    from .id_cards import build_id_card_context, record_card_print, resolve_card_options
+
+    employees = _selected_employees_for_cards(request)
+    if not employees:
+        messages.warning(request, "Select at least one employee to print ID cards.")
+        return redirect("employees:id_card_hub")
+    record_card_print(employees)
+    cfg = IDCardSettings.get()
+    ori, sty, both = _parse_card_overrides(request)
+    eff_ori, eff_sty, eff_both = resolve_card_options(cfg, ori, sty, both)
+    cols = 3 if eff_ori == IDCardSettings.ORIENTATION_PORTRAIT else 2
+    rows = 3 if eff_ori == IDCardSettings.ORIENTATION_PORTRAIT else 4
+    per_page = cols * rows
+    s = SystemSetting.get()
+    rules = list(IDCardColorRule.objects.all())
+    cards = [
+        build_id_card_context(
+            e, cfg, settings_obj=s, orientation=eff_ori, style=eff_sty, show_both_sides=eff_both,
+            request=request, color_rules=rules,
+        )
+        for e in employees
+    ]
+    sheets = []
+    for i in range(0, len(cards), per_page):
+        chunk = cards[i: i + per_page]
+        back_chunk = []
+        if eff_both:
+            for r_start in range(0, len(chunk), cols):
+                row_items = chunk[r_start: r_start + cols]
+                # Pad empty slots on right before reversing so duplex backs line up on long-edge flip
+                padded = list(row_items) + [None] * (cols - len(row_items))
+                back_chunk.extend(reversed(padded))
+        sheets.append({"front": chunk, "back": back_chunk})
+    return render(request, "employees/id_card_bulk_print.html", {
+        "cfg": cfg,
+        "sheets": sheets,
+        "total_cards": len(cards),
+        "orientation": eff_ori,
+        "style": eff_sty,
+        "show_both_sides": eff_both,
+        "cols": cols,
+        "ids_csv": ",".join(str(e.pk) for e in employees),
+    })
+
+
+@staff_required
+def id_card_bulk_pdf(request):
+    from .id_cards import bulk_id_cards_pdf_response, record_card_print
+
+    employees = _selected_employees_for_cards(request)
+    if not employees:
+        messages.warning(request, "Select at least one employee to download ID cards PDF.")
+        return redirect("employees:id_card_hub")
+    record_card_print(employees)
+    cfg = IDCardSettings.get()
+    ori, sty, both = _parse_card_overrides(request)
+    ActivityLog.log(request, "Bulk ID cards PDF downloaded", f"{len(employees)} employee(s)")
+    return bulk_id_cards_pdf_response(
+        employees, cfg, orientation=ori, style=sty, show_both_sides=both, request=request
+    )
+
+
+# ---------------------------------------------------------------- Visitor / Temporary Quick Passes
+@staff_required
+def visitor_pass_create(request):
+    now = timezone.localtime()
+    initial = {
+        "valid_from": now.strftime("%Y-%m-%dT%H:%M"),
+        "valid_until": (now + dt.timedelta(hours=8)).strftime("%Y-%m-%dT%H:%M"),
+    }
+    form = VisitorPassForm(request.POST or None, initial=initial)
+    if request.method == "POST" and form.is_valid():
+        vp = form.save(commit=False)
+        vp.pass_no = VisitorPass.next_pass_no()
+        vp.verify_token = VisitorPass.generate_token()
+        vp.created_by = request.user
+        vp.save()
+        ActivityLog.log(request, "Visitor pass created", vp.pass_no, vp.visitor_name)
+        messages.success(request, f"Created visitor pass {vp.pass_no} for {vp.visitor_name}.")
+        return redirect("employees:visitor_pass_print", pass_pk=vp.pk)
+    return render(request, "employees/visitor_pass_form.html", {"form": form})
+
+
+@staff_required
+def visitor_pass_print(request, pass_pk):
+    from .barcode import code128_svg
+    from .qr import qr_svg
+
+    vp = get_object_or_404(VisitorPass.objects.select_related("host_employee"), pk=pass_pk)
+    s = SystemSetting.get()
+    cfg = IDCardSettings.get()
+    verify_text = f"PASS:{vp.pass_no}|{vp.visitor_name}|{vp.get_pass_type_display()}|UNTIL:{timezone.localtime(vp.valid_until):%Y-%m-%d %H:%M}"
+    return render(request, "employees/visitor_pass_print.html", {
+        "vp": vp,
+        "cfg": cfg,
+        "company_name": cfg.org_display_name or s.company_name,
+        "company_subtitle": cfg.org_tagline or s.company_subtitle,
+        "company_phone": s.company_phone,
+        "qr_svg_html": qr_svg(verify_text),
+        "barcode_svg_html": code128_svg(vp.pass_no, height=24, quiet=6),
+    })
+
+
+@staff_required
+@require_POST
+def visitor_pass_checkout(request, pass_pk):
+    vp = get_object_or_404(VisitorPass, pk=pass_pk)
+    vp.status = VisitorPass.STATUS_CHECKED_OUT
+    vp.save(update_fields=["status"])
+    ActivityLog.log(request, "Visitor checked out", vp.pass_no, vp.visitor_name)
+    messages.success(request, f"Checked out {vp.visitor_name} ({vp.pass_no}).")
+    return redirect(f"{reverse('employees:id_card_hub')}?tab=visitors")
+
+
+@staff_required
+@require_POST
+def visitor_pass_delete(request, pass_pk):
+    vp = get_object_or_404(VisitorPass, pk=pass_pk)
+    label = f"{vp.pass_no} - {vp.visitor_name}"
+    vp.delete()
+    ActivityLog.log(request, "Visitor pass deleted", label)
+    messages.success(request, f"Deleted visitor pass {label}.")
+    return redirect(f"{reverse('employees:id_card_hub')}?tab=visitors")

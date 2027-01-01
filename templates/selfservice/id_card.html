@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}My Digital ID Card{% endblock %}
+{% block head %}
+{% include "employees/_id_card_styles.html" %}
+<style>
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+  html, body {
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    display: block !important;
+  }
+  .app-sidebar, .app-topbar, .no-print { display: none !important; }
+  .app-main, .app-content {
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    display: block !important;
+  }
+  .idcard-sheet-grid {
+    display: block !important;
+    text-align: center !important;
+    margin: 8mm auto 0 !important;
+    padding: 0 !important;
+  }
+  .idcard-print-page {
+    display: inline-block !important;
+    vertical-align: top !important;
+    text-align: left !important;
+    margin: 0 4mm 6mm !important;
+    padding: 1.5mm !important;
+    border: 0.3mm dashed #9ca3af !important;
+    border-radius: 3.5mm !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  .idcard-preview-scale { transform: none !important; box-shadow: none !important; display: block !important; }
+  .idcard-preview-wrap-portrait, .idcard-preview-wrap-landscape { width: auto !important; height: auto !important; display: block !important; }
+  .idcard {
+    border: 0.35mm solid #cbd5e1 !important;
+    border-radius: 3mm !important;
+    box-shadow: none !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head no-print">
+  <div>
+    <h1 class="page-title"><i class="bi bi-person-vcard me-2"></i>My Digital ID Card</h1>
+    <div class="text-secondary">
+      {% if card.card_serial %}Card <span class="mono fw-semibold">{{ card.card_serial }}</span> · {% endif %}
+      ID <span class="mono">{{ employee.device_user_id }}</span>
+      {% if card.valid_until %} · Valid until {{ card.valid_until|date:"d M Y" }}{% endif %}
+    </div>
+  </div>
+  <div class="actions">
+    <button type="button" class="btn btn-outline-primary" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print</button>
+    <a class="btn btn-primary" href="{% url 'selfservice:id_card_pdf' %}"><i class="bi bi-file-earmark-pdf me-1"></i>Download PDF</a>
+  </div>
+</div>
+
+<div class="d-flex flex-wrap gap-5 align-items-start idcard-sheet-grid mt-2">
+  <div class="idcard-print-page">
+    <div class="small fw-semibold text-secondary text-uppercase mb-2 no-print">Front</div>
+    <div class="idcard-preview-wrap-{{ card.orientation }}">
+      <div class="idcard-preview-scale shadow-sm rounded">
+        {% include "employees/_id_card_render.html" with card=card side="front" %}
+      </div>
+    </div>
+  </div>
+  {% if card.show_both_sides %}
+  <div class="idcard-print-page">
+    <div class="small fw-semibold text-secondary text-uppercase mb-2 no-print">Back</div>
+    <div class="idcard-preview-wrap-{{ card.orientation }}">
+      <div class="idcard-preview-scale shadow-sm rounded">
+        {% include "employees/_id_card_render.html" with card=card side="back" %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+{% if not card.card_record %}
+<div class="alert alert-light border small mt-4 no-print">
+  <i class="bi bi-info-circle me-1"></i>HR has not formally issued a tracked badge serial with a QR verification code yet. Contact HR if you need an official verified badge.
+</div>
+{% endif %}
+{% endblock %}

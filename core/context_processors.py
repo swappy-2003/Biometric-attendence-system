@@ -76,7 +76,7 @@ def app_context(request):
         from django.utils import timezone
         from attendance.models import LeaveRequest, RegularizationRequest
         from devices.models import Device, DeviceJob
-        from employees.models import BackgroundCheck, Candidate, HelpdeskTicket, InsurancePolicy, LicenceVehicle, Location, Meeting, PerformanceReview
+        from employees.models import BackgroundCheck, Candidate, EmployeeIDCard, HelpdeskTicket, InsurancePolicy, LicenceVehicle, Location, Meeting, PerformanceReview
         from payroll.models import ExpenseClaim
         from .models import EmailContact
 
@@ -88,6 +88,7 @@ def app_context(request):
         cutoff = timezone.localdate() + dt.timedelta(days=30)
         expiring_insurance = InsurancePolicy.objects.filter(status=InsurancePolicy.STATUS_ACTIVE, expiry_date__lte=cutoff).count()
         expiring_licences = LicenceVehicle.objects.filter(status=LicenceVehicle.STATUS_ACTIVE, expiry_date__isnull=False, expiry_date__lte=cutoff).count()
+        expiring_id_cards = EmployeeIDCard.objects.filter(status=EmployeeIDCard.STATUS_ACTIVE, valid_until__isnull=False, valid_until__lte=cutoff).count()
         pending_bgv = BackgroundCheck.objects.filter(status__in=[BackgroundCheck.STATUS_PENDING, BackgroundCheck.STATUS_PROGRESS]).count()
         active_candidates = Candidate.objects.filter(stage__in=[Candidate.STAGE_INTERVIEW, Candidate.STAGE_OFFERED]).count()
         draft_reviews = PerformanceReview.objects.filter(status=PerformanceReview.STATUS_DRAFT).count()
@@ -114,6 +115,8 @@ def app_context(request):
             notifs.append({"title": "Expiring insurance policies", "count": expiring_insurance, "url": f"{reverse('employees:insurance_list')}?status=expiring", "icon": "bi-shield-plus", "variant": "warning"})
         if expiring_licences:
             notifs.append({"title": "Expiring licences & vehicles", "count": expiring_licences, "url": f"{reverse('employees:licence_vehicle_list')}?status=expiring", "icon": "bi-car-front", "variant": "warning"})
+        if expiring_id_cards:
+            notifs.append({"title": "Expiring employee ID cards", "count": expiring_id_cards, "url": f"{reverse('employees:id_card_hub')}?tab=issued&card_status=expiring", "icon": "bi-person-vcard", "variant": "warning"})
         if pending_bgv:
             notifs.append({"title": "Pending background checks", "count": pending_bgv, "url": f"{reverse('employees:bgv_list')}?status=pending", "icon": "bi-person-check", "variant": "info"})
         if active_candidates:

@@ -1,0 +1,85 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ID Verification · {{ company_name }}</title>
+  <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
+  <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
+  <style>
+    body { background: #f3f5f7; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .verify-card { max-width: 420px; border-radius: 16px; overflow: hidden; }
+    .verify-hdr { background: {{ accent }}; color: #fff; padding: 20px; text-align: center; }
+    .verify-photo { width: 112px; height: 128px; object-fit: cover; border-radius: 12px; border: 3px solid {{ accent }}; background: #f1f5f9; }
+    .verify-initials { width: 112px; height: 128px; border-radius: 12px; border: 3px solid {{ accent }}; background: #f1f5f9; color: {{ accent }}; display: inline-grid; place-items: center; font-size: 2.2rem; font-weight: 700; }
+  </style>
+</head>
+<body class="py-4 px-3">
+  <div class="card shadow-sm mx-auto verify-card border-0">
+    <div class="verify-hdr">
+      <div class="fw-bold fs-5">{{ company_name }}</div>
+      {% if company_subtitle %}<div class="small opacity-75">{{ company_subtitle }}</div>{% endif %}
+      <div class="small mt-1 opacity-75 text-uppercase" style="letter-spacing:.08em">Official ID Verification</div>
+    </div>
+    <div class="card-body p-4 text-center">
+      <div class="alert alert-{{ state_variant }} d-flex align-items-center justify-content-center gap-2 fw-semibold py-2 mb-4">
+        <i class="bi {{ state_icon }} fs-5"></i>
+        <span>{{ state_label }}</span>
+      </div>
+
+      <div class="mb-3">
+        {% if employee.photo_url %}
+          <img class="verify-photo shadow-sm" src="{% url 'verify_id_card_photo' card.verify_token %}" alt="{{ employee.name }}">
+        {% else %}
+          <span class="verify-initials">{{ employee.name|slice:":1"|upper }}</span>
+        {% endif %}
+      </div>
+
+      <h2 class="h5 fw-bold mb-1">{{ employee.name }}</h2>
+      {% if employee.designation %}<div class="fw-semibold mb-2" style="color:{{ accent }}">{{ employee.designation.name }}</div>{% endif %}
+
+      <div class="list-group list-group-flush text-start small mt-3 border rounded-3">
+        <div class="list-group-item d-flex justify-content-between">
+          <span class="text-secondary">Employee ID</span>
+          <span class="fw-semibold font-monospace">{{ employee.device_user_id }}</span>
+        </div>
+        {% if employee.department %}
+        <div class="list-group-item d-flex justify-content-between">
+          <span class="text-secondary">Department</span>
+          <span class="fw-semibold">{{ employee.department.name }}</span>
+        </div>
+        {% endif %}
+        {% if employee.location %}
+        <div class="list-group-item d-flex justify-content-between">
+          <span class="text-secondary">Branch / Location</span>
+          <span class="fw-semibold">{{ employee.location.name }}</span>
+        </div>
+        {% endif %}
+        <div class="list-group-item d-flex justify-content-between">
+          <span class="text-secondary">Card Serial</span>
+          <span class="fw-semibold font-monospace">{{ card.card_serial }}</span>
+        </div>
+        <div class="list-group-item d-flex justify-content-between">
+          <span class="text-secondary">Issued On</span>
+          <span>{{ card.issued_date|date:"d M Y" }}</span>
+        </div>
+        {% if card.valid_until %}
+        <div class="list-group-item d-flex justify-content-between">
+          <span class="text-secondary">Valid Until</span>
+          <span class="{% if card.is_expired %}text-danger fw-bold{% endif %}">{{ card.valid_until|date:"d M Y" }}</span>
+        </div>
+        {% endif %}
+      </div>
+
+      {% if company_phone %}
+      <div class="small text-secondary mt-3">
+        Questions about this badge? Call <strong>{{ company_phone }}</strong>
+      </div>
+      {% endif %}
+      <div class="text-muted mt-2" style="font-size:.72rem">
+        Only public employment verification details are displayed here.
+      </div>
+    </div>
+  </div>
+</body>
+</html>

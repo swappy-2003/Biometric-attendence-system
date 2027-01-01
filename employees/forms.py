@@ -6,9 +6,10 @@ from core.images import detect_image_mime, validate_uploaded_image
 from devices.models import Device
 
 from .models import (FINGER_CHOICES, Announcement, BackgroundCheck, Candidate, CompanyAsset, Department,
-                     Designation, Employee, EmployeeDocument, EmployeeSuspension, HelpdeskTicket, InsuranceClaim,
-                     InsuranceEnrollment, InsurancePolicy, InsuranceSettings, IssuedLetter, JobOpening,
-                     LetterTemplate, LicenceVehicle, Location, Meeting, PerformanceGoal, PerformanceReview)
+                     Designation, Employee, EmployeeDocument, EmployeeIDCard, EmployeeSuspension, HelpdeskTicket,
+                     IDCardColorRule, IDCardPreset, IDCardSettings, InsuranceClaim, InsuranceEnrollment,
+                     InsurancePolicy, InsuranceSettings, IssuedLetter, JobOpening, LetterTemplate, LicenceVehicle,
+                     Location, Meeting, PerformanceGoal, PerformanceReview, VisitorPass)
 
 
 class EmployeeForm(BootstrapMixin, forms.ModelForm):
@@ -24,7 +25,8 @@ class EmployeeForm(BootstrapMixin, forms.ModelForm):
         model = Employee
         fields = [
             "device_user_id", "name", "location", "department", "designation", "employment_type", "shift", "email", "phone",
-            "birthday", "join_date", "probation_end_date", "promoted_date", "exit_date", "gender", "reporting_manager",
+            "birthday", "join_date", "probation_end_date", "promoted_date", "exit_date", "gender", "blood_group",
+            "reporting_manager",
             "emergency_contact_name", "emergency_contact_phone", "address",
             "bank_name", "bank_account_number", "bank_ifsc", "aadhaar_number", "tax_id", "uan_number", "esi_number",
             "status", "card_number", "device_password", "privilege", "sync_to_all_devices", "devices", "notes",
@@ -102,7 +104,7 @@ class SelfServiceProfileForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Employee
         fields = [
-            "email", "phone", "birthday", "gender",
+            "email", "phone", "birthday", "gender", "blood_group",
             "emergency_contact_name", "emergency_contact_phone", "address",
         ]
         widgets = {
@@ -551,3 +553,155 @@ class ReinstateSuspensionForm(BootstrapMixin, forms.ModelForm):
         if self.instance.start_date and d < self.instance.start_date:
             raise forms.ValidationError("Reinstatement date cannot be earlier than the suspension start date.")
         return d
+
+
+class IDCardSettingsForm(BootstrapMixin, forms.ModelForm):
+    stamp_upload = forms.FileField(
+        label="Official stamp / seal image",
+        required=False,
+        widget=forms.ClearableFileInput(attrs={"accept": "image/png,image/jpeg,image/webp,image/gif"}),
+        help_text="PNG with transparent background recommended (max 1 MB).",
+    )
+    clear_stamp = forms.BooleanField(label="Remove current stamp / seal", required=False)
+
+    class Meta:
+        model = IDCardSettings
+        fields = [
+            "card_title", "org_trust_name", "org_display_name", "org_tagline",
+            "front_footer_text", "signatory_label",
+            "orientation", "style", "card_language",
+            "accent_color", "secondary_color",
+            "validity_months", "show_stamp", "stamp_position",
+            "label_name", "label_designation", "label_emp_id", "label_department",
+            "label_branch", "label_blood_group", "label_phone", "label_join_date",
+            "label_validity", "label_emergency",
+            "show_logo", "show_department", "show_designation", "show_branch",
+            "show_blood_group", "show_join_date", "show_phone",
+            "show_validity_range", "show_signature_front", "show_front_footer",
+            "show_emergency_contact", "show_address", "show_rfid_number",
+            "show_signature", "show_both_sides", "show_temp_badge",
+            "show_qr_code", "show_barcode", "barcode_position", "show_licence_no",
+            "secondary_contact_number", "name_font_scale",
+            "duplex_offset_x_mm", "duplex_offset_y_mm",
+            "allow_self_service_view", "auto_create_asset",
+            "back_note",
+        ]
+        widgets = {
+            "accent_color": forms.TextInput(attrs={"placeholder": "#1e40af (blank = theme color)", "maxlength": 7}),
+            "secondary_color": forms.TextInput(attrs={"placeholder": "#f59e0b", "maxlength": 7}),
+            "back_note": forms.Textarea(attrs={"rows": 3}),
+            "front_footer_text": forms.TextInput(attrs={"placeholder": "Address, Phone & Email shown on card front"}),
+            "org_trust_name": forms.TextInput(attrs={"placeholder": "e.g. Swami Vivekanand Medical Mission"}),
+            "org_display_name": forms.TextInput(attrs={"placeholder": "Leave blank to use portal company name"}),
+            "org_tagline": forms.TextInput(attrs={"placeholder": "e.g. Many Hopes... One Hospital"}),
+            "signatory_label": forms.TextInput(attrs={"placeholder": "e.g. Secretary / HR Manager / सेक्रेटरी"}),
+        }
+
+    def _clean_hex(self, field_name):
+        import re
+        val = (self.cleaned_data.get(field_name) or "").strip()
+        if val and not re.match(r"^#[0-9a-fA-F]{6}$", val):
+            raise forms.ValidationError("Enter a valid hex color like #1e40af, or leave blank.")
+        return val
+
+    def clean_accent_color(self):
+        return self._clean_hex("accent_color")
+
+    def clean_secondary_color(self):
+        return self._clean_hex("secondary_color")
+
+    def clean_stamp_upload(self):
+        return validate_uploaded_image(self.cleaned_data.get("stamp_upload"), label="Stamp / seal")
+
+    def clean_validity_months(self):
+        val = self.cleaned_data.get("validity_months")
+        if val is None:
+            return 0
+        if val > 120:
+            raise forms.ValidationError("Validity cannot exceed 120 months (10 years).")
+        return val
+
+    def clean_name_font_scale(self):
+        val = self.cleaned_data.get("name_font_scale") or 100
+        return max(80, min(120, int(val)))
+
+    def clean_duplex_offset_x_mm(self):
+        val = self.cleaned_data.get("duplex_offset_x_mm") or 0.0
+        return max(-15.0, min(15.0, float(val)))
+
+    def clean_duplex_offset_y_mm(self):
+        val = self.cleaned_data.get("duplex_offset_y_mm") or 0.0
+        return max(-15.0, min(15.0, float(val)))
+
+
+class IDCardColorRuleForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = IDCardColorRule
+        fields = ["label", "department", "employment_type", "primary_color", "secondary_color"]
+        widgets = {
+            "primary_color": forms.TextInput(attrs={"type": "color", "class": "form-control form-control-color"}),
+            "secondary_color": forms.TextInput(attrs={"type": "color", "class": "form-control form-control-color"}),
+        }
+
+    def _clean_hex(self, field_name):
+        import re
+        val = (self.cleaned_data.get(field_name) or "").strip()
+        if not re.match(r"^#[0-9a-fA-F]{6}$", val):
+            raise forms.ValidationError("Enter a valid hex color like #1e40af.")
+        return val
+
+    def clean_primary_color(self):
+        return self._clean_hex("primary_color")
+
+    def clean_secondary_color(self):
+        return self._clean_hex("secondary_color")
+
+
+class VisitorPassForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = VisitorPass
+        fields = [
+            "visitor_name", "phone", "organization", "pass_type",
+            "purpose", "host_employee", "valid_from", "valid_until", "notes",
+        ]
+        widgets = {
+            "valid_from": forms.DateTimeInput(attrs={"type": "datetime-local"}),
+            "valid_until": forms.DateTimeInput(attrs={"type": "datetime-local"}),
+            "notes": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["host_employee"].queryset = Employee.objects.filter(status=Employee.STATUS_ACTIVE).order_by("name")
+
+    def clean(self):
+        cleaned = super().clean()
+        vf, vu = cleaned.get("valid_from"), cleaned.get("valid_until")
+        if vf and vu and vu <= vf:
+            self.add_error("valid_until", "Valid until must be after valid from.")
+        return cleaned
+
+
+class EmployeeIDCardIssueForm(BootstrapMixin, forms.Form):
+    valid_until = forms.DateField(
+        label="Valid until (optional)",
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+        help_text="Leave blank to use default validity period from Card Settings.",
+    )
+    reissue_reason = forms.CharField(
+        label="Issue / reissue reason",
+        max_length=160,
+        required=False,
+        widget=forms.TextInput(attrs={"placeholder": "e.g. New joiner, Lost card replacement, Promotion"}),
+    )
+    notes = forms.CharField(
+        label="Internal notes",
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+    sync_asset = forms.BooleanField(
+        label="Create / update linked ID Card asset record",
+        required=False,
+        initial=True,
+    )
