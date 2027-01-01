@@ -417,14 +417,25 @@ def company_signature(request):
 
 @staff_required
 def settings_test_speaker(request):
-    from .speaker import _format_speaker_phrase, enqueue_speech
+    from django.http import JsonResponse
+    from .speaker import _NEURAL_VOICE_MAP, _format_speaker_phrase, enqueue_speech
+
     if request.method == "POST":
         settings = SystemSetting.get()
-        lang = getattr(settings, "speaker_language", "en") or "en"
+        posted_lang = (request.POST.get("lang") or "").strip()
+        lang = posted_lang if posted_lang in _NEURAL_VOICE_MAP else (getattr(settings, "speaker_language", "en") or "en")
+        kind = (request.POST.get("kind") or "welcome").strip()
+        if kind not in ("welcome", "late", "goodbye"):
+            kind = "welcome"
         custom_msg = (request.POST.get("custom_message") or "").strip()
-        phrase = custom_msg or _format_speaker_phrase("welcome", "Priya Nair", settings=settings)
+        if custom_msg:
+            phrase = custom_msg.replace("{name}", "Priya Nair")
+        else:
+            phrase = _format_speaker_phrase(kind, "Priya Nair", settings=settings, lang=lang)
         enqueue_speech(phrase, lang=lang)
         ActivityLog.log(request, f"Test speaker played: {phrase[:120]}")
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return JsonResponse({"ok": True, "phrase": phrase, "lang": lang})
         messages.success(request, f'Queued on server speaker: "{phrase}"')
     return redirect("settings")
 

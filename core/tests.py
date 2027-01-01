@@ -603,7 +603,7 @@ class DashboardCelebrationsTests(TestCase):
 
         shift = Shift.objects.create(name="Morning", start_time=dt.time(9, 0), end_time=dt.time(18, 0), grace_in_minutes=15, weekly_offs="")
         emp = Employee.objects.create(device_user_id="410", name="Dr. Aarav Sharma", shift=shift)
-        today = timezone.localdate()
+        today = dt.date(2026, 10, 14)
 
         # On-time check-in
         on_time = timezone.make_aware(dt.datetime.combine(today, dt.time(9, 5)))
@@ -677,11 +677,100 @@ class DashboardCelebrationsTests(TestCase):
             self.assertContains(resp_custom, "Queued on server speaker")
             mocked.assert_called_with("कृपया मीटिंग रूम में आएं", lang="mr")
 
-        from .speaker import _windows_tts_script
+            resp_ajax = self.client.post(
+                reverse("settings_test_speaker"),
+                {"kind": "late", "lang": "hi", "custom_message": "नमस्ते {name}, आप late हैं"},
+                HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+            )
+            self.assertEqual(resp_ajax.status_code, 200)
+            self.assertEqual(resp_ajax.json(), {"ok": True, "phrase": "नमस्ते Priya Nair, आप late हैं", "lang": "hi"})
+            mocked.assert_called_with("नमस्ते Priya Nair, आप late हैं", lang="hi")
+
+            cfg.speaker_goodbye_template = ""
+            cfg.save()
+            resp_ajax_default = self.client.post(
+                reverse("settings_test_speaker"),
+                {"kind": "goodbye", "lang": "mr", "custom_message": ""},
+                HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+            )
+            self.assertEqual(resp_ajax_default.json(), {"ok": True, "phrase": "निरोप Priya Nair", "lang": "mr"})
+            mocked.assert_called_with("निरोप Priya Nair", lang="mr")
+
+        settings_page = self.client.get(reverse("settings"))
+        self.assertContains(settings_page, "speaker-preset-btn")
+        self.assertContains(settings_page, "speaker-test-btn")
+        self.assertContains(settings_page, "Hinglish")
+
+        # Special days & Holiday greetings on check-in
+        from attendance.models import Holiday
+        from .speaker import get_day_greeting
+
+        self.assertEqual(get_day_greeting(dt.date(2027, 1, 1), "en"), "Happy New Year!")
+        self.assertEqual(get_day_greeting(dt.date(2027, 5, 12), "en"), "Happy International Nurses Day!")
+        self.assertEqual(get_day_greeting(dt.date(2027, 5, 12), "hi"), "अंतरराष्ट्रीय नर्स दिवस की हार्दिक शुभकामनाएं!")
+        self.assertEqual(get_day_greeting(dt.date(2027, 5, 12), "mr"), "जागतिक परिचारिका दिनाच्या हार्दिक शुभेच्छा!")
+
+        Holiday.objects.create(date=dt.date(2026, 11, 8), name="Diwali")
+        self.assertEqual(get_day_greeting(dt.date(2026, 11, 8), "en"), "Happy Diwali!")
+        self.assertEqual(get_day_greeting(dt.date(2026, 11, 8), "hi"), "दीपावली की हार्दिक शुभकामनाएं!")
+        self.assertEqual(get_day_greeting(dt.date(2026, 11, 8), "mr"), "दिवाळीच्या हार्दिक शुभेच्छा!")
+
+        Holiday.objects.create(date=dt.date(2026, 11, 15), name="Foundation Day")
+        self.assertEqual(get_day_greeting(dt.date(2026, 11, 15), "en"), "Happy Foundation Day!")
+
+        self.assertEqual(get_day_greeting(dt.date(2027, 2, 19), "mr"), "छत्रपती शिवाजी महाराज जयंतीनिमित्त विनम्र अभिवादन!")
+        self.assertEqual(get_day_greeting(dt.date(2027, 5, 1), "mr"), "महाराष्ट्र दिन आणि कामगार दिनाच्या हार्दिक शुभेच्छा!")
+        Holiday.objects.create(date=dt.date(2026, 7, 25), name="Ashadhi Ekadashi")
+        self.assertEqual(get_day_greeting(dt.date(2026, 7, 25), "mr"), "आषाढी एकादशीच्या हार्दिक शुभेच्छा! विठ्ठल विठ्ठल!")
+
+        nurses_emp = Employee.objects.create(device_user_id="420", name="Sita Verma", shift=shift)
+        nurses_in = timezone.make_aware(dt.datetime(2027, 5, 12, 9, 0))
+        AttendanceLog.objects.create(employee=nurses_emp, device_user_id="420", punch_time=nurses_in)
+        cfg.speaker_welcome_template = ""
+        cfg.speaker_language = "en"
+        cfg.save()
+        self.assertEqual(
+            build_punch_announcement(nurses_emp, nurses_in, punch_state=0, settings=cfg),
+            "Welcome, Sita Verma. Happy International Nurses Day!",
+        )
+        # Check-out does not repeat the special day greeting
+        self.assertEqual(
+            build_punch_announcement(nurses_emp, nurses_in, punch_state=1, settings=cfg),
+            "Goodbye, Sita Verma",
+        )
+
+        from .speaker import _NEURAL_VOICE_MAP, _synthesize_neural_mp3, _windows_mp3_script, _windows_tts_script, speak_text
         ps_mr = _windows_tts_script("mr-IN")
         self.assertIn("Windows.Media.SpeechSynthesis.SpeechSynthesizer", ps_mr)
         self.assertIn("'mr-IN', 'hi-IN', 'en-IN'", ps_mr)
         self.assertIn("System.Speech.Synthesis.SpeechSynthesizer", ps_mr)
+
+        self.assertEqual(_NEURAL_VOICE_MAP["en"], "en-IN-NeerjaNeural")
+        self.assertEqual(_NEURAL_VOICE_MAP["hi"], "hi-IN-SwaraNeural")
+        self.assertEqual(_NEURAL_VOICE_MAP["mr"], "mr-IN-AarohiNeural")
+        self.assertIn("winmm.dll", _windows_mp3_script())
+        self.assertIn("BIOATTEND_AUDIO_PATH", _windows_mp3_script())
+
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmpdir, mock.patch("core.speaker._tts_cache_dir", return_value=Path(tmpdir)):
+            def fake_save_sync(path):
+                Path(path).write_bytes(b"FAKE_MP3")
+
+            with mock.patch("edge_tts.Communicate") as mock_comm:
+                mock_comm.return_value.save_sync.side_effect = fake_save_sync
+                p1 = _synthesize_neural_mp3("नमस्ते Priya Nair", lang="hi")
+                p2 = _synthesize_neural_mp3("नमस्ते Priya Nair", lang="hi")
+                self.assertIsNotNone(p1)
+                self.assertEqual(p1, p2)
+                self.assertEqual(p1.read_bytes(), b"FAKE_MP3")
+                mock_comm.assert_called_once_with("नमस्ते Priya Nair", "hi-IN-SwaraNeural")
+
+            with mock.patch("core.speaker.sys.argv", ["manage.py", "runserver"]), \
+                 mock.patch("core.speaker._synthesize_neural_mp3", return_value=None), \
+                 mock.patch("core.speaker._speak_os_fallback", return_value=True) as mock_fb:
+                self.assertTrue(speak_text("नमस्कार Priya Nair", lang="mr"))
+                mock_fb.assert_called_once_with("नमस्कार Priya Nair", lang="mr")
 
 
 class ActivityLogFilterTests(TestCase):

@@ -114,7 +114,44 @@
       {% else %}
         <div class="mb-3">
           <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
-          {{ field }}
+          {% if field.name == "speaker_welcome_template" or field.name == "speaker_late_template" or field.name == "speaker_goodbye_template" %}
+            <div class="input-group">
+              {{ field }}
+              <button type="button"
+                      class="btn btn-outline-primary speaker-test-btn"
+                      data-kind="{% if field.name == 'speaker_welcome_template' %}welcome{% elif field.name == 'speaker_late_template' %}late{% else %}goodbye{% endif %}"
+                      data-input-id="{{ field.id_for_label }}"
+                      title="Listen on server speaker">
+                <i class="bi bi-volume-up me-1"></i>Test
+              </button>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-1 mt-2">
+              <span class="small text-secondary me-1">Presets:</span>
+              {% if field.name == "speaker_welcome_template" %}
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 speaker-preset-btn" data-input-id="{{ field.id_for_label }}" data-lang="en" data-text="Welcome, {name}">EN</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 speaker-preset-btn" data-input-id="{{ field.id_for_label }}" data-lang="hi" data-text="नमस्ते {name}">हिन्दी</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 speaker-preset-btn" data-input-id="{{ field.id_for_label }}" data-lang="mr" data-text="नमस्कार {name}">मराठी</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 speaker-preset-btn" data-input-id="{{ field.id_for_label }}" data-lang="en" data-text="Namaste {name}, aapka swagat hai">Hinglish</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 speaker-preset-btn" data-input-id="{{ field.id_for_label }}" data-lang="hi" data-text="नमस्ते {name}, welcome to office">HI+EN</button>
+              {% elif field.name == "speaker_late_template" %}
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 speaker-preset-btn" data-input-id="{{ field.id_for_label }}" data-lang="en" data-text="Welcome, {name}. You are late.">EN</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 speaker-preset-btn" data-input-id="{{ field.id_for_label }}" data-lang="hi" data-text="नमस्ते {name}, आप देर से आए हैं।">हिन्दी</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 speaker-preset-btn" data-input-id="{{ field.id_for_label }}" data-lang="mr" data-text="नमस्कार {name}, तुम्हाला उशीर झाला आहे.">मराठी</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 speaker-preset-btn" data-input-id="{{ field.id_for_label }}" data-lang="en" data-text="Namaste {name}, aap aaj late aaye hain">Hinglish</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 speaker-preset-btn" data-input-id="{{ field.id_for_label }}" data-lang="hi" data-text="नमस्ते {name}, आज आप late आए हैं।">HI+EN</button>
+              {% else %}
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 speaker-preset-btn" data-input-id="{{ field.id_for_label }}" data-lang="en" data-text="Goodbye, {name}">EN</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 speaker-preset-btn" data-input-id="{{ field.id_for_label }}" data-lang="hi" data-text="अलविदा {name}, शुभ संध्या।">हिन्दी</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 speaker-preset-btn" data-input-id="{{ field.id_for_label }}" data-lang="mr" data-text="निरोप {name}, शुभ संध्याकाळ.">मराठी</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 speaker-preset-btn" data-input-id="{{ field.id_for_label }}" data-lang="en" data-text="Goodbye {name}, kal milte hain">Hinglish</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 speaker-preset-btn" data-input-id="{{ field.id_for_label }}" data-lang="hi" data-text="Goodbye {name}, आपका दिन शुभ हो।">HI+EN</button>
+              {% endif %}
+              <button type="button" class="btn btn-sm btn-link text-secondary py-0 px-1 speaker-clear-btn" data-input-id="{{ field.id_for_label }}" title="Reset to language default">Clear</button>
+            </div>
+            <div class="small text-success mt-1 d-none speaker-test-status" id="status-{{ field.id_for_label }}"></div>
+          {% else %}
+            {{ field }}
+          {% endif %}
           {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
           {% if field.errors %}<div class="text-danger small mt-1">{{ field.errors|join:", " }}</div>{% endif %}
         </div>
@@ -138,7 +175,7 @@
   <div class="card mb-3">
     <div class="card-header"><i class="bi bi-volume-up me-1"></i>Test server speaker</div>
     <div class="card-body small">
-      <p class="text-secondary mb-2">Plays your configured welcome message (English, हिन्दी, or मराठी) or any custom message below on the server's speaker (Windows SAPI / macOS).</p>
+      <p class="text-secondary mb-2">Plays your configured welcome message (English, हिन्दी, or मराठी) or any custom message below on the server's speaker.</p>
       <form method="post" action="{% url 'settings_test_speaker' %}">{% csrf_token %}
         <input type="text" name="custom_message" class="form-control form-control-sm mb-2" maxlength="200"
                placeholder="Optional custom message (e.g. नमस्ते, कृपया लाइन में आएं)">
@@ -181,6 +218,62 @@ document.addEventListener("DOMContentLoaded", function () {
     picker.value = s.dataset.color;
     sync(picker.value);
   }));
+
+  const langSelect = document.getElementById("{{ form.speaker_language.id_for_label }}");
+  const csrfInput = document.querySelector("input[name='csrfmiddlewaretoken']");
+
+  document.querySelectorAll(".speaker-preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const input = document.getElementById(btn.dataset.inputId);
+      if (input) input.value = btn.dataset.text || "";
+      if (langSelect && btn.dataset.lang) langSelect.value = btn.dataset.lang;
+    });
+  });
+
+  document.querySelectorAll(".speaker-clear-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const input = document.getElementById(btn.dataset.inputId);
+      if (input) input.value = "";
+    });
+  });
+
+  document.querySelectorAll(".speaker-test-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const input = document.getElementById(btn.dataset.inputId);
+      const statusEl = document.getElementById("status-" + btn.dataset.inputId);
+      const body = new URLSearchParams({
+        kind: btn.dataset.kind || "welcome",
+        custom_message: input ? input.value : "",
+        lang: langSelect ? langSelect.value : "en",
+      });
+      btn.disabled = true;
+      try {
+        const resp = await fetch("{% url 'settings_test_speaker' %}", {
+          method: "POST",
+          headers: {
+            "X-CSRFToken": csrfInput ? csrfInput.value : "",
+            "X-Requested-With": "XMLHttpRequest",
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: body.toString(),
+        });
+        const data = await resp.json();
+        if (statusEl && data.ok) {
+          statusEl.textContent = 'Playing: "' + data.phrase + '"';
+          statusEl.classList.remove("d-none", "text-danger");
+          statusEl.classList.add("text-success");
+        }
+      } catch (e) {
+        if (statusEl) {
+          statusEl.textContent = "Could not queue test audio.";
+          statusEl.classList.remove("d-none", "text-success");
+          statusEl.classList.add("text-danger");
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
 });
 </script>
 {% endblock %}
