@@ -18,6 +18,7 @@ urlpatterns = [
     path("<int:pk>/", views.employee_detail, name="detail"),
     path("<int:pk>/edit/", views.employee_form, name="edit"),
     path("<int:pk>/push/", views.employee_push, name="push"),
+    path("<int:pk>/migrate-id/", views.employee_migrate_id, name="migrate_id"),
     path("<int:pk>/enroll/", views.employee_enroll, name="enroll"),
     path("<int:pk>/login/", views.employee_login, name="login"),
     path("<int:pk>/photo/", views.employee_photo, name="photo"),

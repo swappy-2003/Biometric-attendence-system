@@ -1184,3 +1184,74 @@ class BulkImportAndUpdateTests(TestCase):
             "claim_date": timezone.localdate().isoformat(), "claim_amount": "15000.00", "reason": "Hospitalization",
         })
         self.assertTrue(InsuranceClaim.objects.filter(employee=emp, reason="Hospitalization").exists())
+
+    def test_migrate_employee_device_id(self):
+        from attendance.models import AttendanceLog, LeaveRequest, LeaveType
+        from core.models import ActivityLog
+        from devices.models import Device, DeviceJob, DeviceRemoval
+        from .models import FingerprintTemplate, RemovedDeviceUser
+
+        temp_dev = Device.objects.create(name="Temp Gate", ip_address="10.0.0.10", port=4370)
+        perm_dev = Device.objects.create(name="Perm Gate", ip_address="10.0.0.11", port=4370)
+
+        temp_emp = Employee.objects.create(
+            device_user_id="105", name="Aarav Temp", employment_type=Employee.TYPE_TEMPORARY
+        )
+        old_punch = AttendanceLog.objects.create(
+            employee=temp_emp, device=temp_dev, device_user_id="105",
+            punch_time=timezone.now() - dt.timedelta(days=5), punch_state=0,
+        )
+
+        # Auto-imported placeholder on Permanent machine with new ID 505
+        placeholder = Employee.objects.create(device_user_id="505", name="505")
+        new_punch = AttendanceLog.objects.create(
+            employee=placeholder, device=perm_dev, device_user_id="505",
+            punch_time=timezone.now() - dt.timedelta(hours=2), punch_state=0,
+        )
+        FingerprintTemplate.objects.create(
+            employee=placeholder, finger_index=1, valid=1, template=b"tpl505", size=6, source_device=perm_dev
+        )
+
+        # Another real employee with leave history cannot be overwritten
+        real_other = Employee.objects.create(device_user_id="999", name="Real Staff")
+        lt = LeaveType.objects.create(name="CL", code="CL")
+        LeaveRequest.objects.create(
+            employee=real_other, leave_type=lt,
+            start_date=timezone.localdate(), end_date=timezone.localdate(),
+            status=LeaveRequest.STATUS_APPROVED,
+        )
+        self.client.post(reverse("employees:migrate_id", args=[temp_emp.pk]), {
+            "new_device_user_id": "999",
+            "employment_type": Employee.TYPE_PERMANENT,
+        })
+        temp_emp.refresh_from_db()
+        self.assertEqual(temp_emp.device_user_id, "105")
+
+        # Valid migration merges placeholder punches & fingerprints, updates type & devices, queues removal
+        resp = self.client.post(reverse("employees:migrate_id", args=[temp_emp.pk]), {
+            "new_device_user_id": "505",
+            "employment_type": Employee.TYPE_PERMANENT,
+            "target_devices": [perm_dev.pk],
+            "remove_from_devices": [temp_dev.pk],
+        })
+        self.assertRedirects(resp, reverse("employees:detail", args=[temp_emp.pk]))
+
+        temp_emp.refresh_from_db()
+        self.assertEqual(temp_emp.device_user_id, "505")
+        self.assertEqual(temp_emp.employment_type, Employee.TYPE_PERMANENT)
+        self.assertEqual(temp_emp.promoted_date, timezone.localdate())
+        self.assertFalse(temp_emp.sync_to_all_devices)
+        self.assertEqual(list(temp_emp.devices.values_list("pk", flat=True)), [perm_dev.pk])
+        self.assertFalse(Employee.objects.filter(pk=placeholder.pk).exists())
+
+        old_punch.refresh_from_db()
+        new_punch.refresh_from_db()
+        self.assertEqual(old_punch.employee_id, temp_emp.pk)
+        self.assertEqual(new_punch.employee_id, temp_emp.pk)
+        self.assertTrue(temp_emp.fingerprints.filter(finger_index=1).exists())
+
+        rem = RemovedDeviceUser.objects.get(device_user_id="105")
+        self.assertTrue(DeviceRemoval.objects.filter(removed=rem, device=temp_dev, status="pending").exists())
+        self.assertTrue(DeviceJob.objects.filter(job_type=DeviceJob.TYPE_REMOVE_USERS).exists())
+        self.assertTrue(DeviceJob.objects.filter(job_type=DeviceJob.TYPE_PUSH_EMPLOYEE, employee=temp_emp).exists())
+        self.assertTrue(ActivityLog.objects.filter(action="Employee device ID migrated", details__contains="105 -> 505").exists())

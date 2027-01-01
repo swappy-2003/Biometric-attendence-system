@@ -2,6 +2,7 @@ import base64
 import datetime as dt
 
 from django.db import transaction
+from django.utils import timezone
 
 from core.models import ActivityLog
 from devices.models import Device, DeviceJob, DeviceRemoval
@@ -134,6 +135,118 @@ def link_orphan_punches(employee):
 def forget_removed(device_user_id):
     """Called when an ID is registered again in the portal."""
     RemovedDeviceUser.objects.filter(device_user_id=device_user_id).delete()
+
+
+def _has_hr_history(emp):
+    """Return True if an employee record has HR/payroll records beyond auto-synced punches/fingerprints."""
+    return (
+        emp.leaves.exists()
+        or emp.payslips.exists()
+        or emp.documents.exists()
+        or emp.loans.exists()
+        or emp.assets.exists()
+        or hasattr(emp, "salary")
+    )
+
+
+@transaction.atomic
+def migrate_employee_device_id(
+    employee,
+    new_device_user_id,
+    request,
+    *,
+    new_employment_type=None,
+    promoted_date=None,
+    target_devices=None,
+    remove_from_devices=None,
+    merge_placeholder=True,
+):
+    """Migrate an employee (e.g. Temp -> Permanent) to a new device_user_id without losing HR/punch history."""
+    from attendance.models import AttendanceLog
+
+    new_id = (new_device_user_id or "").strip()[:24]
+    if not new_id:
+        raise ValueError("Please enter the new device user ID.")
+    old_id = employee.device_user_id
+    if new_id == old_id:
+        raise ValueError("New device user ID must be different from the current ID.")
+
+    existing = Employee.objects.filter(device_user_id=new_id).exclude(pk=employee.pk).first()
+    merged_punches = 0
+    if existing:
+        if not merge_placeholder or _has_hr_history(existing):
+            raise ValueError(f"Device ID {new_id} already belongs to {existing.name}.")
+        merged_punches = AttendanceLog.objects.filter(employee=existing).update(employee=employee)
+        existing_fps = set(employee.fingerprints.values_list("finger_index", flat=True))
+        for fp in existing.fingerprints.all():
+            if fp.finger_index not in existing_fps:
+                FingerprintTemplate.objects.create(
+                    employee=employee,
+                    finger_index=fp.finger_index,
+                    valid=fp.valid,
+                    template=fp.template,
+                    size=fp.size,
+                    source_device=fp.source_device,
+                )
+        login = existing.user
+        existing.delete()
+        if login is not None and not login.is_staff and not login.is_superuser:
+            login.delete()
+
+    forget_removed(new_id)
+
+    employee.device_user_id = new_id
+    if new_employment_type:
+        employee.employment_type = new_employment_type
+    if employee.employment_type == Employee.TYPE_PERMANENT:
+        if promoted_date is not None:
+            employee.promoted_date = promoted_date
+        elif not employee.promoted_date:
+            employee.promoted_date = timezone.localdate()
+    if target_devices is not None:
+        employee.sync_to_all_devices = False
+    employee.device_links.all().delete()
+    employee.save()
+    if target_devices is not None:
+        employee.devices.set(target_devices)
+
+    linked_orphans = link_orphan_punches(employee)
+
+    remove_list = [d for d in (remove_from_devices or []) if not d.read_only]
+    if remove_list:
+        removed, _ = RemovedDeviceUser.objects.update_or_create(
+            device_user_id=old_id,
+            defaults={
+                "name": employee.name,
+                "department": employee.department.name if employee.department_id else "",
+                "removed_by": request.user if request.user.is_authenticated else None,
+                "remove_from_devices": True,
+                "backup": {},
+            },
+        )
+        removed.removals.all().delete()
+        for d in remove_list:
+            DeviceRemoval.objects.create(removed=removed, device=d)
+        DeviceJob.objects.create(
+            job_type=DeviceJob.TYPE_REMOVE_USERS,
+            created_by=request.user if request.user.is_authenticated else None,
+        )
+
+    DeviceJob.objects.create(
+        job_type=DeviceJob.TYPE_PUSH_EMPLOYEE,
+        employee=employee,
+        created_by=request.user if request.user.is_authenticated else None,
+    )
+
+    detail = f"{old_id} -> {new_id} ({employee.get_employment_type_display()})"
+    if employee.promoted_date:
+        detail += f" | Promoted {employee.promoted_date:%Y-%m-%d}"
+    if merged_punches or linked_orphans:
+        detail += f" | {merged_punches + linked_orphans} punch(es) linked"
+    if remove_list:
+        detail += f" | queued removal from {', '.join(d.name for d in remove_list)}"
+    ActivityLog.log(request, "Employee device ID migrated", employee, detail)
+    return employee, merged_punches + linked_orphans
 
 
 _IMPORT_ALIASES = {

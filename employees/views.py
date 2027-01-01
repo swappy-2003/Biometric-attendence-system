@@ -31,7 +31,7 @@ from .models import (Announcement, BackgroundCheck, Candidate, CompanyAsset, Dep
                      InsuranceEnrollment, InsurancePolicy, InsuranceSettings, IssuedLetter, JobOpening,
                      LetterTemplate, LicenceVehicle, Location, Meeting, PerformanceGoal, PerformanceReview,
                      RemovedDeviceUser)
-from .services import DeleteBlocked, delete_employees, forget_removed, import_employees_from_file, link_orphan_punches, restore_employee
+from .services import DeleteBlocked, delete_employees, forget_removed, import_employees_from_file, link_orphan_punches, migrate_employee_device_id, restore_employee
 
 
 def _filtered(request):
@@ -275,6 +275,8 @@ def employee_detail(request, pk):
         "month_locked_run": month_locked_run,
         "enroll_form": EnrollForm(),
         "enroll_devices": Device.objects.filter(is_active=True, read_only=False),
+        "all_devices": Device.objects.filter(is_active=True).order_by("name"),
+        "employment_types": Employee.EMPLOYMENT_TYPE_CHOICES,
         "protected_devices": Device.objects.filter(is_active=True, read_only=True),
         "enrolled_fingers": sorted(employee.fingerprints.values_list("finger_index", flat=True)),
         "open_enroll": request.GET.get("enroll") == "1",
@@ -359,6 +361,45 @@ def employee_mark_day(request, pk):
     else:
         messages.error(request, msg)
     return redirect(next_url)
+
+
+@staff_required
+@require_POST
+def employee_migrate_id(request, pk):
+    employee = get_object_or_404(Employee, pk=pk)
+    new_id = request.POST.get("new_device_user_id", "").strip()
+    new_emp_type = request.POST.get("employment_type", "").strip() or None
+    if new_emp_type and new_emp_type not in dict(Employee.EMPLOYMENT_TYPE_CHOICES):
+        new_emp_type = None
+    promoted_date = None
+    pdate_str = request.POST.get("promoted_date", "").strip()
+    if pdate_str:
+        try:
+            promoted_date = dt.date.fromisoformat(pdate_str)
+        except ValueError:
+            promoted_date = None
+    target_ids = [int(x) for x in request.POST.getlist("target_devices") if x.isdigit()]
+    remove_ids = [int(x) for x in request.POST.getlist("remove_from_devices") if x.isdigit()]
+    target_devs = list(Device.objects.filter(pk__in=target_ids)) if target_ids else None
+    remove_devs = list(Device.objects.filter(pk__in=remove_ids)) if remove_ids else None
+    try:
+        old_id = employee.device_user_id
+        _, linked = migrate_employee_device_id(
+            employee,
+            new_id,
+            request,
+            new_employment_type=new_emp_type,
+            promoted_date=promoted_date,
+            target_devices=target_devs,
+            remove_from_devices=remove_devs,
+        )
+        msg = f"Migrated {employee.name} from ID {old_id} to {employee.device_user_id}."
+        if linked:
+            msg += f" Linked {linked} punch(es)."
+        messages.success(request, msg)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    return redirect(employee)
 
 
 @staff_required

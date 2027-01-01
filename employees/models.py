@@ -102,6 +102,7 @@ class Employee(models.Model):
     birthday = models.DateField("Birthday", null=True, blank=True)
     join_date = models.DateField(null=True, blank=True)
     probation_end_date = models.DateField("Probation end date", null=True, blank=True)
+    promoted_date = models.DateField("Promoted to permanent on", null=True, blank=True)
     exit_date = models.DateField("Exit / leaving date", null=True, blank=True)
     gender = models.CharField(max_length=10, choices=GENDER_CHOICES, blank=True)
     address = models.TextField(blank=True)

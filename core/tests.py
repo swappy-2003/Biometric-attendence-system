@@ -505,6 +505,20 @@ class DashboardCelebrationsTests(TestCase):
         self.assertContains(cal_anniv, anniv_emp.name)
         self.assertNotContains(cal_anniv, bday_with_email.name)
 
+        # Promoted to Permanent appears in Anniversaries and Promotions filter + exports
+        promo_emp = Employee.objects.create(
+            device_user_id="405", name="Vikram Promoted",
+            promoted_date=today.replace(year=today.year - 1),
+        )
+        cal_promo = self.client.get(reverse("celebrations_calendar") + f"?kind=promotion&month={today.month}")
+        self.assertContains(cal_promo, promo_emp.name)
+        self.assertContains(cal_promo, "Promoted")
+        cal_anniv_with_promo = self.client.get(reverse("celebrations_calendar") + f"?kind=anniversary&month={today.month}")
+        self.assertContains(cal_anniv_with_promo, promo_emp.name)
+        promo_xlsx = self.client.get(reverse("celebrations_calendar") + f"?export=xlsx&kind=promotion&month={today.month}")
+        self.assertEqual(promo_xlsx.status_code, 200)
+        self.assertIn("spreadsheetml", promo_xlsx["Content-Type"])
+
         # Month-wise Excel, PDF, and Print export options
         import calendar as _cal
         import io

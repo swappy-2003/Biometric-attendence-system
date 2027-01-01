@@ -643,7 +643,7 @@ def celebrations_calendar(request):
     if q:
         employees = employees.filter(name__icontains=q)
     kind_filter = request.GET.get("kind", "all").strip()
-    if kind_filter not in ("all", "birthday", "anniversary"):
+    if kind_filter not in ("all", "birthday", "anniversary", "promotion"):
         kind_filter = "all"
     month_param = request.GET.get("month", "all").strip()
     selected_month = int(month_param) if month_param.isdigit() and 1 <= int(month_param) <= 12 else None
@@ -681,6 +681,24 @@ def celebrations_calendar(request):
                     "is_today": delta == 0,
                     "wished_today": delta == 0 and wish_dedup_key(e.pk, "anniversary", today) in wished_keys,
                 })
+        if e.promoted_date and e.promoted_date <= today and kind_filter in ("all", "anniversary", "promotion"):
+            if e.promoted_date == today:
+                nxt, delta, years = today, 0, 0
+            else:
+                nxt = _next_occurrence(e.promoted_date, today)
+                delta = (nxt - today).days
+                years = nxt.year - e.promoted_date.year
+            all_events.append({
+                "employee": e,
+                "kind": "promotion",
+                "month": e.promoted_date.month,
+                "day": e.promoted_date.day,
+                "date": nxt,
+                "days": delta,
+                "years": years,
+                "is_today": delta == 0,
+                "wished_today": False,
+            })
 
     today_events = sorted([ev for ev in all_events if ev["is_today"]], key=lambda x: (x["kind"], x["employee"].name))
     month_buckets = {m: [] for m in range(1, 13)}
@@ -712,12 +730,30 @@ def celebrations_calendar(request):
 
     export = request.GET.get("export", "").strip().lower()
     if export in ("xlsx", "pdf"):
-        kind_labels = {"all": "Celebrations", "birthday": "Birthdays", "anniversary": "Work Anniversaries"}
-        kind_slugs = {"all": "celebrations", "birthday": "birthdays", "anniversary": "anniversaries"}
+        kind_labels = {
+            "all": "Celebrations",
+            "birthday": "Birthdays",
+            "anniversary": "Work Anniversaries",
+            "promotion": "Promotions to Permanent",
+        }
+        kind_slugs = {
+            "all": "celebrations",
+            "birthday": "birthdays",
+            "anniversary": "anniversaries",
+            "promotion": "promotions",
+        }
         month_label = calendar.month_name[selected_month] if selected_month else "All Months"
         month_slug = calendar.month_abbr[selected_month].lower() if selected_month else "all_months"
         filename = f"{kind_slugs[kind_filter]}_{month_slug}"
         report_title = f"{kind_labels[kind_filter]} - {month_label}"
+
+        def _ev_label(ev):
+            if ev["kind"] == "birthday":
+                return "Birthday"
+            if ev["kind"] == "promotion":
+                pdate = f"{ev['employee'].promoted_date:%d %b %Y}"
+                return f"Promoted to Permanent ({pdate})" if ev["years"] == 0 else f"{ev['years']} yr Permanent ({pdate})"
+            return f"{ev['years']} yr Anniversary"
 
         flat_events = [(m["name"], ev) for m in visible_months for ev in m["events"]]
         if export == "xlsx":
@@ -729,7 +765,7 @@ def celebrations_calendar(request):
                     ev["date"].strftime("%d %b"),
                     ev["employee"].device_user_id,
                     ev["employee"].name,
-                    "Birthday" if ev["kind"] == "birthday" else f"{ev['years']} yr Anniversary",
+                    _ev_label(ev),
                     ev["employee"].department.name if ev["employee"].department else "-",
                     ev["employee"].email or "-",
                     ev["employee"].phone or "-",
@@ -742,7 +778,7 @@ def celebrations_calendar(request):
                 headers,
                 rows,
                 title=report_title,
-                col_widths={1: 14, 2: 10, 3: 13, 4: 26, 5: 20, 6: 20, 7: 28, 8: 16},
+                col_widths={1: 14, 2: 10, 3: 13, 4: 26, 5: 28, 6: 20, 7: 28, 8: 16},
             )
 
         from .pdf import pdf_table_response
@@ -753,7 +789,7 @@ def celebrations_calendar(request):
                 ev["date"].strftime("%d %b"),
                 ev["employee"].device_user_id,
                 ev["employee"].name,
-                "Birthday" if ev["kind"] == "birthday" else f"{ev['years']} yr Anniversary",
+                _ev_label(ev),
                 ev["employee"].department.name if ev["employee"].department else "-",
             ]
             for month_name, ev in flat_events

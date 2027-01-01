@@ -1,0 +1,66 @@
+<div class="modal fade" id="migrateIdModal" tabindex="-1" aria-labelledby="migrateIdTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" action="{% url 'employees:migrate_id' employee.pk %}">
+      {% csrf_token %}
+      <div class="modal-header">
+        <h5 class="modal-title" id="migrateIdTitle">
+          <i class="bi bi-arrow-left-right me-1 text-primary"></i>Migrate Device ID – {{ employee.name }}
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small text-secondary mb-3">
+          Move <strong>{{ employee.name }}</strong> (currently ID <span class="mono">{{ employee.device_user_id }}</span> · {{ employee.get_employment_type_display }}) to a new biometric device ID while keeping all past attendance, leaves, and payroll history intact.
+        </p>
+        <div class="row g-2 mb-3">
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold" for="migrateNewId">New Device User ID <span class="text-danger">*</span></label>
+            <input type="text" class="form-control form-control-sm mono" name="new_device_user_id" id="migrateNewId" maxlength="24" required placeholder="e.g. 502">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold" for="migrateEmpType">Employment type</label>
+            <select class="form-select form-select-sm" name="employment_type" id="migrateEmpType">
+              {% for val, lbl in employment_types %}
+                <option value="{{ val }}" {% if val == 'permanent' %}selected{% endif %}>{{ lbl }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold" for="migratePromotedDate">Promoted on</label>
+            <input type="date" class="form-control form-control-sm" name="promoted_date" id="migratePromotedDate" value="{{ today|date:'Y-m-d' }}">
+          </div>
+        </div>
+        {% if all_devices %}
+        <div class="mb-3">
+          <label class="form-label small fw-semibold d-block">Sync new ID to devices <span class="text-secondary fw-normal">(leave unchecked to keep current device scope)</span></label>
+          <div class="d-flex flex-wrap gap-2">
+            {% for d in all_devices %}
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="checkbox" name="target_devices" value="{{ d.pk }}" id="migTarget{{ d.pk }}">
+              <label class="form-check-label small" for="migTarget{{ d.pk }}">{{ d.name }}</label>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="mb-0">
+          <label class="form-label small fw-semibold d-block">Remove old ID ({{ employee.device_user_id }}) from devices <span class="text-secondary fw-normal">(optional)</span></label>
+          <div class="d-flex flex-wrap gap-2">
+            {% for d in all_devices %}
+            {% if not d.read_only %}
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="checkbox" name="remove_from_devices" value="{{ d.pk }}" id="migRemove{{ d.pk }}">
+              <label class="form-check-label small" for="migRemove{{ d.pk }}">{{ d.name }}</label>
+            </div>
+            {% endif %}
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary"><i class="bi bi-check2-circle me-1"></i>Migrate ID</button>
+      </div>
+    </form>
+  </div>
+</div>

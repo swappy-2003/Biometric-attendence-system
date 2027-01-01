@@ -8,21 +8,47 @@
     <div class="sub">Full-year celebration calendar and wish sender ({{ total_events }} event{{ total_events|pluralize }} across active employees).</div>
   </div>
   <div class="actions d-flex flex-wrap align-items-center gap-2 d-print-none">
-    <div class="btn-group btn-group-sm" role="group" aria-label="Export options">
+    <div class="btn-group btn-group-sm">
       <a class="btn btn-outline-success"
          href="?export=xlsx&kind={{ kind_filter }}&month={{ selected_month|default:'all' }}{% if filter_qs %}&{{ filter_qs }}{% endif %}"
-         title="Export month-wise data to Excel">
+         title="Export current view to Excel">
         <i class="bi bi-file-earmark-excel me-1"></i>Excel
       </a>
+      <button type="button" class="btn btn-outline-success dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false" title="Export specific month to Excel">
+        <span class="visually-hidden">Choose month for Excel</span>
+      </button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        <li><a class="dropdown-item" href="?export=xlsx&kind={{ kind_filter }}&month=all{% if filter_qs %}&{{ filter_qs }}{% endif %}">All months ({{ total_events }})</a></li>
+        <li><hr class="dropdown-divider"></li>
+        {% for mt in month_tabs %}
+        <li><a class="dropdown-item d-flex justify-content-between align-items-center" href="?export=xlsx&kind={{ kind_filter }}&month={{ mt.num }}{% if filter_qs %}&{{ filter_qs }}{% endif %}">
+          <span>{{ mt.name }}</span>{% if mt.count %}<span class="badge bg-secondary-subtle text-dark ms-2">{{ mt.count }}</span>{% endif %}
+        </a></li>
+        {% endfor %}
+      </ul>
+    </div>
+    <div class="btn-group btn-group-sm">
       <a class="btn btn-outline-danger"
          href="?export=pdf&kind={{ kind_filter }}&month={{ selected_month|default:'all' }}{% if filter_qs %}&{{ filter_qs }}{% endif %}"
-         title="Export month-wise data to PDF">
+         title="Export current view to PDF">
         <i class="bi bi-file-earmark-pdf me-1"></i>PDF
       </a>
-      <button type="button" class="btn btn-outline-secondary" onclick="window.print()" title="Print month-wise view">
-        <i class="bi bi-printer me-1"></i>Print
+      <button type="button" class="btn btn-outline-danger dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false" title="Export specific month to PDF">
+        <span class="visually-hidden">Choose month for PDF</span>
       </button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        <li><a class="dropdown-item" href="?export=pdf&kind={{ kind_filter }}&month=all{% if filter_qs %}&{{ filter_qs }}{% endif %}">All months ({{ total_events }})</a></li>
+        <li><hr class="dropdown-divider"></li>
+        {% for mt in month_tabs %}
+        <li><a class="dropdown-item d-flex justify-content-between align-items-center" href="?export=pdf&kind={{ kind_filter }}&month={{ mt.num }}{% if filter_qs %}&{{ filter_qs }}{% endif %}">
+          <span>{{ mt.name }}</span>{% if mt.count %}<span class="badge bg-secondary-subtle text-dark ms-2">{{ mt.count }}</span>{% endif %}
+        </a></li>
+        {% endfor %}
+      </ul>
     </div>
+    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.print()" title="Print current view">
+      <i class="bi bi-printer me-1"></i>Print
+    </button>
     {% if auto_wish_enabled and email_configured %}
       <span class="badge bg-soft-success py-2 px-3"><i class="bi bi-check-circle me-1"></i>Auto-wish emails ON</span>
     {% elif auto_wish_enabled %}
@@ -47,13 +73,15 @@
         <div class="p-2 px-3 bg-white rounded border border-warning-subtle d-flex align-items-center gap-2 shadow-sm">
           {% if ev.kind == "birthday" %}
             <span class="badge bg-soft-danger p-2"><i class="bi bi-cake2-fill"></i></span>
+          {% elif ev.kind == "promotion" %}
+            <span class="badge bg-soft-success p-2"><i class="bi bi-arrow-up-circle-fill"></i></span>
           {% else %}
             <span class="badge bg-soft-warning p-2"><i class="bi bi-award-fill"></i></span>
           {% endif %}
           <div class="flex-grow-1 min-w-0">
             <a href="{{ ev.employee.get_absolute_url }}" class="fw-semibold text-truncate d-block">{{ ev.employee.name }}</a>
             <div class="small text-secondary">
-              {% if ev.kind == "birthday" %}Birthday{% else %}{{ ev.years }} yr{{ ev.years|pluralize }} anniversary{% endif %}
+              {% if ev.kind == "birthday" %}Birthday{% elif ev.kind == "promotion" %}{% if ev.years == 0 %}Promoted to Permanent ({{ ev.employee.promoted_date|date:"d M Y" }}){% else %}{{ ev.years }} yr Permanent · Promoted {{ ev.employee.promoted_date|date:"d M Y" }}{% endif %}{% else %}{{ ev.years }} yr{{ ev.years|pluralize }} anniversary{% endif %}
               {% if ev.employee.department %} · {{ ev.employee.department.name }}{% endif %}
             </div>
           </div>
@@ -86,6 +114,8 @@
          href="?kind=birthday{% if selected_month %}&month={{ selected_month }}{% endif %}{% if filter_qs %}&{{ filter_qs }}{% endif %}"><i class="bi bi-cake2 me-1"></i>Birthdays</a>
       <a class="btn {% if kind_filter == 'anniversary' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
          href="?kind=anniversary{% if selected_month %}&month={{ selected_month }}{% endif %}{% if filter_qs %}&{{ filter_qs }}{% endif %}"><i class="bi bi-award me-1"></i>Anniversaries</a>
+      <a class="btn {% if kind_filter == 'promotion' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+         href="?kind=promotion{% if selected_month %}&month={{ selected_month }}{% endif %}{% if filter_qs %}&{{ filter_qs }}{% endif %}"><i class="bi bi-arrow-up-circle me-1"></i>Promotions</a>
     </div>
     <div class="vr mx-1 d-none d-md-block"></div>
     <form method="get" class="d-flex flex-wrap align-items-center gap-2">
@@ -132,13 +162,15 @@
           <span class="badge {% if ev.is_today %}text-bg-danger{% else %}bg-light text-dark border{% endif %} mono" style="min-width:46px">{{ ev.date|date:"d M" }}</span>
           {% if ev.kind == "birthday" %}
             <i class="bi bi-cake2-fill text-danger" title="Birthday"></i>
+          {% elif ev.kind == "promotion" %}
+            <i class="bi bi-arrow-up-circle-fill text-success" title="Promoted to Permanent"></i>
           {% else %}
             <i class="bi bi-award-fill text-warning" title="Work anniversary"></i>
           {% endif %}
           <div class="flex-grow-1 min-w-0">
             <a href="{{ ev.employee.get_absolute_url }}" class="fw-semibold">{{ ev.employee.name }}</a>
             <span class="text-secondary">
-              {% if ev.kind == "birthday" %}· Birthday{% else %}· {{ ev.years }} yr{{ ev.years|pluralize }} anniversary{% endif %}
+              {% if ev.kind == "birthday" %}· Birthday{% elif ev.kind == "promotion" %}· {% if ev.years == 0 %}Promoted to Permanent ({{ ev.employee.promoted_date|date:"d M Y" }}){% else %}{{ ev.years }} yr Permanent · Promoted {{ ev.employee.promoted_date|date:"d M Y" }}{% endif %}{% else %}· {{ ev.years }} yr{{ ev.years|pluralize }} anniversary{% endif %}
               {% if ev.employee.department %} · {{ ev.employee.department.name }}{% endif %}
             </span>
           </div>

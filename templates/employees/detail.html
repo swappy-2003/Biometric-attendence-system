@@ -23,6 +23,11 @@
     <a class="btn btn-light" href="{% url 'attendance:manual_punch' %}?employee={{ employee.pk }}"><i class="bi bi-plus-circle me-1"></i>Manual punch</a>
     <a class="btn btn-light" href="{% url 'employees:login' employee.pk %}"><i class="bi bi-key me-1"></i>Self-service login</a>
     <a class="btn btn-outline-primary" href="{% url 'employees:edit' employee.pk %}"><i class="bi bi-pencil me-1"></i>Edit</a>
+    {% if not is_readonly %}
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#migrateIdModal" title="Migrate from Temp ID to Permanent ID without losing history">
+        <i class="bi bi-arrow-left-right me-1"></i>Migrate ID
+      </button>
+    {% endif %}
     <a class="btn btn-outline-danger" href="{% url 'employees:delete' employee.pk %}" title="Delete from the portal (devices are not changed)"><i class="bi bi-trash"></i></a>
     <form method="post" action="{% url 'employees:push' employee.pk %}">{% csrf_token %}
       <button class="btn btn-primary" {% if not employee.is_active %}disabled{% endif %}><i class="bi bi-cloud-upload me-1"></i>Send to devices</button></form>
@@ -66,6 +71,7 @@
         <div class="item"><div class="k">Login</div><div class="v">{% if employee.user %}{{ employee.user.username }}{% if not employee.user.is_active %} (disabled){% endif %}{% else %}—{% endif %}</div></div>
         {% if employee.reporting_manager %}<div class="item"><div class="k">Reporting manager</div><div class="v"><a href="{{ employee.reporting_manager.get_absolute_url }}">{{ employee.reporting_manager.name }}</a></div></div>{% endif %}
         {% if employee.probation_end_date %}<div class="item"><div class="k">Probation ends</div><div class="v">{{ employee.probation_end_date|date:"d M Y" }}</div></div>{% endif %}
+        {% if employee.promoted_date %}<div class="item"><div class="k">Promoted to permanent</div><div class="v">{{ employee.promoted_date|date:"d M Y" }}</div></div>{% endif %}
         {% if employee.exit_date %}<div class="item"><div class="k">Exit date</div><div class="v text-danger">{{ employee.exit_date|date:"d M Y" }}</div></div>{% endif %}
         {% if employee.gender %}<div class="item"><div class="k">Gender</div><div class="v">{{ employee.get_gender_display }}</div></div>{% endif %}
         {% if employee.emergency_contact_name or employee.emergency_contact_phone %}<div class="item"><div class="k">Emergency contact</div><div class="v">{{ employee.emergency_contact_name }}{% if employee.emergency_contact_phone %} · {{ employee.emergency_contact_phone }}{% endif %}</div></div>{% endif %}
@@ -353,6 +359,7 @@
 </div>
 {% include "employees/_enroll_modal.html" %}
 {% include "employees/_mark_day_modal.html" %}
+{% include "employees/_migrate_id_modal.html" %}
 <div class="modal fade" id="photoModal" tabindex="-1" aria-labelledby="photoModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content">

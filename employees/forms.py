@@ -24,7 +24,7 @@ class EmployeeForm(BootstrapMixin, forms.ModelForm):
         model = Employee
         fields = [
             "device_user_id", "name", "location", "department", "designation", "employment_type", "shift", "email", "phone",
-            "birthday", "join_date", "probation_end_date", "exit_date", "gender", "reporting_manager",
+            "birthday", "join_date", "probation_end_date", "promoted_date", "exit_date", "gender", "reporting_manager",
             "emergency_contact_name", "emergency_contact_phone", "address",
             "bank_name", "bank_account_number", "bank_ifsc", "aadhaar_number", "tax_id", "uan_number", "esi_number",
             "status", "card_number", "device_password", "privilege", "sync_to_all_devices", "devices", "notes",
@@ -33,6 +33,7 @@ class EmployeeForm(BootstrapMixin, forms.ModelForm):
             "birthday": forms.DateInput(attrs={"type": "date"}),
             "join_date": forms.DateInput(attrs={"type": "date"}),
             "probation_end_date": forms.DateInput(attrs={"type": "date"}),
+            "promoted_date": forms.DateInput(attrs={"type": "date"}),
             "exit_date": forms.DateInput(attrs={"type": "date"}),
             "address": forms.Textarea(attrs={"rows": 2}),
             "devices": forms.CheckboxSelectMultiple,
