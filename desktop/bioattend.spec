@@ -5,7 +5,8 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 ROOT = SPECPATH + "/.."
 APPS = ["config", "core", "employees", "devices", "attendance", "payroll", "backups"]
 LIBS = ["django", "whitenoise", "waitress", "dj_database_url", "dotenv", "openpyxl", "zk", "boto3", "botocore",
-        "s3transfer", "paramiko", "cryptography", "requests", "webview", "pystray", "tzlocal", "tzdata"]
+        "s3transfer", "paramiko", "cryptography", "requests", "webview", "pystray", "tzlocal", "tzdata",
+        "edge_tts", "aiohttp"]
 
 
 def keep(name):

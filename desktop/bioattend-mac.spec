@@ -8,7 +8,8 @@ ROOT = SPECPATH + "/.."
 VERSION = os.environ.get("BIOATTEND_VERSION", "0.0.0")
 APPS = ["config", "core", "employees", "devices", "attendance", "payroll", "backups"]
 LIBS = ["django", "whitenoise", "waitress", "dj_database_url", "dotenv", "openpyxl", "zk", "boto3", "botocore",
-        "s3transfer", "paramiko", "cryptography", "requests", "webview", "tzlocal", "tzdata"]
+        "s3transfer", "paramiko", "cryptography", "requests", "webview", "tzlocal", "tzdata",
+        "edge_tts", "aiohttp"]
 
 
 def keep(name):
