@@ -710,6 +710,64 @@ def celebrations_calendar(request):
         filter_params["q"] = q
     filter_qs = urlencode(filter_params)
 
+    export = request.GET.get("export", "").strip().lower()
+    if export in ("xlsx", "pdf"):
+        kind_labels = {"all": "Celebrations", "birthday": "Birthdays", "anniversary": "Work Anniversaries"}
+        kind_slugs = {"all": "celebrations", "birthday": "birthdays", "anniversary": "anniversaries"}
+        month_label = calendar.month_name[selected_month] if selected_month else "All Months"
+        month_slug = calendar.month_abbr[selected_month].lower() if selected_month else "all_months"
+        filename = f"{kind_slugs[kind_filter]}_{month_slug}"
+        report_title = f"{kind_labels[kind_filter]} - {month_label}"
+
+        flat_events = [(m["name"], ev) for m in visible_months for ev in m["events"]]
+        if export == "xlsx":
+            from .excel import xlsx_response
+            headers = ["Month", "Date", "Employee ID", "Name", "Event", "Department", "Email", "Phone"]
+            rows = [
+                [
+                    month_name,
+                    ev["date"].strftime("%d %b"),
+                    ev["employee"].device_user_id,
+                    ev["employee"].name,
+                    "Birthday" if ev["kind"] == "birthday" else f"{ev['years']} yr Anniversary",
+                    ev["employee"].department.name if ev["employee"].department else "-",
+                    ev["employee"].email or "-",
+                    ev["employee"].phone or "-",
+                ]
+                for month_name, ev in flat_events
+            ]
+            return xlsx_response(
+                filename,
+                kind_labels[kind_filter],
+                headers,
+                rows,
+                title=report_title,
+                col_widths={1: 14, 2: 10, 3: 13, 4: 26, 5: 20, 6: 20, 7: 28, 8: 16},
+            )
+
+        from .pdf import pdf_table_response
+        headers = ["Month", "Date", "Emp ID", "Name", "Event", "Department"]
+        rows = [
+            [
+                month_name,
+                ev["date"].strftime("%d %b"),
+                ev["employee"].device_user_id,
+                ev["employee"].name,
+                "Birthday" if ev["kind"] == "birthday" else f"{ev['years']} yr Anniversary",
+                ev["employee"].department.name if ev["employee"].department else "-",
+            ]
+            for month_name, ev in flat_events
+        ]
+        subtitle = f"Generated {today:%d %b %Y} | {len(rows)} event(s)"
+        return pdf_table_response(
+            filename,
+            report_title,
+            subtitle,
+            headers,
+            rows,
+            col_widths=[14, 10, 11, 26, 19, 20],
+        )
+
     s = SystemSetting.get()
     return render(request, "core/celebrations_calendar.html", {
         "today": today,

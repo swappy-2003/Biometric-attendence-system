@@ -505,6 +505,33 @@ class DashboardCelebrationsTests(TestCase):
         self.assertContains(cal_anniv, anniv_emp.name)
         self.assertNotContains(cal_anniv, bday_with_email.name)
 
+        # Month-wise Excel, PDF, and Print export options
+        import calendar as _cal
+        import io
+        from openpyxl import load_workbook
+
+        self.assertContains(cal, "?export=xlsx")
+        self.assertContains(cal, "?export=pdf")
+        self.assertContains(cal, "window.print()")
+
+        xlsx_resp = self.client.get(reverse("celebrations_calendar") + f"?export=xlsx&kind=birthday&month={today.month}")
+        self.assertEqual(xlsx_resp.status_code, 200)
+        self.assertIn("spreadsheetml", xlsx_resp["Content-Type"])
+        self.assertIn(f"birthdays_{_cal.month_abbr[today.month].lower()}.xlsx", xlsx_resp["Content-Disposition"])
+        wb = load_workbook(io.BytesIO(xlsx_resp.content))
+        ws = wb.active
+        sheet_values = [cell.value for row in ws.iter_rows(values_only=False) for cell in row if cell.value is not None]
+        self.assertIn(bday_with_email.name, sheet_values)
+        self.assertNotIn(anniv_emp.name, sheet_values)
+
+        pdf_resp = self.client.get(reverse("celebrations_calendar") + "?export=pdf&kind=birthday&month=all")
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertEqual(pdf_resp["Content-Type"], "application/pdf")
+        self.assertIn("birthdays_all_months.pdf", pdf_resp["Content-Disposition"])
+        self.assertTrue(pdf_resp.content.startswith(b"%PDF-1.4"))
+        self.assertIn(bday_with_email.name.encode("latin-1"), pdf_resp.content)
+        self.assertNotIn(anniv_emp.name.encode("latin-1"), pdf_resp.content)
+
         # Automated wish emails send to employees with email and skip those without; deduplicated same day
         mail.outbox.clear()
         with override_settings(EMAIL_HOST="localhost", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):

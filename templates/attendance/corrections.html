@@ -1,0 +1,216 @@
+{% extends "base.html" %}
+{% load app_tags %}
+{% block title %}Attendance Corrections &amp; Audit{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1><i class="bi bi-pencil-square text-primary me-2"></i>Attendance Corrections &amp; Audit</h1>
+    <div class="sub">Update leaves, weekly offs, working days, or manual punches for any month — every edit is logged with a reason and blocked once payroll is locked.</div>
+  </div>
+  <div class="actions d-flex align-items-center gap-2">
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'attendance:monthly' %}?month={{ month_str }}"><i class="bi bi-calendar3 me-1"></i>Monthly register</a>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-body py-2">
+    <form method="get" class="d-flex flex-wrap align-items-center gap-2">
+      <label class="small fw-semibold mb-0" for="corrMonth">Month</label>
+      <input type="month" id="corrMonth" name="month" value="{{ month_str }}" max="{{ today|date:'Y-m' }}" class="form-control form-control-sm" style="width:auto" onchange="this.form.submit()">
+      <label class="small fw-semibold mb-0 ms-2" for="corrEmpFilter">Employee</label>
+      <select id="corrEmpFilter" name="employee" class="form-select form-select-sm" style="width:auto;min-width:220px" onchange="this.form.submit()">
+        <option value="">All employees (audit only)</option>
+        {% for emp in employees %}
+          <option value="{{ emp.pk }}" {% if selected_employee and selected_employee.pk == emp.pk %}selected{% endif %}>{{ emp.name }} ({{ emp.device_user_id }})</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-sm btn-outline-primary">Load</button>
+      {% if locked_run %}
+        <span class="badge bg-soft-primary ms-auto py-2 px-3">
+          <i class="bi bi-lock-fill me-1"></i>Payroll {{ locked_run.get_status_display }} for {{ month|date:"F Y" }} — edits blocked
+        </span>
+      {% else %}
+        <span class="badge bg-soft-success ms-auto py-2 px-3">
+          <i class="bi bi-unlock me-1"></i>{{ month|date:"F Y" }} open for edits
+        </span>
+      {% endif %}
+    </form>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header fw-semibold"><i class="bi bi-calendar-check me-1 text-primary"></i>Leave / Weekly Off / Working Day</div>
+      <div class="card-body">
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="form_kind" value="day_action">
+          <input type="hidden" name="month" value="{{ month_str }}">
+          <div class="row g-2">
+            <div class="col-md-7">
+              <label class="form-label small fw-semibold" for="dayEmp">Employee <span class="text-danger">*</span></label>
+              <select class="form-select form-select-sm" name="employee" id="dayEmp" required {% if locked_run %}disabled{% endif %}>
+                <option value="">Select employee…</option>
+                {% for emp in employees %}
+                  <option value="{{ emp.pk }}" {% if selected_employee and selected_employee.pk == emp.pk %}selected{% endif %}>{{ emp.name }} ({{ emp.device_user_id }})</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-5">
+              <label class="form-label small fw-semibold" for="dayDate">Date <span class="text-danger">*</span></label>
+              <input type="date" class="form-control form-control-sm" name="date" id="dayDate" value="{{ month_str }}-01" max="{{ today|date:'Y-m-d' }}" required {% if locked_run %}disabled{% endif %}>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold" for="dayAction">Action <span class="text-danger">*</span></label>
+              <select class="form-select form-select-sm" name="action" id="dayAction" required {% if locked_run %}disabled{% endif %}>
+                <option value="leave">Mark Leave</option>
+                <option value="weekly_off">Mark Weekly Off</option>
+                <option value="working_day">Mark Normal Working Day</option>
+              </select>
+            </div>
+            <div class="col-md-6" id="corrLeaveTypeWrap">
+              <label class="form-label small fw-semibold" for="dayLeaveType">Leave type <span class="text-danger">*</span></label>
+              <select class="form-select form-select-sm" name="leave_type" id="dayLeaveType" required {% if locked_run %}disabled{% endif %}>
+                {% for lt in leave_types %}
+                  <option value="{{ lt.pk }}">{{ lt.name }} ({{ lt.code }})</option>
+                {% empty %}
+                  <option value="">No leave types configured</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-semibold" for="dayReason">Reason</label>
+              <input type="text" class="form-control form-control-sm" name="reason" id="dayReason" maxlength="200" placeholder="Optional reason (e.g. Approved SL, Comp-off)" {% if locked_run %}disabled{% endif %}>
+            </div>
+            <div class="col-12 text-end">
+              <button type="submit" class="btn btn-sm btn-primary" {% if locked_run %}disabled{% endif %}>
+                <i class="bi bi-check2-circle me-1"></i>Save day correction
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header fw-semibold"><i class="bi bi-clock-history me-1 text-primary"></i>Add Manual Punch</div>
+      <div class="card-body">
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="form_kind" value="manual_punch">
+          <input type="hidden" name="month" value="{{ month_str }}">
+          <div class="row g-2">
+            <div class="col-md-7">
+              <label class="form-label small fw-semibold" for="punchEmp">Employee <span class="text-danger">*</span></label>
+              <select class="form-select form-select-sm" name="employee" id="punchEmp" required {% if locked_run %}disabled{% endif %}>
+                <option value="">Select employee…</option>
+                {% for emp in employees %}
+                  <option value="{{ emp.pk }}" {% if selected_employee and selected_employee.pk == emp.pk %}selected{% endif %}>{{ emp.name }} ({{ emp.device_user_id }})</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-5">
+              <label class="form-label small fw-semibold" for="punchDate">Date <span class="text-danger">*</span></label>
+              <input type="date" class="form-control form-control-sm" name="date" id="punchDate" value="{{ month_str }}-01" max="{{ today|date:'Y-m-d' }}" required {% if locked_run %}disabled{% endif %}>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold" for="punchTime">Time <span class="text-danger">*</span></label>
+              <input type="time" class="form-control form-control-sm" name="time" id="punchTime" value="09:00" required {% if locked_run %}disabled{% endif %}>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold" for="punchState">Direction <span class="text-danger">*</span></label>
+              <select class="form-select form-select-sm" name="punch_state" id="punchState" {% if locked_run %}disabled{% endif %}>
+                <option value="0">Check-In (IN)</option>
+                <option value="1">Check-Out (OUT)</option>
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-semibold" for="punchNote">Reason <span class="text-danger">*</span></label>
+              <input type="text" class="form-control form-control-sm" name="note" id="punchNote" maxlength="200" required placeholder="Required for audit trail (e.g. Missed OUT punch, On-site visit)" {% if locked_run %}disabled{% endif %}>
+            </div>
+            <div class="col-12 text-end">
+              <button type="submit" class="btn btn-sm btn-primary" {% if locked_run %}disabled{% endif %}>
+                <i class="bi bi-plus-circle me-1"></i>Add manual punch
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if selected_employee %}
+<div class="card mb-3">
+  <div class="card-header d-flex flex-wrap align-items-center gap-2">
+    <strong>{{ selected_employee.name }} · {{ month|date:"F Y" }}</strong>
+    <a class="small ms-2" href="{% url 'employees:detail' selected_employee.pk %}?month={{ month_str }}">Open profile →</a>
+    <span class="ms-auto small">Present {{ summary.present_days }} · Absent {{ summary.A|default:0 }} · Late {{ summary.late }} · Worked {{ summary.worked }}</span>
+  </div>
+  <div class="table-responsive" style="max-height:320px">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Worked</th><th>Late</th><th>OT</th></tr></thead>
+      <tbody>
+        {% for r in month_days %}
+        <tr>
+          <td class="text-nowrap">{{ r.date|date:"D d M" }}</td>
+          <td><span class="st st-{{ r.status }} {% if r.is_late %}st-late{% endif %}">{{ r.code|default:"–" }}</span> <span class="small text-secondary">{{ r.label }}</span></td>
+          <td>{{ r.first_in|hm }}</td>
+          <td>{{ r.last_out|hm }}</td>
+          <td>{{ r.worked }}</td>
+          <td class="text-warning-emphasis">{% if r.is_late %}{{ r.late_minutes|minutes }}{% endif %}</td>
+          <td>{{ r.overtime }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-header d-flex align-items-center">
+    <strong><i class="bi bi-journal-check me-1"></i>Recorded Attendance Edits · {{ month|date:"F Y" }}</strong>
+    <span class="ms-auto small text-secondary">{{ audit_logs|length }} record{{ audit_logs|length|pluralize }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>When</th><th>By</th><th>Action</th><th>Employee</th><th>Details &amp; Reason</th></tr></thead>
+      <tbody>
+        {% for log in audit_logs %}
+        <tr>
+          <td class="text-nowrap small text-secondary">{{ log.created_at|dtimes:"d M Y," }}</td>
+          <td class="small">{{ log.user.username|default:"System" }}</td>
+          <td><span class="badge bg-light text-dark border">{{ log.action }}</span></td>
+          <td class="fw-semibold small">{{ log.target }}</td>
+          <td class="small text-secondary">{{ log.details }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="text-secondary text-center py-4">No manual attendance edits recorded for {{ month|date:"F Y" }}.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const act = document.getElementById("dayAction");
+  const wrap = document.getElementById("corrLeaveTypeWrap");
+  const lt = document.getElementById("dayLeaveType");
+  if (!act || !wrap || !lt) return;
+  function sync() {
+    const isLeave = act.value === "leave";
+    wrap.classList.toggle("d-none", !isLeave);
+    lt.required = isLeave;
+    lt.disabled = !isLeave || act.disabled;
+  }
+  act.addEventListener("change", sync);
+  sync();
+});
+</script>
+{% endblock %}

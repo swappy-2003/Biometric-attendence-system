@@ -7,7 +7,22 @@
     <h1><i class="bi bi-calendar-heart text-danger me-2"></i>Birthdays &amp; Work Anniversaries</h1>
     <div class="sub">Full-year celebration calendar and wish sender ({{ total_events }} event{{ total_events|pluralize }} across active employees).</div>
   </div>
-  <div class="actions d-flex align-items-center gap-2">
+  <div class="actions d-flex flex-wrap align-items-center gap-2 d-print-none">
+    <div class="btn-group btn-group-sm" role="group" aria-label="Export options">
+      <a class="btn btn-outline-success"
+         href="?export=xlsx&kind={{ kind_filter }}&month={{ selected_month|default:'all' }}{% if filter_qs %}&{{ filter_qs }}{% endif %}"
+         title="Export month-wise data to Excel">
+        <i class="bi bi-file-earmark-excel me-1"></i>Excel
+      </a>
+      <a class="btn btn-outline-danger"
+         href="?export=pdf&kind={{ kind_filter }}&month={{ selected_month|default:'all' }}{% if filter_qs %}&{{ filter_qs }}{% endif %}"
+         title="Export month-wise data to PDF">
+        <i class="bi bi-file-earmark-pdf me-1"></i>PDF
+      </a>
+      <button type="button" class="btn btn-outline-secondary" onclick="window.print()" title="Print month-wise view">
+        <i class="bi bi-printer me-1"></i>Print
+      </button>
+    </div>
     {% if auto_wish_enabled and email_configured %}
       <span class="badge bg-soft-success py-2 px-3"><i class="bi bi-check-circle me-1"></i>Auto-wish emails ON</span>
     {% elif auto_wish_enabled %}
@@ -62,7 +77,7 @@
 </div>
 {% endif %}
 
-<div class="card mb-3">
+<div class="card mb-3 d-print-none">
   <div class="card-body d-flex flex-wrap align-items-center gap-2 py-2">
     <div class="btn-group btn-group-sm" role="group">
       <a class="btn {% if kind_filter == 'all' %}btn-primary{% else %}btn-outline-secondary{% endif %}"
@@ -133,9 +148,9 @@
             <span class="badge bg-soft-info">Tomorrow</span>
           {% endif %}
           {% if ev.wished_today %}
-            <span class="badge bg-soft-success" title="Wish already sent today"><i class="bi bi-check2-all me-1"></i>Wished</span>
+            <span class="badge bg-soft-success d-print-none" title="Wish already sent today"><i class="bi bi-check2-all me-1"></i>Wished</span>
           {% else %}
-            <form method="post" action="{% url 'send_celebration_wish' %}" class="d-inline">{% csrf_token %}
+            <form method="post" action="{% url 'send_celebration_wish' %}" class="d-inline d-print-none">{% csrf_token %}
               <input type="hidden" name="employee_id" value="{{ ev.employee.pk }}">
               <input type="hidden" name="kind" value="{{ ev.kind }}">
               <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -147,7 +162,7 @@
           {% endif %}
           {% if ev.employee.phone %}
             {% wa_link ev.employee.phone "Warm wishes on your special day, "|add:ev.employee.name|add:"!" as ev_wa %}
-            <a href="{{ ev_wa }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success py-0 px-2" title="Send wish on WhatsApp"><i class="bi bi-whatsapp"></i></a>
+            <a href="{{ ev_wa }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success py-0 px-2 d-print-none" title="Send wish on WhatsApp"><i class="bi bi-whatsapp"></i></a>
           {% endif %}
         </li>
         {% empty %}

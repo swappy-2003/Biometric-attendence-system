@@ -142,6 +142,8 @@ def log_list(request):
 
 @staff_required
 def manual_punch(request):
+    from .corrections import locked_payroll_run_for_date
+
     initial = {}
     if request.GET.get("employee"):
         initial["employee"] = request.GET["employee"]
@@ -153,10 +155,20 @@ def manual_punch(request):
     next_url = request.POST.get("next") or request.GET.get("next") or ""
     form = ManualPunchForm(request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid():
+        punch_dt = form.cleaned_data["punch_time"]
+        punch_date = timezone.localdate(punch_dt)
+        locked_run = locked_payroll_run_for_date(punch_date)
+        if locked_run:
+            form.add_error(
+                "punch_time",
+                f"Payroll for {punch_date:%B %Y} is {locked_run.get_status_display().lower()}. "
+                "Manual punches for this month are blocked.",
+            )
+            return render(request, "attendance/manual_punch.html", {"form": form, "next": next_url})
         emp = form.cleaned_data["employee"]
         log = AttendanceLog.objects.create(
             employee=emp, device=None, device_user_id=emp.device_user_id,
-            punch_time=form.cleaned_data["punch_time"], punch_state=form.cleaned_data["punch_state"],
+            punch_time=punch_dt, punch_state=form.cleaned_data["punch_state"],
             verify_type=-1, source=AttendanceLog.SOURCE_MANUAL, note=form.cleaned_data["note"], created_by=request.user,
         )
         ActivityLog.log(request, "Manual punch added", emp, f"{timezone.localtime(log.punch_time):%Y-%m-%d %H:%M} - {log.note}")
@@ -168,10 +180,21 @@ def manual_punch(request):
 @staff_required
 @require_POST
 def delete_manual_punch(request, pk):
+    from .corrections import locked_payroll_run_for_date
+
     log = get_object_or_404(AttendanceLog, pk=pk)
     if log.source == AttendanceLog.SOURCE_DEVICE:
         messages.error(request, "Punches downloaded from a device cannot be deleted.")
     else:
+        punch_date = timezone.localdate(log.punch_time)
+        locked_run = locked_payroll_run_for_date(punch_date)
+        if locked_run:
+            messages.error(
+                request,
+                f"Payroll for {punch_date:%B %Y} is {locked_run.get_status_display().lower()}. "
+                "Deleting punches for this month is blocked.",
+            )
+            return redirect(safe_next(request, request.POST.get("next"), reverse("attendance:logs")))
         ActivityLog.log(request, "Manual punch deleted", log.employee or log.device_user_id,
                         f"{timezone.localtime(log.punch_time):%Y-%m-%d %H:%M} ({log.note})")
         log.delete()
@@ -695,9 +718,19 @@ def leave_list(request):
 
 @staff_required
 def leave_create(request):
+    from .corrections import locked_payroll_run_for_range
+
     form = LeaveRequestForm(request.POST or None, initial={"employee": request.GET.get("employee")})
     if request.method == "POST" and form.is_valid():
         lr = form.save(commit=False)
+        locked_run = locked_payroll_run_for_range(lr.start_date, lr.end_date)
+        if locked_run:
+            form.add_error(
+                None,
+                f"Payroll for {locked_run.month:%B %Y} is {locked_run.get_status_display().lower()}. "
+                "Leave entries for this month are blocked.",
+            )
+            return render(request, "attendance/leave_form.html", {"form": form})
         lr.status = LeaveRequest.STATUS_APPROVED
         lr.reviewed_by = request.user
         lr.reviewed_at = timezone.now()
@@ -729,7 +762,17 @@ def _review(request, obj, on_approve=None):
 @staff_required
 @require_POST
 def leave_review(request, pk):
+    from .corrections import locked_payroll_run_for_range
+
     lr = get_object_or_404(LeaveRequest, pk=pk)
+    locked_run = locked_payroll_run_for_range(lr.start_date, lr.end_date)
+    if locked_run:
+        messages.error(
+            request,
+            f"Payroll for {locked_run.month:%B %Y} is {locked_run.get_status_display().lower()}. "
+            "Leave approvals for this month are blocked.",
+        )
+        return redirect(safe_next(request, request.POST.get("next"), reverse("attendance:leaves")))
     if _review(request, lr):
         ActivityLog.log(request, f"Leave {lr.status}", lr.employee, f"{lr.start_date} - {lr.end_date}")
     return redirect(safe_next(request, request.POST.get("next"), reverse("attendance:leaves")))
@@ -749,7 +792,17 @@ def regularization_list(request):
 @staff_required
 @require_POST
 def regularization_review(request, pk):
+    from .corrections import locked_payroll_run_for_date
+
     reg = get_object_or_404(RegularizationRequest, pk=pk)
+    locked_run = locked_payroll_run_for_date(reg.date)
+    if locked_run:
+        messages.error(
+            request,
+            f"Payroll for {reg.date:%B %Y} is {locked_run.get_status_display().lower()}. "
+            "Regularization approvals for this month are blocked.",
+        )
+        return redirect("attendance:regularizations")
 
     def create_log(r):
         when = timezone.make_aware(dt.datetime.combine(r.date, r.time))
@@ -762,6 +815,125 @@ def regularization_review(request, pk):
     if _review(request, reg, on_approve=create_log):
         ActivityLog.log(request, f"Regularization {reg.status}", reg.employee, f"{reg.date} {reg.time}")
     return redirect("attendance:regularizations")
+
+
+@staff_required
+def corrections(request):
+    from .corrections import apply_day_correction, attendance_audit_logs_for_month, locked_payroll_run_for_date
+    from .models import LeaveType
+
+    today = timezone.localdate()
+    month_first = parse_month(request.GET.get("month") or request.POST.get("month"))
+    if month_first > today.replace(day=1):
+        month_first = today.replace(day=1)
+    month_str = month_first.strftime("%Y-%m")
+    locked_run = locked_payroll_run_for_date(month_first)
+
+    employees = list(
+        Employee.objects.filter(status=Employee.STATUS_ACTIVE)
+        .select_related("department", "shift")
+        .order_by("name")
+    )
+    emp_id = (request.GET.get("employee") or request.POST.get("employee") or "").strip()
+    selected_employee = next((e for e in employees if str(e.pk) == emp_id), None)
+
+    if request.method == "POST":
+        form_kind = request.POST.get("form_kind", "").strip()
+        target_emp = Employee.objects.filter(pk=request.POST.get("employee") or 0).first()
+        redirect_url = f"{reverse('attendance:corrections')}?month={month_str}"
+        if target_emp:
+            redirect_url += f"&employee={target_emp.pk}"
+
+        if not target_emp:
+            messages.error(request, "Please select an employee.")
+            return redirect(redirect_url)
+
+        if form_kind == "day_action":
+            try:
+                target_date = dt.date.fromisoformat(request.POST.get("date", "").strip())
+            except ValueError:
+                messages.error(request, "Invalid date.")
+                return redirect(redirect_url)
+            action = request.POST.get("action", "").strip()
+            lt_id = request.POST.get("leave_type", "").strip()
+            lt = LeaveType.objects.filter(pk=lt_id).first() if lt_id.isdigit() else None
+            reason = request.POST.get("reason", "").strip()
+            ok, msg = apply_day_correction(
+                request, target_emp, target_date, action, leave_type=lt, reason=reason
+            )
+            (messages.success if ok else messages.error)(request, msg)
+            return redirect(redirect_url)
+
+        if form_kind == "manual_punch":
+            date_str = request.POST.get("date", "").strip()
+            time_str = request.POST.get("time", "").strip()
+            state_str = request.POST.get("punch_state", "0").strip()
+            note = request.POST.get("note", "").strip()[:200]
+            try:
+                target_date = dt.date.fromisoformat(date_str)
+                target_time = dt.time.fromisoformat(time_str)
+            except ValueError:
+                messages.error(request, "Please provide a valid date and time.")
+                return redirect(redirect_url)
+            if target_date > today:
+                messages.error(request, "Future punches cannot be added.")
+                return redirect(redirect_url)
+            punch_locked = locked_payroll_run_for_date(target_date)
+            if punch_locked:
+                messages.error(
+                    request,
+                    f"Payroll for {target_date:%B %Y} is {punch_locked.get_status_display().lower()}. "
+                    "Manual punches for this month are blocked.",
+                )
+                return redirect(redirect_url)
+            if not note:
+                messages.error(request, "Please enter a reason for accountability.")
+                return redirect(redirect_url)
+            punch_dt = timezone.make_aware(dt.datetime.combine(target_date, target_time))
+            punch_state = 1 if state_str == "1" else 0
+            log = AttendanceLog.objects.create(
+                employee=target_emp,
+                device=None,
+                device_user_id=target_emp.device_user_id,
+                punch_time=punch_dt,
+                punch_state=punch_state,
+                verify_type=-1,
+                source=AttendanceLog.SOURCE_MANUAL,
+                note=note,
+                created_by=request.user,
+            )
+            ActivityLog.log(
+                request,
+                "Manual punch added",
+                target_emp,
+                f"{timezone.localtime(log.punch_time):%Y-%m-%d %H:%M} - {note}",
+            )
+            messages.success(request, f"Added manual punch for {target_emp.name} on {target_date:%d %b %Y}.")
+            return redirect(redirect_url)
+
+        messages.error(request, "Invalid correction action.")
+        return redirect(redirect_url)
+
+    month_days = []
+    summary = None
+    if selected_employee:
+        range_end = min(month_end(month_first), today)
+        days_map = compute_attendance([selected_employee], month_first, range_end)[selected_employee.pk]
+        month_days = sorted(days_map.values(), key=lambda r: r.date, reverse=True)
+        summary = summarize(days_map.values())
+
+    return render(request, "attendance/corrections.html", {
+        "month": month_first,
+        "month_str": month_str,
+        "today": today,
+        "locked_run": locked_run,
+        "employees": employees,
+        "selected_employee": selected_employee,
+        "month_days": month_days,
+        "summary": summary,
+        "leave_types": LeaveType.objects.order_by("name"),
+        "audit_logs": attendance_audit_logs_for_month(month_first),
+    })
 
 
 @staff_required

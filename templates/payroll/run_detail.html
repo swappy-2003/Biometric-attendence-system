@@ -31,6 +31,7 @@
       <button class="btn btn-light"><i class="bi bi-envelope me-1"></i>Email payslips</button>
     </form>
     {% if run.status == 'draft' %}
+      <a class="btn btn-light" href="{% url 'attendance:corrections' %}?month={{ run.month|date:'Y-m' }}"><i class="bi bi-pencil-square me-1"></i>Attendance corrections</a>
       <a class="btn btn-outline-primary" href="{% url 'payroll:run_bulk_adjust' run.pk %}"><i class="bi bi-upload me-1"></i>Bulk adjust</a>
       <form method="post" action="{% url 'payroll:run_action' run.pk %}" class="d-inline">{% csrf_token %}
         <input type="hidden" name="action" value="recalculate">
@@ -170,6 +171,32 @@
       {% empty %}
         <tr><td colspan="10"><div class="empty-state">No employees with salary assignments. <a href="{% url 'payroll:salary_list' %}">Assign salaries</a> first, then click Recalculate.</div></td></tr>
       {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-header d-flex align-items-center">
+    <strong><i class="bi bi-journal-check me-1"></i>Attendance Edits Audit · {{ run.month|date:"F Y" }}</strong>
+    <a class="small ms-2" href="{% url 'attendance:corrections' %}?month={{ run.month|date:'Y-m' }}">Open Corrections &amp; Audit →</a>
+    <span class="ms-auto small text-secondary">{{ attendance_edits|length }} edit{{ attendance_edits|length|pluralize }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>When</th><th>By</th><th>Action</th><th>Employee</th><th>Details &amp; Reason</th></tr></thead>
+      <tbody>
+        {% for log in attendance_edits %}
+        <tr>
+          <td class="text-nowrap small text-secondary">{{ log.created_at|date:"d M Y, H:i" }}</td>
+          <td class="small">{{ log.user.username|default:"System" }}</td>
+          <td><span class="badge bg-light text-dark border">{{ log.action }}</span></td>
+          <td class="fw-semibold small">{{ log.target }}</td>
+          <td class="small text-secondary">{{ log.details }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="text-secondary small text-center py-3">No manual attendance edits recorded for {{ run.month|date:"F Y" }}.</td></tr>
+        {% endfor %}
       </tbody>
     </table>
   </div>

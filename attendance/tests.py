@@ -795,3 +795,101 @@ class ScheduledReportAndFilterTests(TestCase):
         xlsx = self.client.get(url, {"kind": "all", "from": day.isoformat(), "to": day.isoformat(), "export": "xlsx"})
         self.assertEqual(xlsx.status_code, 200)
         self.assertIn("spreadsheetml", xlsx["Content-Type"])
+
+    def test_corrections_audit_month_switch_and_payroll_lock(self):
+        from attendance.models import EmployeeWeeklyOff
+        from core.models import ActivityLog
+        from payroll.models import PayrollRun
+
+        today = timezone.localdate()
+        prev_month_end = today.replace(day=1) - dt.timedelta(days=1)
+        prev_month = prev_month_end.replace(day=1)
+        target_day = prev_month + dt.timedelta(days=2)
+        month_str = prev_month.strftime("%Y-%m")
+
+        shift = Shift.objects.create(name="Day", start_time=dt.time(9, 0), end_time=dt.time(18, 0), weekly_offs="6")
+        emp = Employee.objects.create(
+            device_user_id="890", name="Audit Emp", shift=shift, join_date=prev_month - dt.timedelta(days=10)
+        )
+        lt = LeaveType.objects.create(name="Casual Leave", code="CL")
+
+        # Employee detail supports switching to previous month
+        detail_resp = self.client.get(reverse("employees:detail", args=[emp.pk]) + f"?month={month_str}")
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertContains(detail_resp, prev_month.strftime("%B %Y"))
+
+        # Day corrections work without a reason (optional)
+        corr_url = reverse("attendance:corrections")
+        opt_day = prev_month + dt.timedelta(days=1)
+        opt_resp = self.client.post(corr_url, {
+            "form_kind": "day_action",
+            "month": month_str,
+            "employee": emp.pk,
+            "date": opt_day.isoformat(),
+            "action": "weekly_off",
+            "reason": "",
+        })
+        self.assertEqual(opt_resp.status_code, 302)
+        self.assertTrue(EmployeeWeeklyOff.objects.filter(employee=emp, date=opt_day).exists())
+        self.assertTrue(ActivityLog.objects.filter(action="Weekly off added", details__contains=opt_day.isoformat()).exists())
+
+        # Valid leave correction & manual punch are recorded in ActivityLog and shown in Corrections & PayrollRun
+        self.client.post(corr_url, {
+            "form_kind": "day_action",
+            "month": month_str,
+            "employee": emp.pk,
+            "date": target_day.isoformat(),
+            "action": "leave",
+            "leave_type": lt.pk,
+            "reason": "Medical appointment",
+        })
+        self.assertTrue(LeaveRequest.objects.filter(employee=emp, start_date=target_day, status="approved").exists())
+        self.assertTrue(ActivityLog.objects.filter(action="Leave added", details__contains="Medical appointment").exists())
+
+        punch_day = prev_month + dt.timedelta(days=3)
+        self.client.post(corr_url, {
+            "form_kind": "manual_punch",
+            "month": month_str,
+            "employee": emp.pk,
+            "date": punch_day.isoformat(),
+            "time": "09:05",
+            "punch_state": "0",
+            "note": "Forgot ID card",
+        })
+        self.assertTrue(AttendanceLog.objects.filter(employee=emp, note="Forgot ID card").exists())
+
+        corr_page = self.client.get(corr_url + f"?month={month_str}&employee={emp.pk}")
+        self.assertEqual(corr_page.status_code, 200)
+        self.assertContains(corr_page, "Medical appointment")
+        self.assertContains(corr_page, "Forgot ID card")
+
+        run = PayrollRun.objects.create(month=prev_month, status=PayrollRun.STATUS_DRAFT)
+        run_page = self.client.get(reverse("payroll:run_detail", args=[run.pk]))
+        self.assertContains(run_page, "Attendance Edits Audit")
+        self.assertContains(run_page, "Medical appointment")
+
+        # Locking payroll blocks further edits for that month
+        run.status = PayrollRun.STATUS_LOCKED
+        run.save(update_fields=["status"])
+
+        wo_day = prev_month + dt.timedelta(days=4)
+        self.client.post(corr_url, {
+            "form_kind": "day_action",
+            "month": month_str,
+            "employee": emp.pk,
+            "date": wo_day.isoformat(),
+            "action": "weekly_off",
+            "reason": "Should be blocked",
+        })
+        self.assertFalse(EmployeeWeeklyOff.objects.filter(employee=emp, date=wo_day).exists())
+
+        self.client.post(reverse("employees:mark_day", args=[emp.pk]), {
+            "date": wo_day.isoformat(),
+            "action": "weekly_off",
+            "note": "Should be blocked",
+        })
+        self.assertFalse(EmployeeWeeklyOff.objects.filter(employee=emp, date=wo_day).exists())
+
+        log = AttendanceLog.objects.get(employee=emp, note="Forgot ID card")
+        self.client.post(reverse("attendance:delete_punch", args=[log.pk]))
+        self.assertTrue(AttendanceLog.objects.filter(pk=log.pk).exists())

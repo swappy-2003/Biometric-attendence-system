@@ -262,9 +262,12 @@ def run_detail(request, pk):
         "deductions": sum((p.total_deductions for p in payslips), Decimal("0.00")),
         "net": sum((p.net_pay for p in payslips), Decimal("0.00")),
     }
+    from attendance.corrections import attendance_audit_logs_for_month
+
+    attendance_edits = attendance_audit_logs_for_month(run.month, limit=50)
     return render(request, "payroll/run_detail.html", {
         "run": run, "payslips": payslips, "totals": totals, "prev_run": prev_run,
-        "dept_summary": dept_summary,
+        "dept_summary": dept_summary, "attendance_edits": attendance_edits,
     })
 
 

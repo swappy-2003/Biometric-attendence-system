@@ -3,6 +3,7 @@
     <form class="modal-content" method="post" action="{% url 'employees:mark_day' employee.pk %}">
       {% csrf_token %}
       <input type="hidden" name="date" id="markDayDate">
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
       <div class="modal-header">
         <h5 class="modal-title" id="markDayTitle">
           <i class="bi bi-calendar-check me-1 text-primary"></i><span id="markDayHeading">Update day</span> – <span id="markDayDateLabel"></span>
@@ -78,6 +79,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const workFields = document.getElementById("markWorkFields");
   const woNote = document.getElementById("markWoNote");
   const workNote = document.getElementById("markWorkNote");
+  const leaveReason = document.getElementById("markLeaveReason");
   const leaveType = document.getElementById("markLeaveType");
 
   function syncFields() {
@@ -86,6 +88,7 @@ document.addEventListener("DOMContentLoaded", function () {
     woFields.classList.toggle("d-none", mode !== "wo");
     workFields.classList.toggle("d-none", mode !== "work");
     leaveType.required = mode === "leave";
+    leaveReason.disabled = mode !== "leave";
     woNote.disabled = mode !== "wo";
     workNote.disabled = mode !== "work";
   }

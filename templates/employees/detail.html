@@ -181,8 +181,20 @@
           <td class="small text-secondary">{{ r.link.synced_at|since|default:"" }}</td></tr>
         {% empty %}<tr><td colspan="6" class="text-secondary">No devices configured.</td></tr>{% endfor %}</tbody></table></div></div>
 
-    <div class="card mb-3"><div class="card-header d-flex align-items-center">This month
-      <span class="ms-auto small">Present {{ summary.present_days }} · Absent {{ summary.A|default:0 }} · Late {{ summary.late }} · Worked {{ summary.worked }}</span></div>
+    <div class="card mb-3">
+      <div class="card-header d-flex flex-wrap align-items-center gap-2">
+        <div class="d-flex align-items-center gap-1">
+          <a class="btn btn-sm btn-outline-secondary py-0 px-2" href="?month={{ prev_month|date:'Y-m' }}" title="Previous month"><i class="bi bi-chevron-left"></i></a>
+          <span class="fw-semibold">{% if is_current_month %}This month ({{ selected_month|date:"M Y" }}){% else %}{{ selected_month|date:"F Y" }}{% endif %}</span>
+          {% if next_month %}
+            <a class="btn btn-sm btn-outline-secondary py-0 px-2" href="?month={{ next_month|date:'Y-m' }}" title="Next month"><i class="bi bi-chevron-right"></i></a>
+          {% endif %}
+          {% if month_locked_run %}
+            <span class="badge bg-soft-primary ms-1" title="Payroll for {{ selected_month|date:'F Y' }} is {{ month_locked_run.get_status_display|lower }}; attendance edits are locked."><i class="bi bi-lock-fill me-1"></i>Payroll {{ month_locked_run.get_status_display }}</span>
+          {% endif %}
+        </div>
+        <span class="ms-auto small">Present {{ summary.present_days }} · Absent {{ summary.A|default:0 }} · Late {{ summary.late }} · Worked {{ summary.worked }}</span>
+      </div>
       <div class="table-responsive" style="max-height:380px"><table class="table table-sm align-middle mb-0">
         <thead><tr><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Worked</th><th>Late</th><th>OT</th></tr></thead>
         <tbody>{% for r in month_days %}<tr><td class="text-nowrap">{{ r.date|date:"D d M" }}</td>
@@ -202,6 +214,7 @@
               <span class="st st-{{ r.status }} {% if r.is_late %}st-late{% endif %}">{{ r.code|default:"–" }}</span>
               <span class="small text-secondary">{{ r.label }}</span>
               {% if r.status == "A" or r.status == "WO" or r.off_day == "WO" %}
+                {% if not month_locked_run and not is_readonly %}
                 <button type="button"
                         class="btn btn-sm btn-link text-primary p-0 ms-1 align-baseline mark-day-btn"
                         data-bs-toggle="modal"
@@ -213,6 +226,7 @@
                         aria-label="Edit {{ r.date|date:'D d M Y' }} status">
                   <i class="bi bi-{% if r.status == 'A' %}plus-circle{% else %}pencil-square{% endif %}"></i>
                 </button>
+                {% endif %}
               {% endif %}
             {% endif %}
           </td>

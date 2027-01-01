@@ -201,12 +201,24 @@ def employee_form(request, pk=None):
 
 @staff_required
 def employee_detail(request, pk):
+    from attendance.corrections import locked_payroll_run_for_date
+    from attendance.views import month_end, parse_month
+
     employee = get_object_or_404(
         Employee.objects.select_related("department", "designation", "shift", "user", "reporting_manager"), pk=pk
     )
     today = timezone.localdate()
-    month_start = today.replace(day=1)
-    days = compute_attendance([employee], month_start, today)[employee.pk]
+    current_month = today.replace(day=1)
+    selected_month = parse_month(request.GET.get("month"))
+    if selected_month > current_month:
+        selected_month = current_month
+    range_end = min(month_end(selected_month), today)
+    days = compute_attendance([employee], selected_month, range_end)[employee.pk]
+    prev_month = (selected_month - dt.timedelta(days=1)).replace(day=1)
+    next_month = (month_end(selected_month) + dt.timedelta(days=1)).replace(day=1)
+    if next_month > current_month:
+        next_month = None
+    month_locked_run = locked_payroll_run_for_date(selected_month)
     links = {l.device_id: l for l in employee.device_links.select_related("device")}
     targets = set(employee.target_devices().values_list("pk", flat=True))
     device_rows = []
@@ -256,6 +268,11 @@ def employee_detail(request, pk):
         "month_days": sorted(days.values(), key=lambda r: r.date, reverse=True),
         "summary": summarize(days.values()),
         "recent_logs": employee.logs.select_related("device")[:15],
+        "selected_month": selected_month,
+        "prev_month": prev_month,
+        "next_month": next_month,
+        "is_current_month": selected_month == current_month,
+        "month_locked_run": month_locked_run,
         "enroll_form": EnrollForm(),
         "enroll_devices": Device.objects.filter(is_active=True, read_only=False),
         "protected_devices": Device.objects.filter(is_active=True, read_only=True),
@@ -316,65 +333,32 @@ def employee_photo(request, pk):
 
 @staff_required
 def employee_mark_day(request, pk):
+    from attendance.corrections import apply_day_correction
+    from attendance.models import LeaveType
+
     employee = get_object_or_404(Employee, pk=pk)
     if request.method != "POST":
         return redirect(employee)
+    next_url = request.POST.get("next") or reverse("employees:detail", args=[employee.pk])
     try:
         target_date = dt.date.fromisoformat(request.POST.get("date", "").strip())
     except ValueError:
         messages.error(request, "Invalid date.")
-        return redirect(employee)
+        return redirect(next_url)
 
     action = request.POST.get("action", "").strip()
-    if action == "leave":
-        lt_id = request.POST.get("leave_type", "").strip()
-        lt = LeaveType.objects.filter(pk=lt_id).first() if lt_id.isdigit() else None
-        if not lt:
-            messages.error(request, "Please select a leave type.")
-            return redirect(employee)
-        if LeaveRequest.objects.filter(
-            employee=employee, status__in=(LeaveRequest.STATUS_PENDING, LeaveRequest.STATUS_APPROVED),
-            start_date__lte=target_date, end_date__gte=target_date,
-        ).exists():
-            messages.error(request, f"A leave request already exists for {target_date:%d %b %Y}.")
-            return redirect(employee)
-        reason = request.POST.get("reason", "").strip()
-        LeaveRequest.objects.create(
-            employee=employee, leave_type=lt, start_date=target_date, end_date=target_date,
-            reason=reason, status=LeaveRequest.STATUS_APPROVED,
-            reviewed_by=request.user, reviewed_at=timezone.now(), review_note="Added by administrator",
-        )
-        # Clear any ad-hoc weekly off on this date so the day cleanly reflects Leave
-        EmployeeWeeklyOff.objects.filter(employee=employee, date=target_date, is_working_day=False).delete()
-        ActivityLog.log(request, "Leave added", employee, f"{lt.code} {target_date}")
-        messages.success(request, f"Marked {target_date:%d %b %Y} as {lt.name}.")
-    elif action == "weekly_off":
-        note = request.POST.get("note", "").strip()[:200]
-        obj, created = EmployeeWeeklyOff.objects.update_or_create(
-            employee=employee, date=target_date,
-            defaults={"is_working_day": False, "note": note, "created_by": request.user},
-        )
-        if created:
-            ActivityLog.log(request, "Weekly off added", employee, str(target_date))
-        else:
-            ActivityLog.log(request, "Weekly off updated", employee, str(target_date))
-        messages.success(request, f"Marked {target_date:%d %b %Y} as Weekly off.")
-    elif action == "working_day":
-        note = request.POST.get("note", "").strip()[:200]
-        eff_shift = employee.shift or SystemSetting.get().default_shift
-        shift_wos = eff_shift.weekly_off_set if eff_shift else set()
-        if target_date.weekday() in shift_wos:
-            EmployeeWeeklyOff.objects.update_or_create(
-                employee=employee, date=target_date,
-                defaults={"is_working_day": True, "note": note, "created_by": request.user},
-            )
-        else:
-            EmployeeWeeklyOff.objects.filter(employee=employee, date=target_date).delete()
-        ActivityLog.log(request, "Marked normal working day", employee, str(target_date))
-        messages.success(request, f"Marked {target_date:%d %b %Y} as a normal working day.")
+    lt_id = request.POST.get("leave_type", "").strip()
+    lt = LeaveType.objects.filter(pk=lt_id).first() if lt_id.isdigit() else None
+    reason = request.POST.get("reason", "").strip() or request.POST.get("note", "").strip()
+
+    ok, msg = apply_day_correction(
+        request, employee, target_date, action, leave_type=lt, reason=reason
+    )
+    if ok:
+        messages.success(request, msg)
     else:
-        messages.error(request, "Invalid action.")
-    return redirect(employee)
+        messages.error(request, msg)
+    return redirect(next_url)
 
 
 @staff_required
