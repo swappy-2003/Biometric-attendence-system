@@ -2,6 +2,26 @@
 {% load app_tags %}
 {% block title %}{{ employee.name }}{% endblock %}
 {% block content %}
+<div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+  <div>
+    {% if prev_employee %}
+      <a id="prevEmpLink" class="btn btn-sm btn-outline-secondary" href="{% url 'employees:detail' prev_employee.pk %}?month={{ selected_month|date:'Y-m' }}" title="Previous employee (Left Arrow)">
+        <i class="bi bi-arrow-left me-1"></i>{{ prev_employee.name }} <span class="mono text-secondary">({{ prev_employee.device_user_id }})</span>
+      </a>
+    {% else %}
+      <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="First employee"><i class="bi bi-arrow-left me-1"></i>First</button>
+    {% endif %}
+  </div>
+  <div>
+    {% if next_employee %}
+      <a id="nextEmpLink" class="btn btn-sm btn-outline-secondary" href="{% url 'employees:detail' next_employee.pk %}?month={{ selected_month|date:'Y-m' }}" title="Next employee (Right Arrow)">
+        {{ next_employee.name }} <span class="mono text-secondary">({{ next_employee.device_user_id }})</span><i class="bi bi-arrow-right ms-1"></i>
+      </a>
+    {% else %}
+      <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Last employee">Last<i class="bi bi-arrow-right ms-1"></i></button>
+    {% endif %}
+  </div>
+</div>
 <div class="page-head">
   <div class="d-flex align-items-center gap-3 gap-md-4">
     <button type="button" class="btn p-0 border-0 bg-transparent position-relative flex-shrink-0" data-bs-toggle="modal" data-bs-target="#photoModal" title="View or update photo">
@@ -187,8 +207,9 @@
           <td class="small text-secondary">{{ r.link.synced_at|since|default:"" }}</td></tr>
         {% empty %}<tr><td colspan="6" class="text-secondary">No devices configured.</td></tr>{% endfor %}</tbody></table></div></div>
 
-    <div class="card mb-3">
+    <div class="card mb-3" id="monthAttendanceCard">
       <div class="card-header d-flex flex-wrap align-items-center gap-2">
+        <span class="fw-bold text-primary d-none month-fs-only me-1"><i class="bi bi-person-badge me-1"></i>{{ employee.name }} <span class="mono text-secondary fw-normal">({{ employee.device_user_id }})</span></span>
         <div class="d-flex align-items-center gap-1">
           <a class="btn btn-sm btn-outline-secondary py-0 px-2" href="?month={{ prev_month|date:'Y-m' }}" title="Previous month"><i class="bi bi-chevron-left"></i></a>
           <span class="fw-semibold">{% if is_current_month %}This month ({{ selected_month|date:"M Y" }}){% else %}{{ selected_month|date:"F Y" }}{% endif %}</span>
@@ -199,9 +220,14 @@
             <span class="badge bg-soft-primary ms-1" title="Payroll for {{ selected_month|date:'F Y' }} is {{ month_locked_run.get_status_display|lower }}; attendance edits are locked."><i class="bi bi-lock-fill me-1"></i>Payroll {{ month_locked_run.get_status_display }}</span>
           {% endif %}
         </div>
-        <span class="ms-auto small">Present {{ summary.present_days }} · Absent {{ summary.A|default:0 }} · Late {{ summary.late }} · Worked {{ summary.worked }}</span>
+        <div class="ms-auto d-flex align-items-center gap-2">
+          <span class="small">Present {{ summary.present_days }} · Absent {{ summary.A|default:0 }} · Late {{ summary.late }} · Worked {{ summary.worked }}</span>
+          <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" id="monthFullscreenBtn" title="Maximize attendance table" aria-label="Maximize attendance table">
+            <i class="bi bi-arrows-fullscreen"></i>
+          </button>
+        </div>
       </div>
-      <div class="table-responsive" style="max-height:380px"><table class="table table-sm align-middle mb-0">
+      <div class="table-responsive" id="monthAttendanceTableWrap" style="max-height:380px"><table class="table table-sm align-middle mb-0">
         <thead><tr><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Worked</th><th>Late</th><th>OT</th></tr></thead>
         <tbody>{% for r in month_days %}<tr><td class="text-nowrap">{{ r.date|date:"D d M" }}</td>
           <td>
@@ -393,4 +419,86 @@
   </div>
 </div>
 {% endblock %}
-{% block scripts %}{% include "employees/_enroll_script.html" %}{% endblock %}
+{% block scripts %}
+{% include "employees/_enroll_script.html" %}
+<style>
+#monthAttendanceCard.month-card-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  margin: 0 !important;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+}
+#monthAttendanceCard.month-card-fullscreen #monthAttendanceTableWrap {
+  max-height: none !important;
+  flex: 1 1 auto;
+}
+#monthAttendanceCard.month-card-fullscreen .month-fs-only {
+  display: inline-flex !important;
+  align-items: center;
+}
+</style>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  const card = document.getElementById("monthAttendanceCard");
+  const btn = document.getElementById("monthFullscreenBtn");
+  const wrap = document.getElementById("monthAttendanceTableWrap");
+  if (card && btn && wrap) {
+    const FS_KEY = "bioattend_month_card_fs";
+    const SCROLL_KEY = "bioattend_month_card_scroll";
+    function setFs(on) {
+      card.classList.toggle("month-card-fullscreen", on);
+      btn.innerHTML = on ? '<i class="bi bi-fullscreen-exit"></i>' : '<i class="bi bi-arrows-fullscreen"></i>';
+      btn.title = on ? "Exit full screen (Esc)" : "Maximize attendance table";
+      document.body.style.overflow = on ? "hidden" : "";
+      try {
+        if (on) sessionStorage.setItem(FS_KEY, "1");
+        else sessionStorage.removeItem(FS_KEY);
+      } catch (e) {}
+    }
+    try {
+      if (sessionStorage.getItem(FS_KEY) === "1") {
+        setFs(true);
+        const savedScroll = parseInt(sessionStorage.getItem(SCROLL_KEY) || "", 10);
+        if (!Number.isNaN(savedScroll)) {
+          wrap.scrollTop = savedScroll;
+        }
+        sessionStorage.removeItem(SCROLL_KEY);
+      }
+    } catch (e) {}
+    const markForm = document.querySelector("#markDayModal form");
+    if (markForm) {
+      markForm.addEventListener("submit", function () {
+        try {
+          if (card.classList.contains("month-card-fullscreen")) {
+            sessionStorage.setItem(FS_KEY, "1");
+            sessionStorage.setItem(SCROLL_KEY, String(wrap.scrollTop));
+          }
+        } catch (e) {}
+      });
+    }
+    btn.addEventListener("click", function () {
+      setFs(!card.classList.contains("month-card-fullscreen"));
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && card.classList.contains("month-card-fullscreen")) {
+        setFs(false);
+      }
+    });
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (document.querySelector(".modal.show")) return;
+    if (e.key === "ArrowLeft") {
+      const prev = document.getElementById("prevEmpLink");
+      if (prev) prev.click();
+    } else if (e.key === "ArrowRight") {
+      const next = document.getElementById("nextEmpLink");
+      if (next) next.click();
+    }
+  });
+});
+</script>
+{% endblock %}

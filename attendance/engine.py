@@ -63,6 +63,7 @@ class DayRecord:
     out_missing: bool = False   # one punch and the shift is over
     short_hours: bool = False   # in + out, but worked less than the shift's full-day minutes
     shift_name: str = ""
+    is_night_shift: bool = False
     shift_allowance: float = 0.0
     shift_auto: bool = False    # shift was auto-detected from the first punch
     expected_in: dt.datetime | None = None
@@ -281,6 +282,7 @@ def _compute_day(d, shift, offs, punches, holiday, leave_code, today, first_date
         date=d, punches=punches, holiday_name=holiday, leave_code=leave_code,
         leave_type_name=leave_type_name, leave_reason=leave_reason, leave_is_paid=leave_is_paid,
         shift_name=shift.name,
+        is_night_shift=bool((shift.end_time <= shift.start_time) or "night" in (shift.name or "").lower()),
         shift_allowance=float(shift.shift_allowance or 0),
     )
     is_wo = (not custom_work) and (d.weekday() in offs or custom_wo)
@@ -297,7 +299,7 @@ def _compute_day(d, shift, offs, punches, holiday, leave_code, today, first_date
             rec.in_progress = True
         else:
             rec.out_missing, rec.note = True, f"OUT punch missing (shift ends {fmt_time(rec.expected_out)})"
-        if off:
+        if off == "H":
             rec.off_day = off
             rec.overtime_minutes = rec.worked_minutes
             return rec

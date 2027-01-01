@@ -82,9 +82,9 @@
   </tr></thead>
   <tbody>
   {% for e, r in page %}
-  <tr class="{% if r.out_missing %}row-missing{% elif r.status == 'A' %}row-absent{% endif %}">
+  <tr class="{% if r.out_missing %}row-missing{% elif r.status == 'A' %}row-absent{% endif %}{% if r.is_night_shift %} row-night-shift{% endif %}">
     <td class="text-nowrap" data-value="{{ r.date|date:'Y-m-d' }}"><div class="fw-semibold">{{ r.date|date:"d M" }}</div><div class="small text-secondary">{{ r.date|date:"l" }}</div></td>
-    <td data-value="{{ e.name }}"><a class="fw-semibold" href="{% url 'attendance:employee_card' e.pk %}?month={{ r.date|date:'Y-m' }}">{{ e.name }}</a>
+    <td data-value="{{ e.name }}"><a class="fw-semibold" href="{% url 'attendance:employee_card' e.pk %}?month={{ r.date|date:'Y-m' }}">{{ e.name }}</a>{% if r.is_night_shift %} <i class="bi bi-moon-stars-fill" style="color:#f59e0b" title="Night shift"></i>{% endif %}
       <div class="small text-secondary"><span class="mono">#{{ e.device_user_id }}</span>{% if e.department %} · {{ e.department }}{% endif %}</div></td>
     <td class="small text-nowrap" data-value="{{ r.shift_name }}">{{ r.shift_name }}{% if r.shift_auto %} <span class="badge bg-soft-info" title="Detected from the first punch">auto</span>{% endif %}<div class="text-secondary">{{ r.shift_window }}</div></td>
     <td class="text-nowrap" data-value="{% if r.first_in %}{{ r.first_in|date:'Y-m-d H:i' }}{% endif %}">{% if r.first_in %}<span class="mono fw-semibold">{{ r.first_in|hm }}</span>
@@ -116,4 +116,15 @@
 </table></div></div>
 {% include "partials/pagination.html" %}
 {% include "attendance/_email_report_modal.html" %}
+<style>
+.att-table tbody tr.row-night-shift > td {
+  background-color: rgba(37, 99, 235, 0.13);
+}
+.att-table tbody tr.row-night-shift > td:first-child {
+  box-shadow: inset 3px 0 0 #2563eb;
+}
+.att-table tbody tr.row-night-shift:hover > td {
+  background-color: rgba(37, 99, 235, 0.19);
+}
+</style>
 {% endblock %}

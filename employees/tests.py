@@ -614,7 +614,7 @@ class BulkImportAndUpdateTests(TestCase):
         )
         lt = LeaveType.objects.create(name="Sick Leave", code="SL")
 
-        # Punch on sun1 (worked on weekly off -> defaults to full-day OT)
+        # Punch on sun1 (weekly off day with punches is treated as a normal working day)
         tz = timezone.get_current_timezone()
         AttendanceLog.objects.create(
             employee=emp, punch_time=timezone.make_aware(dt.datetime.combine(sun1, dt.time(9, 0)), tz)
@@ -624,8 +624,9 @@ class BulkImportAndUpdateTests(TestCase):
         )
         before = compute_attendance([emp], sun2, sun1, today=today)[emp.pk]
         self.assertEqual(before[sun2].status, "WO")
-        self.assertEqual(before[sun1].off_day, "WO")
-        self.assertEqual(before[sun1].overtime_minutes, 540)
+        self.assertEqual(before[sun1].status, "P")
+        self.assertEqual(before[sun1].off_day, "")
+        self.assertEqual(before[sun1].overtime_minutes, 0)
 
         # Edit sun2 (Weekly Off) -> Leave
         resp = self.client.post(reverse("employees:mark_day", args=[emp.pk]), {
@@ -636,15 +637,6 @@ class BulkImportAndUpdateTests(TestCase):
         })
         self.assertRedirects(resp, reverse("employees:detail", args=[emp.pk]))
         self.assertTrue(LeaveRequest.objects.filter(employee=emp, start_date=sun2, status="approved").exists())
-
-        # Edit sun1 (Worked on Weekly Off) -> Normal working day
-        resp2 = self.client.post(reverse("employees:mark_day", args=[emp.pk]), {
-            "date": sun1.isoformat(),
-            "action": "working_day",
-            "note": "Roster swap",
-        })
-        self.assertRedirects(resp2, reverse("employees:detail", args=[emp.pk]))
-        self.assertTrue(EmployeeWeeklyOff.objects.filter(employee=emp, date=sun1, is_working_day=True).exists())
 
         after = compute_attendance([emp], sun2, sun1, today=today)[emp.pk]
         self.assertEqual(after[sun2].status, "L")
@@ -1255,3 +1247,14 @@ class BulkImportAndUpdateTests(TestCase):
         self.assertTrue(DeviceJob.objects.filter(job_type=DeviceJob.TYPE_REMOVE_USERS).exists())
         self.assertTrue(DeviceJob.objects.filter(job_type=DeviceJob.TYPE_PUSH_EMPLOYEE, employee=temp_emp).exists())
         self.assertTrue(ActivityLog.objects.filter(action="Employee device ID migrated", details__contains="105 -> 505").exists())
+
+    def test_employee_detail_prev_next_by_id_and_fullscreen(self):
+        e2 = Employee.objects.create(device_user_id="2", name="Emp Two")
+        e10 = Employee.objects.create(device_user_id="10", name="Emp Ten")
+        e1 = Employee.objects.create(device_user_id="1", name="Emp One")
+
+        resp = self.client.get(reverse("employees:detail", args=[e2.pk]) + "?month=2026-12")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "monthFullscreenBtn")
+        self.assertContains(resp, f"{reverse('employees:detail', args=[e1.pk])}?month=2026-12")
+        self.assertContains(resp, f"{reverse('employees:detail', args=[e10.pk])}?month=2026-12")

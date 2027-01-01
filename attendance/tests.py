@@ -893,3 +893,21 @@ class ScheduledReportAndFilterTests(TestCase):
         log = AttendanceLog.objects.get(employee=emp, note="Forgot ID card")
         self.client.post(reverse("attendance:delete_punch", args=[log.pk]))
         self.assertTrue(AttendanceLog.objects.filter(pk=log.pk).exists())
+
+    def test_night_shift_filter_and_row_highlight(self):
+        day = timezone.localdate()
+        day_shift = Shift.objects.create(name="General", start_time=dt.time(9, 0), end_time=dt.time(18, 0), weekly_offs="")
+        night_shift = Shift.objects.create(name="Night Shift", start_time=dt.time(21, 0), end_time=dt.time(6, 0), weekly_offs="")
+        e_day = Employee.objects.create(device_user_id="891", name="Day Worker", shift=day_shift, join_date=day)
+        e_night = Employee.objects.create(device_user_id="892", name="Night Worker", shift=night_shift, join_date=day)
+
+        all_resp = self.client.get(reverse("attendance:list"))
+        self.assertEqual(all_resp.status_code, 200)
+        self.assertContains(all_resp, "Night shift")
+        self.assertContains(all_resp, "row-night-shift")
+        self.assertContains(all_resp, "bi-moon-stars-fill")
+
+        night_resp = self.client.get(reverse("attendance:list") + "?status=night_shift")
+        self.assertEqual(night_resp.status_code, 200)
+        self.assertContains(night_resp, e_night.name)
+        self.assertNotContains(night_resp, e_day.name)

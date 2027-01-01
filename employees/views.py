@@ -256,8 +256,18 @@ def employee_detail(request, pk):
     ref_date = employee.join_date or timezone.localdate(employee.created_at)
     days_since_added = max(0, (today - ref_date).days)
 
+    ordered_emps = sorted(
+        Employee.objects.filter(status=employee.status).only("id", "device_user_id", "name"),
+        key=lambda e: (0, int(e.device_user_id), e.pk) if e.device_user_id.isdigit() else (1, e.device_user_id.lower(), e.pk),
+    )
+    emp_idx = next((i for i, e in enumerate(ordered_emps) if e.pk == employee.pk), None)
+    prev_employee = ordered_emps[emp_idx - 1] if emp_idx is not None and emp_idx > 0 else None
+    next_employee = ordered_emps[emp_idx + 1] if emp_idx is not None and emp_idx + 1 < len(ordered_emps) else None
+
     return render(request, "employees/detail.html", {
         "employee": employee,
+        "prev_employee": prev_employee,
+        "next_employee": next_employee,
         "today": today,
         "last_punch": last_punch,
         "days_since_punch": days_since_punch,

@@ -206,7 +206,7 @@ def delete_manual_punch(request, pk):
 ATTENDANCE_STATUSES = [
     ("present", "Present"), ("absent", "Absent"), ("late", "Late"), ("out_missing", "OUT missing"),
     ("in_office", "In office"), ("early", "Early leave"), ("half_day", "Half day"), ("leave", "Leave"),
-    ("off", "Holiday / week off"), ("overtime", "Overtime"), ("short", "Short hours"),
+    ("off", "Holiday / week off"), ("overtime", "Overtime"), ("short", "Short hours"), ("night_shift", "Night shift"),
 ]
 PERIODS = [("today", "Today"), ("yesterday", "Yesterday"), ("this_week", "This week"), ("last_week", "Last week"),
            ("this_month", "This month"), ("last_month", "Last month")]
@@ -218,7 +218,7 @@ def _status_match(rec, status):
         "present": rec.has_punch, "absent": rec.status == "A", "late": rec.is_late, "out_missing": rec.out_missing,
         "in_office": rec.in_progress, "early": rec.is_early, "half_day": rec.status == "HD", "leave": rec.status == "L",
         "off": rec.status in ("H", "WO") or bool(rec.off_day), "overtime": bool(rec.overtime_minutes),
-        "short": rec.short_hours,
+        "short": rec.short_hours, "night_shift": rec.is_night_shift,
     }.get(status, True)
 
 
