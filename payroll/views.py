@@ -2,7 +2,7 @@ import calendar
 import datetime as dt
 import io
 import zipfile
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.db import transaction
@@ -25,7 +25,7 @@ from .engine import (calculate_payslip_data, generate_payroll_for_run,
 from .forms import (EmployeeLoanForm, EmployeeSalaryForm, ExpenseClaimForm,
                     PayslipAdjustForm, SalaryComponentForm, SalaryStructureForm)
 from .models import (ComponentRule, EmployeeLoan, EmployeeSalary, ExpenseClaim, PayrollRun, Payslip,
-                     SalaryComponent, SalaryRevision, SalaryStructure, SalaryStructureItem)
+                     PayslipAdjustment, SalaryComponent, SalaryRevision, SalaryStructure, SalaryStructureItem)
 from .payslip_pdf import amount_in_words, build_payslip_pdf_bytes, payslip_pdf_response, rounded_rupees
 
 
@@ -65,6 +65,16 @@ def run_list(request):
     })
 
 
+def _payslip_adjustment_summary(p):
+    parts = []
+    for code, ov in (p.component_overrides or {}).items():
+        parts.append(f"{code}: {ov.get('original_amount', '')}->{ov.get('amount', '')}")
+    for cl in (p.custom_lines or []):
+        sign = "-" if cl.get("kind") == "deduction" else "+"
+        parts.append(f"{sign}{cl.get('name', 'Custom')}: {cl.get('amount', '')}")
+    return "; ".join(parts)
+
+
 @staff_required
 def run_detail(request, pk):
     run = get_object_or_404(PayrollRun, pk=pk)
@@ -75,7 +85,7 @@ def run_detail(request, pk):
         headers = [
             "Employee ID", "Name", "Department", "Total Days", "Present", "Paid Leave",
             "Off / Holiday", "LOP Days", "Payable Days", "OT (min)", "OT Pay",
-            "Bonus", "Gross Earnings", "Deductions", "Other Ded.", "Net Pay", "Remarks",
+            "Bonus", "Gross Earnings", "Deductions", "Other Ded.", "Net Pay", "Manual Adjustments", "Remarks",
         ]
         rows = [
             [
@@ -85,14 +95,14 @@ def run_detail(request, pk):
                 float(p.off_days), float(p.lop_days), float(p.payable_days),
                 p.overtime_minutes, float(p.overtime_pay), float(p.bonus),
                 float(p.gross_earnings), float(p.total_deductions), float(p.other_deduction),
-                float(p.net_pay), p.remarks,
+                float(p.net_pay), _payslip_adjustment_summary(p), p.remarks,
             ]
             for p in payslips
         ]
         return xlsx_response(
             f"payroll_{run.month:%Y_%m}", f"Payroll {run.month:%b %Y}", headers, rows,
             title=f"Payroll Register - {run.month:%B %Y} ({run.get_status_display()})",
-            col_widths={2: 24, 3: 18, 17: 26},
+            col_widths={2: 24, 3: 18, 17: 30, 18: 26},
         )
     if export == "bank_xlsx":
         headers = ["Employee ID", "Account Holder", "Bank Name", "Account Number", "IFSC / Routing", "Net Pay"]
@@ -456,9 +466,106 @@ def payslip_adjust(request, pk):
     if not payslip.run.is_editable:
         messages.error(request, "Cannot adjust a locked or paid payslip.")
         return redirect("payroll:run_detail", pk=payslip.run_id)
+    top_level_codes = {"BONUS", "ARREARS", "OT", "OTHER_DED", "LSALARY"}
+    editable_items = [
+        it for it in (payslip.line_items or [])
+        if it.get("code") and it.get("code") not in top_level_codes and not it.get("is_custom")
+    ]
+    custom_lines = list(payslip.custom_lines or [])
     form = PayslipAdjustForm(request.POST or None, instance=payslip)
     if request.method == "POST" and form.is_valid():
         updated = form.save(commit=False)
+        overrides = dict(payslip.component_overrides or {})
+        pending_logs = []
+        for item in editable_items:
+            code = item["code"]
+            cur_amt = Decimal(str(item.get("amount", "0.00"))).quantize(Decimal("0.01"))
+            orig_amt = Decimal(str(item.get("original_amount", cur_amt))).quantize(Decimal("0.01"))
+            note = request.POST.get(f"comp_note_{code}", "").strip()[:200]
+            if request.POST.get(f"comp_reset_{code}") == "1" and code in overrides:
+                overrides.pop(code, None)
+                pending_logs.append(PayslipAdjustment(
+                    payslip=payslip, component_code=code, component_name=item.get("name", code),
+                    kind=item.get("kind", ""), action=PayslipAdjustment.ACTION_RESET,
+                    previous_amount=cur_amt, new_amount=orig_amt, note=note, edited_by=request.user,
+                ))
+                continue
+            raw_amt = request.POST.get(f"comp_amt_{code}")
+            if raw_amt is None or raw_amt.strip() == "":
+                continue
+            try:
+                new_amt = Decimal(raw_amt.strip()).quantize(Decimal("0.01"))
+            except InvalidOperation:
+                messages.error(request, f"Invalid amount for {item.get('name', code)}.")
+                return redirect("payroll:payslip_adjust", pk=payslip.pk)
+            if new_amt < 0:
+                messages.error(request, f"Amount for {item.get('name', code)} cannot be negative.")
+                return redirect("payroll:payslip_adjust", pk=payslip.pk)
+            existing_ov = overrides.get(code)
+            if new_amt != cur_amt or (existing_ov and note != existing_ov.get("note", "")):
+                overrides[code] = {
+                    "amount": str(new_amt),
+                    "original_amount": str(orig_amt),
+                    "name": item.get("name", code),
+                    "kind": item.get("kind", ""),
+                    "edited_by": request.user.get_username(),
+                    "edited_at": timezone.localtime().isoformat(timespec="minutes"),
+                    "note": note,
+                }
+                pending_logs.append(PayslipAdjustment(
+                    payslip=payslip, component_code=code, component_name=item.get("name", code),
+                    kind=item.get("kind", ""), action=PayslipAdjustment.ACTION_OVERRIDE,
+                    previous_amount=cur_amt, new_amount=new_amt, note=note, edited_by=request.user,
+                ))
+
+        # Remove any checked custom one-off lines
+        kept_custom = []
+        for idx, cl in enumerate(custom_lines):
+            cid = cl.get("id") or str(idx)
+            if request.POST.get(f"remove_custom_{cid}") == "1":
+                amt = Decimal(str(cl.get("amount", "0.00"))).quantize(Decimal("0.01"))
+                pending_logs.append(PayslipAdjustment(
+                    payslip=payslip, component_code=cl.get("code", "CUSTOM"),
+                    component_name=cl.get("name", "Custom"), kind=cl.get("kind", ""),
+                    action=PayslipAdjustment.ACTION_CUSTOM_REMOVE,
+                    previous_amount=amt, new_amount=Decimal("0.00"),
+                    note=cl.get("note", ""), edited_by=request.user,
+                ))
+            else:
+                kept_custom.append(cl)
+
+        # Add a new custom one-off line if provided
+        c_name = request.POST.get("custom_name", "").strip()[:80]
+        c_kind = request.POST.get("custom_kind", "earning").strip()
+        c_raw_amt = request.POST.get("custom_amount", "").strip()
+        c_note = request.POST.get("custom_note", "").strip()[:200]
+        if c_name and c_raw_amt:
+            try:
+                c_amt = Decimal(c_raw_amt).quantize(Decimal("0.01"))
+            except InvalidOperation:
+                messages.error(request, f"Invalid amount for custom line '{c_name}'.")
+                return redirect("payroll:payslip_adjust", pk=payslip.pk)
+            if c_amt <= 0:
+                messages.error(request, "Custom line amount must be greater than 0.")
+                return redirect("payroll:payslip_adjust", pk=payslip.pk)
+            if c_kind not in (SalaryComponent.KIND_EARNING, SalaryComponent.KIND_DEDUCTION):
+                c_kind = SalaryComponent.KIND_EARNING
+            next_num = len(kept_custom) + 1
+            cid = f"{int(timezone.now().timestamp())}_{next_num}"
+            code = f"CUSTOM_{next_num}"
+            kept_custom.append({
+                "id": cid, "code": code, "name": c_name, "kind": c_kind,
+                "amount": str(c_amt), "added_by": request.user.get_username(), "note": c_note,
+            })
+            pending_logs.append(PayslipAdjustment(
+                payslip=payslip, component_code=code, component_name=c_name,
+                kind=c_kind, action=PayslipAdjustment.ACTION_CUSTOM_ADD,
+                previous_amount=Decimal("0.00"), new_amount=c_amt,
+                note=c_note, edited_by=request.user,
+            ))
+
+        updated.component_overrides = overrides
+        updated.custom_lines = kept_custom
         assignment = getattr(payslip.employee, "salary_profile", None)
         if assignment:
             first = payslip.run.month.replace(day=1)
@@ -472,14 +579,28 @@ def payslip_adjust(request, pk):
                 arrears=updated.arrears, run_month=first,
                 overtime_pay_override=updated.overtime_pay_override,
                 leave_encashed_days=updated.leave_encashed_days,
+                component_overrides=overrides,
+                custom_lines=kept_custom,
             )
             for k, v in data.items():
                 setattr(updated, k, v)
         updated.save()
-        ActivityLog.log(request, "Payslip adjusted", payslip.employee, f"{payslip.run.month:%b %Y}")
+        if pending_logs:
+            PayslipAdjustment.objects.bulk_create(pending_logs)
+        detail = f"{payslip.run.month:%b %Y}"
+        if pending_logs:
+            detail += " (" + ", ".join(f"{l.component_code}: {l.previous_amount}->{l.new_amount}" for l in pending_logs) + ")"
+        ActivityLog.log(request, "Payslip adjusted", payslip.employee, detail)
         messages.success(request, f"Updated payslip for {payslip.employee.name}.")
         return redirect("payroll:run_detail", pk=payslip.run_id)
-    return render(request, "payroll/payslip_adjust.html", {"payslip": payslip, "form": form})
+    adjustment_logs = payslip.adjustment_logs.select_related("edited_by").all()
+    return render(request, "payroll/payslip_adjust.html", {
+        "payslip": payslip,
+        "form": form,
+        "editable_items": editable_items,
+        "custom_lines": custom_lines,
+        "adjustment_logs": adjustment_logs,
+    })
 
 
 @staff_required

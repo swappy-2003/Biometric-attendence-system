@@ -189,6 +189,8 @@ class Payslip(models.Model):
     net_pay = models.DecimalField(max_digits=12, decimal_places=2, default=0)
 
     line_items = models.JSONField(default=list)
+    component_overrides = models.JSONField(default=dict, blank=True)
+    custom_lines = models.JSONField(default=list, blank=True)
     remarks = models.CharField(max_length=250, blank=True)
     is_on_hold = models.BooleanField(
         "Hold salary", default=False,
@@ -202,6 +204,40 @@ class Payslip(models.Model):
 
     def __str__(self):
         return f"{self.employee.name} - {self.run.month:%b %Y}"
+
+
+class PayslipAdjustment(models.Model):
+    """Audit trail for manual per-component overrides and resets on a payslip."""
+
+    ACTION_OVERRIDE = "override"
+    ACTION_RESET = "reset"
+    ACTION_CUSTOM_ADD = "custom_add"
+    ACTION_CUSTOM_REMOVE = "custom_remove"
+    ACTION_CHOICES = [
+        (ACTION_OVERRIDE, "Adjusted"),
+        (ACTION_RESET, "Reset to auto"),
+        (ACTION_CUSTOM_ADD, "Added custom line"),
+        (ACTION_CUSTOM_REMOVE, "Removed custom line"),
+    ]
+
+    payslip = models.ForeignKey(Payslip, on_delete=models.CASCADE, related_name="adjustment_logs")
+    component_code = models.CharField(max_length=30)
+    component_name = models.CharField(max_length=80)
+    kind = models.CharField(max_length=15)
+    action = models.CharField(max_length=15, choices=ACTION_CHOICES, default=ACTION_OVERRIDE)
+    previous_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    new_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    note = models.CharField(max_length=200, blank=True)
+    edited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    edited_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-edited_at", "-id"]
+
+    def __str__(self):
+        return f"{self.payslip} · {self.component_code}: {self.previous_amount} -> {self.new_amount}"
 
 
 class EmployeeLoan(models.Model):

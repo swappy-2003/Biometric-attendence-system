@@ -583,3 +583,71 @@ document.querySelectorAll("[data-back-btn]").forEach(function (btn) {
     if (shouldEnhance(sel)) enhanceSelect(sel);
   });
 })();
+
+(function () {
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+  function reorder(container, orderedRows) {
+    const move = Object.hasOwn(Element.prototype, "moveBefore")
+      ? (node) => container.moveBefore(node, null)
+      : (node) => container.append(node);
+    for (const row of orderedRows) move(row);
+  }
+
+  function initSortableTable(table) {
+    const tbody = table.tBodies[0];
+    if (!tbody || !table.tHead || !table.tHead.rows[0]) return;
+    const status = table.closest(".card, .table-responsive")?.parentElement?.querySelector("[data-sort-status]") ||
+      document.getElementById(table.id + "SortStatus") ||
+      document.getElementById("employeesSortStatus");
+
+    function reorderWithTransition(orderedRows) {
+      const update = () => reorder(tbody, orderedRows);
+      if (orderedRows.length > 200) return update();
+      if (table.startViewTransition) {
+        table.startViewTransition(update);
+      } else if (document.startViewTransition) {
+        document.startViewTransition(update);
+      } else {
+        update();
+      }
+    }
+
+    function sortBy(button) {
+      const rows = [...tbody.rows];
+      if (rows.length === 0 || (rows.length === 1 && rows[0].cells.length === 1)) return;
+      const th = button.closest("th");
+      const direction = th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending";
+      for (const header of table.tHead.rows[0].cells) header.removeAttribute("aria-sort");
+      th.setAttribute("aria-sort", direction);
+
+      const index = th.cellIndex;
+      const isNumber = th.dataset.type === "number";
+      const factor = direction === "ascending" ? 1 : -1;
+      const keyed = rows.map((row) => {
+        const cell = row.cells[index];
+        const raw = cell ? (cell.dataset.value ?? cell.textContent.trim()) : "";
+        return { row, val: isNumber ? (Number(raw) || 0) : raw };
+      });
+      keyed.sort((a, b) =>
+        factor * (isNumber ? a.val - b.val : collator.compare(a.val, b.val))
+      );
+      reorderWithTransition(keyed.map((item) => item.row));
+      if (status) {
+        const label = button.textContent.trim() || button.getAttribute("aria-label") || "column";
+        status.textContent = `Sorted by ${label}, ${direction}, ${keyed.length} rows`;
+      }
+    }
+
+    table.addEventListener("command", (event) => {
+      if (event.command === "--sort" && event.source) sortBy(event.source);
+    });
+    if (!("commandForElement" in HTMLButtonElement.prototype)) {
+      for (const button of table.tHead.querySelectorAll('button[command="--sort"]')) {
+        button.addEventListener("click", () => sortBy(button));
+      }
+    }
+  }
+
+  document.querySelectorAll("table.table-sortable").forEach(initSortableTable);
+})();

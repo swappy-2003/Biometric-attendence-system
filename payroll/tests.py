@@ -838,3 +838,106 @@ class PayrollEngineAndViewsTests(TestCase):
         d_fem = calculate_payslip_data(self.emp.salary_profile, recs, 30)
         by_fem = {x["code"]: Decimal(x["amount"]) for x in d_fem["line_items"]}
         self.assertEqual(by_fem["PT"], Decimal("0.00"))
+
+    def test_payslip_single_component_override_audit_and_reset(self):
+        from .engine import generate_payroll_for_run
+        from .models import PayslipAdjustment
+
+        self.client.post(reverse("payroll:run_list"), {"month": "2026-06"})
+        run = PayrollRun.objects.get(month=dt.date(2026, 6, 1))
+        ps = Payslip.objects.get(run=run, employee=self.emp)
+
+        orig_items = {it["code"]: Decimal(it["amount"]) for it in ps.line_items}
+        orig_pf = orig_items["PF"]
+        orig_net = ps.net_pay
+
+        # Adjust only PF deduction to 500.00 with a reason
+        post_data = {
+            "bonus": str(ps.bonus),
+            "arrears": str(ps.arrears),
+            "other_deduction": str(ps.other_deduction),
+            "overtime_pay_override": "",
+            "leave_encashed_days": str(ps.leave_encashed_days),
+            "remarks": ps.remarks,
+            "hold_reason": ps.hold_reason,
+            "comp_amt_PF": "500.00",
+            "comp_note_PF": "Manual PF cap",
+        }
+        resp = self.client.post(reverse("payroll:payslip_adjust", args=[ps.pk]), post_data)
+        self.assertRedirects(resp, reverse("payroll:run_detail", args=[run.pk]))
+
+        ps.refresh_from_db()
+        new_items = {it["code"]: it for it in ps.line_items}
+        self.assertEqual(Decimal(new_items["PF"]["amount"]), Decimal("500.00"))
+        self.assertTrue(new_items["PF"]["is_overridden"])
+        self.assertEqual(Decimal(new_items["PF"]["original_amount"]), orig_pf)
+        self.assertEqual(ps.net_pay, orig_net + (orig_pf - Decimal("500.00")))
+
+        log = PayslipAdjustment.objects.get(payslip=ps, component_code="PF")
+        self.assertEqual(log.action, PayslipAdjustment.ACTION_OVERRIDE)
+        self.assertEqual(log.previous_amount, orig_pf)
+        self.assertEqual(log.new_amount, Decimal("500.00"))
+        self.assertEqual(log.note, "Manual PF cap")
+        self.assertEqual(log.edited_by, self.admin)
+
+        # Re-generating draft payroll preserves the override
+        generate_payroll_for_run(run)
+        ps.refresh_from_db()
+        self.assertEqual(Decimal(dict((x["code"], x["amount"]) for x in ps.line_items)["PF"]), Decimal("500.00"))
+
+        # Reset PF back to auto-calculated
+        resp2 = self.client.post(reverse("payroll:payslip_adjust", args=[ps.pk]), {
+            "bonus": str(ps.bonus),
+            "arrears": str(ps.arrears),
+            "other_deduction": str(ps.other_deduction),
+            "overtime_pay_override": "",
+            "leave_encashed_days": str(ps.leave_encashed_days),
+            "remarks": ps.remarks,
+            "hold_reason": ps.hold_reason,
+            "comp_reset_PF": "1",
+            "comp_note_PF": "Reverted to formula",
+        })
+        self.assertRedirects(resp2, reverse("payroll:run_detail", args=[run.pk]))
+        ps.refresh_from_db()
+        self.assertEqual(ps.component_overrides, {})
+        self.assertEqual(ps.net_pay, orig_net)
+        self.assertEqual(PayslipAdjustment.objects.filter(payslip=ps, action=PayslipAdjustment.ACTION_RESET).count(), 1)
+
+        # Add custom one-off earning and verify Edited badge + Excel export + removal
+        resp3 = self.client.post(reverse("payroll:payslip_adjust", args=[ps.pk]), {
+            "bonus": str(ps.bonus),
+            "arrears": str(ps.arrears),
+            "other_deduction": str(ps.other_deduction),
+            "overtime_pay_override": "",
+            "leave_encashed_days": str(ps.leave_encashed_days),
+            "remarks": ps.remarks,
+            "hold_reason": ps.hold_reason,
+            "custom_name": "Spot Award",
+            "custom_kind": "earning",
+            "custom_amount": "750.00",
+            "custom_note": "On-time delivery",
+        })
+        self.assertRedirects(resp3, reverse("payroll:run_detail", args=[run.pk]))
+        ps.refresh_from_db()
+        self.assertEqual(len(ps.custom_lines), 1)
+        self.assertEqual(ps.net_pay, orig_net + Decimal("750.00"))
+
+        run_page = self.client.get(reverse("payroll:run_detail", args=[run.pk]))
+        self.assertContains(run_page, "Edited")
+        xlsx_resp = self.client.get(reverse("payroll:run_detail", args=[run.pk]) + "?export=xlsx")
+        self.assertEqual(xlsx_resp.status_code, 200)
+
+        cid = ps.custom_lines[0]["id"]
+        self.client.post(reverse("payroll:payslip_adjust", args=[ps.pk]), {
+            "bonus": str(ps.bonus),
+            "arrears": str(ps.arrears),
+            "other_deduction": str(ps.other_deduction),
+            "overtime_pay_override": "",
+            "leave_encashed_days": str(ps.leave_encashed_days),
+            "remarks": ps.remarks,
+            "hold_reason": ps.hold_reason,
+            f"remove_custom_{cid}": "1",
+        })
+        ps.refresh_from_db()
+        self.assertEqual(ps.custom_lines, [])
+        self.assertEqual(ps.net_pay, orig_net)

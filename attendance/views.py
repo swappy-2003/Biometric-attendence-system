@@ -879,11 +879,15 @@ def shift_roster(request):
         employees = employees.filter(department_id=int(dept_id))
 
     employees = list(employees.order_by("name"))
-    wo_set = set(
-        EmployeeWeeklyOff.objects.filter(
-            employee__in=employees, date__range=(days[0], days[-1])
-        ).values_list("employee_id", "date")
-    )
+    wo_set = set()
+    work_set = set()
+    for emp_id, d, is_work in EmployeeWeeklyOff.objects.filter(
+        employee__in=employees, date__range=(days[0], days[-1])
+    ).values_list("employee_id", "date", "is_working_day"):
+        if is_work:
+            work_set.add((emp_id, d))
+        else:
+            wo_set.add((emp_id, d))
     default_shift = SystemSetting.get().default_shift
     roster_rows = []
     for e in employees:
@@ -892,7 +896,8 @@ def shift_roster(request):
         cells = []
         for d in days:
             is_adhoc_wo = (e.pk, d) in wo_set
-            is_shift_wo = d.weekday() in shift_wos
+            is_work_override = (e.pk, d) in work_set
+            is_shift_wo = d.weekday() in shift_wos and not is_work_override
             cells.append({
                 "date": d,
                 "is_adhoc_wo": is_adhoc_wo,

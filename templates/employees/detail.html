@@ -201,16 +201,17 @@
             {% else %}
               <span class="st st-{{ r.status }} {% if r.is_late %}st-late{% endif %}">{{ r.code|default:"–" }}</span>
               <span class="small text-secondary">{{ r.label }}</span>
-              {% if r.status == "A" %}
+              {% if r.status == "A" or r.status == "WO" or r.off_day == "WO" %}
                 <button type="button"
                         class="btn btn-sm btn-link text-primary p-0 ms-1 align-baseline mark-day-btn"
                         data-bs-toggle="modal"
                         data-bs-target="#markDayModal"
                         data-date="{{ r.date|date:'Y-m-d' }}"
                         data-date-label="{{ r.date|date:'D d M Y' }}"
-                        title="Mark as Leave or Weekly Off"
-                        aria-label="Mark {{ r.date|date:'D d M Y' }} as Leave or Weekly Off">
-                  <i class="bi bi-plus-circle"></i>
+                        data-current="{% if r.off_day == 'WO' %}P_WO{% else %}{{ r.status }}{% endif %}"
+                        title="Edit day status"
+                        aria-label="Edit {{ r.date|date:'D d M Y' }} status">
+                  <i class="bi bi-{% if r.status == 'A' %}plus-circle{% else %}pencil-square{% endif %}"></i>
                 </button>
               {% endif %}
             {% endif %}

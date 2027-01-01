@@ -598,6 +598,61 @@ class BulkImportAndUpdateTests(TestCase):
         page_wo = self.client.get(reverse("employees:detail", args=[target_emp.pk]))
         self.assertContains(page_wo, "Weekly off")
 
+    def test_edit_weekly_off_to_leave_and_working_day(self):
+        from attendance.engine import compute_attendance
+        from attendance.models import AttendanceLog, EmployeeWeeklyOff, LeaveRequest, LeaveType, Shift
+
+        # Shift with Sunday (weekday 6) as regular weekly off
+        shift = Shift.objects.create(name="General", start_time=dt.time(9), end_time=dt.time(18), weekly_offs="6")
+        today = timezone.localdate()
+        # Find two Sundays in the past/current range (so they aren't future dates)
+        days_since_sun = (today.weekday() - 6) % 7
+        sun1 = today - dt.timedelta(days=days_since_sun)
+        sun2 = sun1 - dt.timedelta(days=7)
+        emp = Employee.objects.create(
+            device_user_id="603", name="Kiran", shift=shift, join_date=sun2 - dt.timedelta(days=5)
+        )
+        lt = LeaveType.objects.create(name="Sick Leave", code="SL")
+
+        # Punch on sun1 (worked on weekly off -> defaults to full-day OT)
+        tz = timezone.get_current_timezone()
+        AttendanceLog.objects.create(
+            employee=emp, punch_time=timezone.make_aware(dt.datetime.combine(sun1, dt.time(9, 0)), tz)
+        )
+        AttendanceLog.objects.create(
+            employee=emp, punch_time=timezone.make_aware(dt.datetime.combine(sun1, dt.time(18, 0)), tz)
+        )
+        before = compute_attendance([emp], sun2, sun1, today=today)[emp.pk]
+        self.assertEqual(before[sun2].status, "WO")
+        self.assertEqual(before[sun1].off_day, "WO")
+        self.assertEqual(before[sun1].overtime_minutes, 540)
+
+        # Edit sun2 (Weekly Off) -> Leave
+        resp = self.client.post(reverse("employees:mark_day", args=[emp.pk]), {
+            "date": sun2.isoformat(),
+            "action": "leave",
+            "leave_type": lt.pk,
+            "reason": "Shifted weekly off",
+        })
+        self.assertRedirects(resp, reverse("employees:detail", args=[emp.pk]))
+        self.assertTrue(LeaveRequest.objects.filter(employee=emp, start_date=sun2, status="approved").exists())
+
+        # Edit sun1 (Worked on Weekly Off) -> Normal working day
+        resp2 = self.client.post(reverse("employees:mark_day", args=[emp.pk]), {
+            "date": sun1.isoformat(),
+            "action": "working_day",
+            "note": "Roster swap",
+        })
+        self.assertRedirects(resp2, reverse("employees:detail", args=[emp.pk]))
+        self.assertTrue(EmployeeWeeklyOff.objects.filter(employee=emp, date=sun1, is_working_day=True).exists())
+
+        after = compute_attendance([emp], sun2, sun1, today=today)[emp.pk]
+        self.assertEqual(after[sun2].status, "L")
+        self.assertEqual(after[sun2].code, "SL")
+        self.assertEqual(after[sun1].status, "P")
+        self.assertEqual(after[sun1].off_day, "")
+        self.assertEqual(after[sun1].overtime_minutes, 0)
+
     def test_employee_photo_upload_display_and_clear(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
 

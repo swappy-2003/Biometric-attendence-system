@@ -6,7 +6,7 @@
   <title>{% block title %}Attendance{% endblock %} · {{ company_name|default:"Biometric Attendance" }}</title>
   <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
   <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=2">
   {% if theme %}
   <style>:root{--brand:{{ theme.brand }};--brand-dark:{{ theme.brand_dark }};--brand-darker:{{ theme.brand_darker }};--brand-soft:{{ theme.brand_soft }};--sidebar-bg:{{ theme.sidebar_bg }};--bs-primary:{{ theme.brand }};--bs-primary-rgb:{{ theme.brand_rgb }};--bs-link-color:{{ theme.brand_dark }};--bs-link-hover-color:{{ theme.brand_darker }};}</style>
   {% endif %}
@@ -270,7 +270,7 @@
 </div>
 {% endif %}
 <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
-<script src="{% static 'js/app.js' %}"></script>
+<script src="{% static 'js/app.js' %}?v=2"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

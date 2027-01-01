@@ -62,29 +62,44 @@
 </div>
 
 {% with top=1 %}{% include "partials/pagination.html" %}{% endwith %}
-<div class="card"><div class="table-responsive">
-<table class="table table-hover align-middle mb-0 att-table">
-  <thead><tr><th>Date</th><th>Employee</th><th>Shift</th><th>IN</th><th>OUT</th><th>Worked</th><th>Late</th><th>Early</th><th>OT</th><th>Status</th><th></th></tr></thead>
+<div class="card">
+<p id="attendanceTableSortStatus" data-sort-status role="status" class="visually-hidden"></p>
+<div class="table-responsive" role="region" aria-labelledby="attendanceTableCaption" tabindex="0">
+<table class="table table-hover align-middle mb-0 att-table table-sortable" id="attendanceTable">
+  <caption id="attendanceTableCaption" class="visually-hidden">Attendance records</caption>
+  <thead><tr>
+    <th scope="col"><button type="button" commandfor="attendanceTable" command="--sort" aria-description="Sortable"><span>Date</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col"><button type="button" commandfor="attendanceTable" command="--sort" aria-description="Sortable"><span>Employee</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col"><button type="button" commandfor="attendanceTable" command="--sort" aria-description="Sortable"><span>Shift</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col"><button type="button" commandfor="attendanceTable" command="--sort" aria-description="Sortable"><span>IN</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col"><button type="button" commandfor="attendanceTable" command="--sort" aria-description="Sortable"><span>OUT</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col" data-type="number"><button type="button" commandfor="attendanceTable" command="--sort" aria-description="Sortable"><span>Worked</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col" data-type="number"><button type="button" commandfor="attendanceTable" command="--sort" aria-description="Sortable"><span>Late</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col" data-type="number"><button type="button" commandfor="attendanceTable" command="--sort" aria-description="Sortable"><span>Early</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col" data-type="number"><button type="button" commandfor="attendanceTable" command="--sort" aria-description="Sortable"><span>OT</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col"><button type="button" commandfor="attendanceTable" command="--sort" aria-description="Sortable"><span>Status</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col"></th>
+  </tr></thead>
   <tbody>
   {% for e, r in page %}
   <tr class="{% if r.out_missing %}row-missing{% elif r.status == 'A' %}row-absent{% endif %}">
-    <td class="text-nowrap"><div class="fw-semibold">{{ r.date|date:"d M" }}</div><div class="small text-secondary">{{ r.date|date:"l" }}</div></td>
-    <td><a class="fw-semibold" href="{% url 'attendance:employee_card' e.pk %}?month={{ r.date|date:'Y-m' }}">{{ e.name }}</a>
+    <td class="text-nowrap" data-value="{{ r.date|date:'Y-m-d' }}"><div class="fw-semibold">{{ r.date|date:"d M" }}</div><div class="small text-secondary">{{ r.date|date:"l" }}</div></td>
+    <td data-value="{{ e.name }}"><a class="fw-semibold" href="{% url 'attendance:employee_card' e.pk %}?month={{ r.date|date:'Y-m' }}">{{ e.name }}</a>
       <div class="small text-secondary"><span class="mono">#{{ e.device_user_id }}</span>{% if e.department %} · {{ e.department }}{% endif %}</div></td>
-    <td class="small text-nowrap">{{ r.shift_name }}{% if r.shift_auto %} <span class="badge bg-soft-info" title="Detected from the first punch">auto</span>{% endif %}<div class="text-secondary">{{ r.shift_window }}</div></td>
-    <td class="text-nowrap">{% if r.first_in %}<span class="mono fw-semibold">{{ r.first_in|hm }}</span>
+    <td class="small text-nowrap" data-value="{{ r.shift_name }}">{{ r.shift_name }}{% if r.shift_auto %} <span class="badge bg-soft-info" title="Detected from the first punch">auto</span>{% endif %}<div class="text-secondary">{{ r.shift_window }}</div></td>
+    <td class="text-nowrap" data-value="{% if r.first_in %}{{ r.first_in|date:'Y-m-d H:i' }}{% endif %}">{% if r.first_in %}<span class="mono fw-semibold">{{ r.first_in|hm }}</span>
         {% if r.is_late %}<span class="badge bg-soft-warning ms-1">Late {{ r.late_minutes|minutes }}</span>{% endif %}
       {% else %}<span class="text-secondary">—</span>{% endif %}</td>
-    <td class="text-nowrap">
+    <td class="text-nowrap" data-value="{% if r.last_out %}{{ r.last_out|date:'Y-m-d H:i' }}{% endif %}">
       {% if r.last_out %}<span class="mono fw-semibold">{{ r.last_out|hm }}</span>
       {% elif r.out_missing %}<span class="badge text-bg-danger">OUT missing</span><div class="small text-danger">shift ends {{ r.expected_out|hm }}</div>
       {% elif r.in_progress %}<span class="badge bg-soft-success"><span class="dot dot-online me-1"></span>In office</span><div class="small text-secondary">till {{ r.expected_out|hm }}</div>
       {% else %}<span class="text-secondary">—</span>{% endif %}</td>
-    <td>{{ r.worked|default:"—" }}{% if r.short_hours %}<div class="small text-warning-emphasis">short</div>{% endif %}</td>
-    <td class="text-warning-emphasis">{% if r.is_late %}{{ r.late_minutes|minutes }}{% endif %}</td>
-    <td class="text-warning-emphasis">{% if r.is_early %}{{ r.early_minutes|minutes }}{% endif %}</td>
-    <td>{{ r.overtime }}</td>
-    <td><span class="badge bg-soft-{{ r.css }}">{{ r.label }}</span>
+    <td data-value="{{ r.worked_minutes|default:0 }}">{{ r.worked|default:"—" }}{% if r.short_hours %}<div class="small text-warning-emphasis">short</div>{% endif %}</td>
+    <td class="text-warning-emphasis" data-value="{% if r.is_late %}{{ r.late_minutes }}{% else %}0{% endif %}">{% if r.is_late %}{{ r.late_minutes|minutes }}{% endif %}</td>
+    <td class="text-warning-emphasis" data-value="{% if r.is_early %}{{ r.early_minutes }}{% else %}0{% endif %}">{% if r.is_early %}{{ r.early_minutes|minutes }}{% endif %}</td>
+    <td data-value="{{ r.overtime_minutes|default:0 }}">{{ r.overtime }}</td>
+    <td data-value="{{ r.label }}"><span class="badge bg-soft-{{ r.css }}">{{ r.label }}</span>
       {% if r.holiday_name %}<div class="small text-secondary">{{ r.holiday_name }}</div>{% endif %}
       {% if r.status == 'HD' %}<div class="small text-secondary">{{ r.note }}</div>{% endif %}</td>
     <td class="text-end text-nowrap">

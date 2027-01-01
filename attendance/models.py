@@ -247,10 +247,14 @@ class RegularizationRequest(ReviewMixin):
 
 
 class EmployeeWeeklyOff(models.Model):
-    """Ad-hoc weekly off override for a specific employee on a specific date."""
+    """Ad-hoc weekly off or working-day override for a specific employee on a specific date."""
 
     employee = models.ForeignKey("employees.Employee", on_delete=models.CASCADE, related_name="weekly_off_overrides")
     date = models.DateField(db_index=True)
+    is_working_day = models.BooleanField(
+        default=False,
+        help_text="When checked, treats a regular shift weekly off on this date as a normal working day.",
+    )
     note = models.CharField(max_length=200, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"

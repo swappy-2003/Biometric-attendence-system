@@ -1,17 +1,122 @@
 {% extends "base.html" %}
+{% load humanize %}
 {% block title %}Adjust payslip · {{ payslip.employee.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div><h1 class="page-title">Adjust payslip · {{ payslip.employee.name }}</h1>
-    <div class="text-secondary">{{ payslip.run.month|date:"F Y" }} · Payable {{ payslip.payable_days }} / {{ payslip.total_days }} days · Detected OT {{ payslip.overtime_minutes }} min</div></div>
+    <div class="text-secondary">{{ payslip.run.month|date:"F Y" }} · Payable {{ payslip.payable_days }} / {{ payslip.total_days }} days · Detected OT {{ payslip.overtime_minutes }} min · Net {{ payslip.net_pay|floatformat:2|intcomma }}</div></div>
   <div class="actions"><a class="btn btn-light" href="{% url 'payroll:run_detail' payslip.run_id %}">Back to payroll</a></div>
 </div>
-<div class="card" style="max-width:560px">
-  <div class="card-body">
-    <form method="post">{% csrf_token %}
-      {% include "partials/form_fields.html" %}
-      <button class="btn btn-primary mt-2"><i class="bi bi-check-lg me-1"></i>Save &amp; recalculate</button>
-    </form>
+<form method="post">{% csrf_token %}
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header">Summary &amp; extras</div>
+      <div class="card-body">
+        {% include "partials/form_fields.html" %}
+        <button class="btn btn-primary mt-2"><i class="bi bi-check-lg me-1"></i>Save &amp; recalculate</button>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card mb-3">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Individual component adjustments</span>
+        <span class="small text-secondary">Edits are tracked with user &amp; original amount</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead><tr><th>Component</th><th>Type</th><th style="width:140px">Amount</th><th>Reason / note</th><th class="text-end">Reset</th></tr></thead>
+          <tbody>
+          {% for item in editable_items %}
+            <tr>
+              <td>
+                <div class="fw-semibold">{{ item.name }}</div>
+                <div class="small text-secondary mono">{{ item.code }}{% if item.is_overridden %} · <span class="badge bg-soft-warning">Edited by {{ item.edited_by|default:"staff" }}</span> (auto: {{ item.original_amount }}){% endif %}</div>
+              </td>
+              <td><span class="badge {% if item.kind == 'deduction' %}bg-soft-danger{% else %}bg-soft-success{% endif %}">{{ item.kind|title }}</span></td>
+              <td><input type="number" step="0.01" min="0" class="form-control form-control-sm text-end" name="comp_amt_{{ item.code }}" value="{{ item.amount }}"></td>
+              <td><input type="text" class="form-control form-control-sm" name="comp_note_{{ item.code }}" value="{{ item.override_note|default:'' }}" maxlength="200" placeholder="Optional reason"></td>
+              <td class="text-end">
+                {% if item.is_overridden %}
+                  <label class="form-check-label small text-nowrap"><input type="checkbox" class="form-check-input me-1" name="comp_reset_{{ item.code }}" value="1">Auto</label>
+                {% else %}
+                  <span class="text-secondary small">—</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5" class="text-secondary">No component line items on this payslip.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="card-footer text-end">
+        <button class="btn btn-primary btn-sm"><i class="bi bi-check-lg me-1"></i>Save &amp; recalculate</button>
+      </div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Custom one-off earnings &amp; deductions</span>
+        <span class="small text-secondary">Shown as their own named line on the payslip</span>
+      </div>
+      <div class="card-body">
+        {% if custom_lines %}
+        <div class="table-responsive mb-3">
+          <table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Name</th><th>Type</th><th class="text-end">Amount</th><th>Note</th><th class="text-end">Remove</th></tr></thead>
+            <tbody>
+            {% for cl in custom_lines %}
+              <tr>
+                <td class="fw-semibold">{{ cl.name }}{% if cl.added_by %} <span class="small text-secondary fw-normal">by {{ cl.added_by }}</span>{% endif %}</td>
+                <td><span class="badge {% if cl.kind == 'deduction' %}bg-soft-danger{% else %}bg-soft-success{% endif %}">{{ cl.kind|title }}</span></td>
+                <td class="text-end fw-semibold">{{ cl.amount }}</td>
+                <td class="small text-secondary">{{ cl.note|default:"—" }}</td>
+                <td class="text-end"><label class="form-check-label small text-danger"><input type="checkbox" class="form-check-input me-1" name="remove_custom_{{ cl.id|default:forloop.counter0 }}" value="1">Remove</label></td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+        <div class="row g-2 align-items-end">
+          <div class="col-md-4"><label class="form-label small mb-1" for="customName">Line name</label><input type="text" class="form-control form-control-sm" id="customName" name="custom_name" maxlength="80" placeholder="e.g. Spot Award, Uniform"></div>
+          <div class="col-md-3"><label class="form-label small mb-1" for="customKind">Type</label><select class="form-select form-select-sm" id="customKind" name="custom_kind"><option value="earning">Earning (+)</option><option value="deduction">Deduction (-)</option></select></div>
+          <div class="col-md-2"><label class="form-label small mb-1" for="customAmt">Amount</label><input type="number" step="0.01" min="0" class="form-control form-control-sm text-end" id="customAmt" name="custom_amount" placeholder="0.00"></div>
+          <div class="col-md-3"><label class="form-label small mb-1" for="customNote">Note</label><input type="text" class="form-control form-control-sm" id="customNote" name="custom_note" maxlength="200" placeholder="Optional reason"></div>
+        </div>
+      </div>
+      <div class="card-footer text-end">
+        <button class="btn btn-primary btn-sm"><i class="bi bi-check-lg me-1"></i>Save &amp; recalculate</button>
+      </div>
+    </div>
+
+    {% if adjustment_logs %}
+    <div class="card">
+      <div class="card-header"><i class="bi bi-clock-history me-1"></i>Component edit history</div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0 small">
+          <thead><tr><th>When</th><th>By</th><th>Component</th><th>Change</th><th>Note</th></tr></thead>
+          <tbody>
+          {% for log in adjustment_logs %}
+            <tr>
+              <td class="text-nowrap">{{ log.edited_at|date:"d M Y H:i" }}</td>
+              <td>{{ log.edited_by.username|default:"—" }}</td>
+              <td>{{ log.component_name }} <span class="text-secondary mono">({{ log.component_code }})</span></td>
+              <td class="text-nowrap">
+                {% if log.action == 'reset' %}<span class="badge bg-soft-secondary me-1">Reset</span>{% elif log.action == 'custom_add' %}<span class="badge bg-soft-success me-1">Added</span>{% elif log.action == 'custom_remove' %}<span class="badge bg-soft-danger me-1">Removed</span>{% endif %}
+                {{ log.previous_amount|floatformat:2 }} → <strong>{{ log.new_amount|floatformat:2 }}</strong>
+              </td>
+              <td>{{ log.note|default:"—" }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
   </div>
 </div>
+</form>
 {% endblock %}

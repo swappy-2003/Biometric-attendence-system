@@ -344,19 +344,34 @@ def employee_mark_day(request, pk):
             reason=reason, status=LeaveRequest.STATUS_APPROVED,
             reviewed_by=request.user, reviewed_at=timezone.now(), review_note="Added by administrator",
         )
+        # Clear any ad-hoc weekly off on this date so the day cleanly reflects Leave
+        EmployeeWeeklyOff.objects.filter(employee=employee, date=target_date, is_working_day=False).delete()
         ActivityLog.log(request, "Leave added", employee, f"{lt.code} {target_date}")
         messages.success(request, f"Marked {target_date:%d %b %Y} as {lt.name}.")
     elif action == "weekly_off":
         note = request.POST.get("note", "").strip()[:200]
-        _, created = EmployeeWeeklyOff.objects.get_or_create(
+        obj, created = EmployeeWeeklyOff.objects.update_or_create(
             employee=employee, date=target_date,
-            defaults={"note": note, "created_by": request.user},
+            defaults={"is_working_day": False, "note": note, "created_by": request.user},
         )
         if created:
             ActivityLog.log(request, "Weekly off added", employee, str(target_date))
-            messages.success(request, f"Marked {target_date:%d %b %Y} as Weekly off.")
         else:
-            messages.info(request, f"{target_date:%d %b %Y} is already marked as Weekly off.")
+            ActivityLog.log(request, "Weekly off updated", employee, str(target_date))
+        messages.success(request, f"Marked {target_date:%d %b %Y} as Weekly off.")
+    elif action == "working_day":
+        note = request.POST.get("note", "").strip()[:200]
+        eff_shift = employee.shift or SystemSetting.get().default_shift
+        shift_wos = eff_shift.weekly_off_set if eff_shift else set()
+        if target_date.weekday() in shift_wos:
+            EmployeeWeeklyOff.objects.update_or_create(
+                employee=employee, date=target_date,
+                defaults={"is_working_day": True, "note": note, "created_by": request.user},
+            )
+        else:
+            EmployeeWeeklyOff.objects.filter(employee=employee, date=target_date).delete()
+        ActivityLog.log(request, "Marked normal working day", employee, str(target_date))
+        messages.success(request, f"Marked {target_date:%d %b %Y} as a normal working day.")
     else:
         messages.error(request, "Invalid action.")
     return redirect(employee)

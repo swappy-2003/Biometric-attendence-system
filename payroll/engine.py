@@ -226,10 +226,28 @@ def seed_paycalc_preset():
     return created
 
 
+def _apply_component_overrides(items, overrides):
+    if not overrides:
+        return
+    for item in items:
+        ov = overrides.get(item.get("code"))
+        if not ov or "amount" not in ov:
+            continue
+        item["original_amount"] = item["amount"]
+        item["amount"] = str(_q2(Decimal(str(ov["amount"]))))
+        item["is_overridden"] = True
+        if ov.get("edited_by"):
+            item["edited_by"] = ov["edited_by"]
+        if ov.get("edited_at"):
+            item["edited_at"] = ov["edited_at"]
+        if ov.get("note"):
+            item["override_note"] = ov["note"]
+
+
 def calculate_payslip_data(
     assignment, recs, total_days,
     bonus=Decimal("0.00"), other_deduction=Decimal("0.00"), arrears=Decimal("0.00"), run_month=None,
-    overtime_pay_override=None, leave_encashed_days=0,
+    overtime_pay_override=None, leave_encashed_days=0, component_overrides=None, custom_lines=None,
 ):
     """Compute attendance counts, line items, and totals for one employee's month."""
     present_days = Decimal("0.0")
@@ -468,6 +486,20 @@ def calculate_payslip_data(
         if suspension_allowance > 0:
             earnings.append({"code": "SUSP_ALLOW", "name": "Suspension Allowance", "kind": "earning", "amount": str(suspension_allowance)})
 
+    for cl in (custom_lines or []):
+        if cl.get("kind") == SalaryComponent.KIND_EARNING:
+            amt = _q2(Decimal(str(cl.get("amount", "0"))))
+            if amt > 0:
+                earnings.append({
+                    "code": cl.get("code", "CUSTOM"),
+                    "name": cl.get("name", "Custom Earning"),
+                    "kind": SalaryComponent.KIND_EARNING,
+                    "amount": str(amt),
+                    "is_custom": True,
+                    "added_by": cl.get("added_by", ""),
+                    "note": cl.get("note", ""),
+                })
+    _apply_component_overrides(earnings, component_overrides)
     gross_earnings = _q2(sum(Decimal(x["amount"]) for x in earnings))
 
     # Pass 3: deductions (fixed, % of Basic, % of Gross) with optional wage caps & gross thresholds
@@ -526,6 +558,20 @@ def calculate_payslip_data(
             if emi > 0:
                 deductions.append({"code": "LOAN", "name": f"Loan EMI ({loan.title})", "kind": "deduction", "amount": str(emi)})
 
+    for cl in (custom_lines or []):
+        if cl.get("kind") == SalaryComponent.KIND_DEDUCTION:
+            amt = _q2(Decimal(str(cl.get("amount", "0"))))
+            if amt > 0:
+                deductions.append({
+                    "code": cl.get("code", "CUSTOM"),
+                    "name": cl.get("name", "Custom Deduction"),
+                    "kind": SalaryComponent.KIND_DEDUCTION,
+                    "amount": str(amt),
+                    "is_custom": True,
+                    "added_by": cl.get("added_by", ""),
+                    "note": cl.get("note", ""),
+                })
+    _apply_component_overrides(deductions, component_overrides)
     total_deductions = _q2(sum(Decimal(x["amount"]) for x in deductions))
     net_pay = max(Decimal("0.00"), _q2(gross_earnings - total_deductions))
 
@@ -580,11 +626,14 @@ def generate_payroll_for_run(run):
         ot_override = prev.overtime_pay_override if prev else None
         le_days = prev.leave_encashed_days if prev else 0
         remarks = prev.remarks if prev else ""
+        comp_overrides = prev.component_overrides if prev else {}
+        c_lines = prev.custom_lines if prev else []
         recs = [att[a.employee_id][first + dt.timedelta(days=i)] for i in range(total_days)]
         data = calculate_payslip_data(
             a, recs, total_days,
             bonus=bonus, other_deduction=other_ded, arrears=arrears, run_month=first,
             overtime_pay_override=ot_override, leave_encashed_days=le_days,
+            component_overrides=comp_overrides, custom_lines=c_lines,
         )
         data["remarks"] = remarks
         Payslip.objects.update_or_create(run=run, employee=a.employee, defaults=data)

@@ -5,16 +5,18 @@
       <input type="hidden" name="date" id="markDayDate">
       <div class="modal-header">
         <h5 class="modal-title" id="markDayTitle">
-          <i class="bi bi-calendar-check me-1 text-primary"></i>Update absent day – <span id="markDayDateLabel"></span>
+          <i class="bi bi-calendar-check me-1 text-primary"></i><span id="markDayHeading">Update day</span> – <span id="markDayDateLabel"></span>
         </h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <div class="btn-group w-100 mb-3" role="group" aria-label="Update absent day as">
+        <div class="btn-group w-100 mb-3" role="group" aria-label="Update day as">
           <input type="radio" class="btn-check" name="action" id="markActionLeave" value="leave" checked>
-          <label class="btn btn-outline-primary" for="markActionLeave"><i class="bi bi-airplane me-1"></i>Leave</label>
+          <label class="btn btn-outline-primary" for="markActionLeave" id="markActionLeaveLabel"><i class="bi bi-airplane me-1"></i>Leave</label>
           <input type="radio" class="btn-check" name="action" id="markActionWO" value="weekly_off">
-          <label class="btn btn-outline-secondary" for="markActionWO"><i class="bi bi-calendar-week me-1"></i>Weekly off</label>
+          <label class="btn btn-outline-secondary" for="markActionWO" id="markActionWOLabel"><i class="bi bi-calendar-week me-1"></i>Weekly off</label>
+          <input type="radio" class="btn-check" name="action" id="markActionWork" value="working_day">
+          <label class="btn btn-outline-success" for="markActionWork" id="markActionWorkLabel"><i class="bi bi-briefcase me-1"></i>Normal working day</label>
         </div>
 
         <div id="markLeaveFields">
@@ -40,6 +42,16 @@
             <input type="text" class="form-control" name="note" id="markWoNote" maxlength="200" placeholder="Optional note (e.g. Compensatory off)">
           </div>
         </div>
+
+        <div id="markWorkFields" class="d-none">
+          <p class="small text-secondary mb-2" id="markWorkHelp">
+            Treat this date as a normal working day instead of a weekly off (regular shift hours, late/early, and post-shift overtime rules will apply).
+          </p>
+          <div class="mb-0">
+            <label class="form-label fw-semibold" for="markWorkNote">Note</label>
+            <input type="text" class="form-control" name="note" id="markWorkNote" maxlength="200" placeholder="Optional note (e.g. Roster swap)">
+          </div>
+        </div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
@@ -54,27 +66,61 @@ document.addEventListener("DOMContentLoaded", function () {
   if (!modal) return;
   const dateInput = document.getElementById("markDayDate");
   const dateLabel = document.getElementById("markDayDateLabel");
+  const heading = document.getElementById("markDayHeading");
   const rLeave = document.getElementById("markActionLeave");
   const rWo = document.getElementById("markActionWO");
+  const rWork = document.getElementById("markActionWork");
+  const lLeave = document.getElementById("markActionLeaveLabel");
+  const lWo = document.getElementById("markActionWOLabel");
+  const lWork = document.getElementById("markActionWorkLabel");
   const leaveFields = document.getElementById("markLeaveFields");
   const woFields = document.getElementById("markWoFields");
+  const workFields = document.getElementById("markWorkFields");
+  const woNote = document.getElementById("markWoNote");
+  const workNote = document.getElementById("markWorkNote");
   const leaveType = document.getElementById("markLeaveType");
 
   function syncFields() {
-    const isLeave = rLeave.checked;
-    leaveFields.classList.toggle("d-none", !isLeave);
-    woFields.classList.toggle("d-none", isLeave);
-    leaveType.required = isLeave;
+    const mode = rLeave.checked ? "leave" : (rWo.checked ? "wo" : "work");
+    leaveFields.classList.toggle("d-none", mode !== "leave");
+    woFields.classList.toggle("d-none", mode !== "wo");
+    workFields.classList.toggle("d-none", mode !== "work");
+    leaveType.required = mode === "leave";
+    woNote.disabled = mode !== "wo";
+    workNote.disabled = mode !== "work";
   }
   rLeave.addEventListener("change", syncFields);
   rWo.addEventListener("change", syncFields);
+  rWork.addEventListener("change", syncFields);
 
   modal.addEventListener("show.bs.modal", function (e) {
     const btn = e.relatedTarget;
     if (!btn) return;
+    const current = btn.dataset.current || "A";
     dateInput.value = btn.dataset.date || "";
     dateLabel.textContent = btn.dataset.dateLabel || "";
-    rLeave.checked = true;
+
+    const showLeave = current === "A" || current === "WO";
+    const showWo = current === "A";
+    const showWork = current === "WO" || current === "P_WO";
+
+    rLeave.disabled = !showLeave;
+    lLeave.classList.toggle("d-none", !showLeave);
+    rWo.disabled = !showWo;
+    lWo.classList.toggle("d-none", !showWo);
+    rWork.disabled = !showWork;
+    lWork.classList.toggle("d-none", !showWork);
+
+    if (current === "P_WO") {
+      heading.textContent = "Worked on weekly off";
+      rWork.checked = true;
+    } else if (current === "WO") {
+      heading.textContent = "Update weekly off";
+      rLeave.checked = true;
+    } else {
+      heading.textContent = "Update absent day";
+      rLeave.checked = true;
+    }
     syncFields();
   });
 });

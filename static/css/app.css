@@ -100,6 +100,30 @@ body { background: #f4f6f2; color: var(--ink); font-size: .925rem; }
 .table > :not(caption) > * > * { padding: .55rem .7rem; }
 .table thead th { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: #6b7865; background: #fafbf9;
   white-space: nowrap; }
+.table-sortable thead th:has(> button) { padding: 0; }
+.table-sortable thead th > button {
+  -webkit-appearance: none; appearance: none;
+  display: inline-flex; align-items: center; justify-content: flex-start; gap: .35rem;
+  width: 100%; min-height: 24px; padding: .55rem .7rem;
+  border: 0; background: transparent; color: inherit;
+  font: inherit; text-transform: inherit; letter-spacing: inherit; text-align: inherit;
+  cursor: pointer;
+}
+.table-sortable thead th.text-center > button { justify-content: center; }
+.table-sortable thead th.text-end > button { justify-content: flex-end; }
+.table-sortable thead th > button:hover { color: #2b3526; background: #f2f5ef; }
+.table-sortable thead th > button:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.table-sortable .sort-icon { width: 10px; height: 12px; flex-shrink: 0; opacity: .35; }
+.table-sortable th[aria-sort] > button { color: #2b3526; }
+.table-sortable th[aria-sort] .sort-icon { opacity: 1; }
+.table-sortable th[aria-sort="ascending"] .sort-desc,
+.table-sortable th[aria-sort="descending"] .sort-asc { opacity: .22; }
+.table-sortable tbody tr { view-transition-name: match-element; }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) { animation: none; }
+}
 .table-sm > :not(caption) > * > * { padding: .35rem .5rem; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85em; }
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }

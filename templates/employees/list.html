@@ -97,28 +97,39 @@
     <button class="btn btn-sm btn-outline-danger ms-auto" data-no-spin><i class="bi bi-trash me-1"></i>Delete selected…</button>
   </div>
 </div>
-<div class="card"><div class="table-responsive">
-<table class="table table-hover align-middle mb-0">
-  <thead><tr>{% if not is_readonly %}<th style="width:32px"><input class="form-check-input" type="checkbox" id="selectAll" title="Select all on this page"></th>{% endif %}<th>ID</th><th>Name</th><th>Department</th><th>Designation</th><th>Shift</th>
-    <th class="text-center" title="Fingerprints stored in the portal"><i class="bi bi-fingerprint"></i></th>
-    <th class="text-center" title="Devices the employee is registered on">Devices</th><th>Status</th></tr></thead>
+<div class="card">
+<p id="employeesSortStatus" role="status" class="visually-hidden"></p>
+<div class="table-responsive" role="region" aria-labelledby="employeesTableCaption" tabindex="0">
+<table class="table table-hover align-middle mb-0 table-sortable" id="employeesTable">
+  <caption id="employeesTableCaption" class="visually-hidden">Employees</caption>
+  <thead><tr>
+    {% if not is_readonly %}<th scope="col" style="width:32px"><input class="form-check-input" type="checkbox" id="selectAll" title="Select all on this page"></th>{% endif %}
+    <th scope="col"><button type="button" commandfor="employeesTable" command="--sort" aria-description="Sortable"><span>ID</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col" aria-sort="ascending"><button type="button" commandfor="employeesTable" command="--sort" aria-description="Sortable"><span>Name</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col"><button type="button" commandfor="employeesTable" command="--sort" aria-description="Sortable"><span>Department</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col"><button type="button" commandfor="employeesTable" command="--sort" aria-description="Sortable"><span>Designation</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col"><button type="button" commandfor="employeesTable" command="--sort" aria-description="Sortable"><span>Shift</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col" class="text-center" data-type="number" title="Fingerprints stored in the portal"><button type="button" commandfor="employeesTable" command="--sort" aria-description="Sortable" aria-label="Fingerprints"><i class="bi bi-fingerprint" aria-hidden="true"></i><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col" class="text-center" data-type="number" title="Devices the employee is registered on"><button type="button" commandfor="employeesTable" command="--sort" aria-description="Sortable"><span>Devices</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+    <th scope="col"><button type="button" commandfor="employeesTable" command="--sort" aria-description="Sortable"><span>Status</span><svg class="sort-icon" width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true"><path class="sort-asc" d="M5 1 9 5H1z"/><path class="sort-desc" d="M5 11 1 7h8z"/></svg></button></th>
+  </tr></thead>
   <tbody>
   {% for e in page %}
     <tr>
       {% if not is_readonly %}<td><input class="form-check-input row-check" type="checkbox" name="ids" value="{{ e.pk }}"></td>{% endif %}
-      <td class="mono">{{ e.device_user_id }}</td>
-      <td><a class="fw-semibold d-inline-flex align-items-center gap-2 text-decoration-none" href="{{ e.get_absolute_url }}">
+      <td class="mono" data-value="{{ e.device_user_id }}">{{ e.device_user_id }}</td>
+      <td data-value="{{ e.name }}"><a class="fw-semibold d-inline-flex align-items-center gap-2 text-decoration-none" href="{{ e.get_absolute_url }}">
         {% if e.photo_url %}<img src="{{ e.photo_url }}" alt="" class="rounded-circle flex-shrink-0" style="width:26px;height:26px;object-fit:cover">{% endif %}
         <span>{{ e.name }}</span></a>
         {% if e.employment_type == 'temporary' %}<span class="badge bg-soft-info ms-1">Temp</span>{% endif %}
         {% if e.active_suspension %}<span class="badge text-bg-danger ms-1">Suspended</span>{% endif %}
         {% if e.privilege %}<span class="badge bg-soft-warning ms-1" title="Device privilege">{{ e.get_privilege_display }}</span>{% endif %}</td>
-      <td>{{ e.department|default:"—" }}</td>
-      <td>{{ e.designation|default:"—" }}</td>
-      <td class="small">{% if e.shift %}{{ e.shift.name }}{% elif settings_obj.auto_shift_detection %}<span class="text-secondary">Auto</span>{% else %}Default{% endif %}</td>
-      <td class="text-center">{% if e.finger_total %}<span class="badge bg-soft-success">{{ e.finger_total }}</span>{% elif is_readonly %}<span class="badge bg-soft-danger">0</span>{% else %}<a class="badge bg-soft-danger text-decoration-none" href="{{ e.get_absolute_url }}?enroll=1" title="Register fingerprint"><i class="bi bi-fingerprint"></i> register</a>{% endif %}</td>
-      <td class="text-center">{{ e.device_total }}{% if e.sync_to_all_devices %}<span class="text-secondary">/{{ active_devices }}</span>{% endif %}</td>
-      <td>{% status_badge e.status %}</td>
+      <td data-value="{{ e.department.name|default:'' }}">{{ e.department|default:"—" }}</td>
+      <td data-value="{{ e.designation.name|default:'' }}">{{ e.designation|default:"—" }}</td>
+      <td class="small">{{ e.shift.name|default:"" }}{% if not e.shift %}{% if settings_obj.auto_shift_detection %}<span class="text-secondary">Auto</span>{% else %}Default{% endif %}{% endif %}</td>
+      <td class="text-center" data-value="{{ e.finger_total }}">{% if e.finger_total %}<span class="badge bg-soft-success">{{ e.finger_total }}</span>{% elif is_readonly %}<span class="badge bg-soft-danger">0</span>{% else %}<a class="badge bg-soft-danger text-decoration-none" href="{{ e.get_absolute_url }}?enroll=1" title="Register fingerprint"><i class="bi bi-fingerprint"></i> register</a>{% endif %}</td>
+      <td class="text-center" data-value="{{ e.device_total }}">{{ e.device_total }}{% if e.sync_to_all_devices %}<span class="text-secondary">/{{ active_devices }}</span>{% endif %}</td>
+      <td data-value="{{ e.status }}">{% status_badge e.status %}</td>
     </tr>
   {% empty %}
     <tr><td colspan="9"><div class="empty-state"><i class="bi bi-people"></i>No employees found.<br>

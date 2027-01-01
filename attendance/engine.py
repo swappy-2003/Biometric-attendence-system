@@ -153,10 +153,14 @@ def compute_attendance(employees, start, end, today=None, now=None):
 
     holidays = dict(Holiday.objects.filter(date__range=(start, end)).values_list("date", "name"))
     custom_offs = defaultdict(set)
-    for emp_id, d in EmployeeWeeklyOff.objects.filter(
+    custom_work_days = defaultdict(set)
+    for emp_id, d, is_work in EmployeeWeeklyOff.objects.filter(
         employee_id__in=ids, date__range=(start, end)
-    ).values_list("employee_id", "date"):
-        custom_offs[emp_id].add(d)
+    ).values_list("employee_id", "date", "is_working_day"):
+        if is_work:
+            custom_work_days[emp_id].add(d)
+        else:
+            custom_offs[emp_id].add(d)
     leaves = defaultdict(dict)
     for lr in LeaveRequest.objects.filter(
         employee_id__in=ids, status=LeaveRequest.STATUS_APPROVED, start_date__lte=end, end_date__gte=start
@@ -219,6 +223,7 @@ def compute_attendance(employees, start, end, today=None, now=None):
                 d, shift, shift.weekly_off_set, punches[emp.pk].get(d, []), holidays.get(d, ""),
                 leave_code, today, first_date, now,
                 custom_wo=(d in custom_offs[emp.pk]),
+                custom_work=(d in custom_work_days[emp.pk]),
                 leave_type_name=leave_type_name,
                 leave_reason=leave_reason,
                 leave_is_paid=leave_is_paid,
@@ -271,14 +276,15 @@ def detect_shift_sessions(times, shifts):
 
 
 def _compute_day(d, shift, offs, punches, holiday, leave_code, today, first_date, now,
-                 custom_wo=False, leave_type_name="", leave_reason="", leave_is_paid=True):
+                 custom_wo=False, custom_work=False, leave_type_name="", leave_reason="", leave_is_paid=True):
     rec = DayRecord(
         date=d, punches=punches, holiday_name=holiday, leave_code=leave_code,
         leave_type_name=leave_type_name, leave_reason=leave_reason, leave_is_paid=leave_is_paid,
         shift_name=shift.name,
         shift_allowance=float(shift.shift_allowance or 0),
     )
-    off = "H" if holiday else ("WO" if (d.weekday() in offs or custom_wo) else "")
+    is_wo = (not custom_work) and (d.weekday() in offs or custom_wo)
+    off = "H" if holiday else ("WO" if is_wo else "")
     rec.expected_in, rec.expected_out = shift.expected_window(d)
 
     if punches:
@@ -312,10 +318,12 @@ def _compute_day(d, shift, offs, punches, holiday, leave_code, today, first_date
             rec.overtime_minutes = extra
         return rec
 
-    if off:
-        rec.status = off
+    if holiday:
+        rec.status = "H"
     elif leave_code:
         rec.status = "L"
+    elif off:
+        rec.status = off
     elif d > today or d < first_date:
         rec.status = ""
     else:

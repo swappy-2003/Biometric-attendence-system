@@ -80,7 +80,7 @@
           <thead><tr class="table-light"><th>EARNINGS</th><th class="text-end">AMOUNT</th></tr></thead>
           <tbody>
             {% for item in earnings %}
-              <tr><td class="ps-2">{{ item.name }}</td><td class="text-end pe-2 fw-semibold">{{ item.amount }}</td></tr>
+              <tr><td class="ps-2">{{ item.name }}{% if item.is_overridden %} <span class="badge bg-soft-warning ms-1" title="Adjusted by {{ item.edited_by|default:'staff' }} (auto: {{ item.original_amount }}){% if item.override_note %} · {{ item.override_note }}{% endif %}">Edited</span>{% elif item.is_custom %} <span class="badge bg-soft-info ms-1" title="{% if item.added_by %}Added by {{ item.added_by }}{% endif %}{% if item.note %} · {{ item.note }}{% endif %}">Custom</span>{% endif %}</td><td class="text-end pe-2 fw-semibold">{{ item.amount }}</td></tr>
             {% empty %}
               <tr><td colspan="2" class="text-secondary">No earnings</td></tr>
             {% endfor %}
@@ -93,7 +93,7 @@
           <thead><tr class="table-light"><th>DEDUCTIONS</th><th class="text-end">AMOUNT</th></tr></thead>
           <tbody>
             {% for item in deductions %}
-              <tr><td class="ps-2">{{ item.name }}</td><td class="text-end pe-2 text-danger fw-semibold">{{ item.amount }}</td></tr>
+              <tr><td class="ps-2">{{ item.name }}{% if item.is_overridden %} <span class="badge bg-soft-warning ms-1" title="Adjusted by {{ item.edited_by|default:'staff' }} (auto: {{ item.original_amount }}){% if item.override_note %} · {{ item.override_note }}{% endif %}">Edited</span>{% elif item.is_custom %} <span class="badge bg-soft-info ms-1" title="{% if item.added_by %}Added by {{ item.added_by }}{% endif %}{% if item.note %} · {{ item.note }}{% endif %}">Custom</span>{% endif %}</td><td class="text-end pe-2 text-danger fw-semibold">{{ item.amount }}</td></tr>
             {% empty %}
               <tr><td colspan="2" class="text-secondary">No deductions</td></tr>
             {% endfor %}
