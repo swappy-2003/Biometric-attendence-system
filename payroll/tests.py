@@ -941,3 +941,75 @@ class PayrollEngineAndViewsTests(TestCase):
         ps.refresh_from_db()
         self.assertEqual(ps.custom_lines, [])
         self.assertEqual(ps.net_pay, orig_net)
+
+    def test_bulk_grid_adjusts_structure_components(self):
+        from .models import EmployeeSalary, PayslipAdjustment, SalaryComponent, SalaryStructure, SalaryStructureItem
+
+        basic = SalaryComponent.objects.create(code="BASIC_G", name="Basic Grid", kind=SalaryComponent.KIND_EARNING)
+        hra = SalaryComponent.objects.create(code="HRA_G", name="HRA Grid", kind=SalaryComponent.KIND_EARNING)
+        struct = SalaryStructure.objects.create(name="Grid Struct")
+        SalaryStructureItem.objects.create(
+            structure=struct, component=basic, amount=Decimal("10000.00")
+        )
+        SalaryStructureItem.objects.create(
+            structure=struct, component=hra, amount=Decimal("4000.00")
+        )
+
+        emp = Employee.objects.create(device_user_id="951", name="Grid Staff")
+        EmployeeSalary.objects.create(employee=emp, structure=struct)
+
+        month = dt.date(2026, 11, 1)
+        self.client.post(reverse("payroll:run_list"), {"month": "2026-11"})
+        run = PayrollRun.objects.get(month=month)
+        ps = run.payslips.get(employee=emp)
+        orig_net = ps.net_pay
+
+        page = self.client.get(reverse("payroll:run_bulk_adjust", args=[run.pk]))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Basic Grid")
+        self.assertContains(page, "HRA Grid")
+        self.assertContains(page, f"comp_{ps.pk}_HRA_G")
+
+        resp = self.client.post(reverse("payroll:run_bulk_adjust", args=[run.pk]), {
+            "action": "grid_save",
+            "selected_ids": [str(ps.pk)],
+            f"ot_{ps.pk}": "",
+            f"bonus_{ps.pk}": "0.00",
+            f"arrears_{ps.pk}": "0.00",
+            f"other_ded_{ps.pk}": "0.00",
+            f"le_{ps.pk}": "0.0",
+            f"remarks_{ps.pk}": "Bulk HRA bump",
+            f"comp_{ps.pk}_BASIC_G": next(it["amount"] for it in ps.line_items if it["code"] == "BASIC_G"),
+            f"comp_{ps.pk}_HRA_G": "5500.00",
+        })
+        self.assertRedirects(resp, reverse("payroll:run_bulk_adjust", args=[run.pk]))
+        ps.refresh_from_db()
+        self.assertIn("HRA_G", ps.component_overrides)
+        self.assertEqual(ps.component_overrides["HRA_G"]["amount"], "5500.00")
+        self.assertGreater(ps.net_pay, orig_net)
+        self.assertTrue(PayslipAdjustment.objects.filter(payslip=ps, component_code="HRA_G", new_amount=Decimal("5500.00")).exists())
+
+        # Download pre-filled Excel with structure components, edit HRA_G, and upload via Option B
+        import io
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from openpyxl import load_workbook
+
+        tpl_resp = self.client.get(reverse("payroll:run_bulk_adjust", args=[run.pk]) + "?template=xlsx")
+        self.assertEqual(tpl_resp.status_code, 200)
+        wb = load_workbook(io.BytesIO(tpl_resp.content))
+        ws = wb.active
+        headers = [ws.cell(row=3, column=c).value for c in range(1, ws.max_column + 1)]
+        hra_col = headers.index("HRA Grid [HRA_G]") + 1
+        ws.cell(row=4, column=hra_col, value=6200.00)
+        buf = io.BytesIO()
+        wb.save(buf)
+        upload = SimpleUploadedFile(
+            "bulk_adj.xlsx",
+            buf.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        up_resp = self.client.post(reverse("payroll:run_bulk_adjust", args=[run.pk]), {"file": upload})
+        self.assertRedirects(up_resp, reverse("payroll:run_detail", args=[run.pk]))
+        ps.refresh_from_db()
+        self.assertEqual(ps.component_overrides["HRA_G"]["amount"], "6200.00")
+        self.assertTrue(PayslipAdjustment.objects.filter(payslip=ps, component_code="HRA_G", new_amount=Decimal("6200.00"), note="Bulk sheet upload").exists())

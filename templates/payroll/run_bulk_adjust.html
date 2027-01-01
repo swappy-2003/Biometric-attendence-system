@@ -44,6 +44,8 @@
           <li><strong>Manual OT Pay:</strong> Blank = auto OT, <code>0</code> = no OT, or approved OT amount.</li>
           <li><strong>Bonus / Arrears / Other Ded.:</strong> Positive amounts (<code>0</code> = none).</li>
           <li><strong>Leave Encashed:</strong> Unused leave days encashed in this run.</li>
+          <li><strong>Structure Components:</strong> Pre-filled with current run values; edit any earning/deduction column (or use <strong>Bulk-fill</strong> / <strong>Columns</strong> filter) to override for this run. Blank = leave unchanged.</li>
+          <li><strong>Excel Workflow:</strong> Click <strong>Download pre-filled Excel</strong>, adjust any variable or structure component values, then upload it back in <strong>Option B</strong>.</li>
         </ul>
       </div>
     </div>
@@ -59,21 +61,66 @@
         <span class="badge bg-soft-primary" id="gridSelectedCount">0 selected</span>
       </div>
       <div class="d-flex align-items-center gap-2 flex-wrap">
-        <input type="search" id="gridSearch" class="form-control form-control-sm" placeholder="Search name, ID, department…" style="width:220px" autocomplete="off">
+        <div class="input-group input-group-sm" style="width:auto">
+          <select id="bulkFillField" class="form-select form-select-sm" style="width:auto" aria-label="Field to bulk fill">
+            <option value="">Bulk-fill selected…</option>
+            <option value="ot">Manual OT</option>
+            <option value="bonus">Bonus</option>
+            <option value="arrears">Arrears</option>
+            <option value="other_ded">Other Ded.</option>
+            <option value="le">Encashed</option>
+            {% for comp in structure_components %}
+              <option value="comp_{{ comp.code }}">{{ comp.name }} ({% if comp.kind == 'deduction' %}Ded{% else %}Earn{% endif %})</option>
+            {% endfor %}
+          </select>
+          <input type="number" step="0.01" min="0" id="bulkFillAmt" class="form-control form-control-sm" placeholder="Amount" style="width:95px">
+          <button type="button" id="bulkFillBtn" class="btn btn-outline-secondary" title="Apply amount to all checked rows">Apply</button>
+        </div>
+        <input type="search" id="gridSearch" class="form-control form-control-sm" placeholder="Search name, ID, department…" style="width:200px" autocomplete="off">
         <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-check2-all me-1"></i>Save &amp; recalculate selected</button>
       </div>
     </div>
+    <div class="px-3 py-2 border-bottom bg-body-tertiary d-flex flex-wrap align-items-center gap-2">
+      <span class="small fw-semibold text-secondary me-1"><i class="bi bi-funnel me-1"></i>Columns:</span>
+      <div class="btn-group btn-group-sm" role="group" aria-label="Filter columns">
+        <button type="button" class="btn btn-primary col-mode-btn" data-mode="all">All</button>
+        <button type="button" class="btn btn-outline-secondary col-mode-btn" data-mode="earning">Earnings</button>
+        <button type="button" class="btn btn-outline-secondary col-mode-btn" data-mode="deduction">Deductions</button>
+        <button type="button" class="btn btn-outline-secondary col-mode-btn" data-mode="structure">Structure only</button>
+        <button type="button" class="btn btn-outline-secondary col-mode-btn" data-mode="variable">Variable pay</button>
+      </div>
+      <select id="colComponentFilter" class="form-select form-select-sm" style="width:auto" aria-label="Filter single component">
+        <option value="">Single component: All</option>
+        <option value="ot">Manual OT</option>
+        <option value="bonus">Bonus</option>
+        <option value="arrears">Arrears</option>
+        <option value="other_ded">Other Ded.</option>
+        <option value="le">Encashed</option>
+        {% for comp in structure_components %}
+          <option value="comp_{{ comp.code }}">{{ comp.name }} ({% if comp.kind == 'deduction' %}Ded{% else %}Earn{% endif %})</option>
+        {% endfor %}
+      </select>
+      <select id="gridDeptFilter" class="form-select form-select-sm ms-auto" style="width:auto" aria-label="Filter by department">
+        <option value="">All departments</option>
+      </select>
+    </div>
     <div class="table-responsive" style="max-height:520px;overflow-y:auto">
       <table class="table table-sm table-hover align-middle mb-0" id="gridTable">
-        <thead class="table-light" style="position:sticky;top:0;z-index:2">
+        <thead class="table-light" style="position:sticky;top:0;z-index:3">
           <tr>
             <th style="width:32px"><input type="checkbox" class="form-check-input" id="gridSelectAll" title="Select all visible"></th>
-            <th>Employee</th>
-            <th style="width:120px">Manual OT</th>
-            <th style="width:110px">Bonus</th>
-            <th style="width:110px">Arrears</th>
-            <th style="width:110px">Other Ded.</th>
-            <th style="width:100px">Encashed</th>
+            <th class="sticky-emp-col bg-light">Employee</th>
+            <th style="width:120px" data-col-key="ot" data-col-kind="earning" data-col-src="variable">Manual OT</th>
+            <th style="width:110px" data-col-key="bonus" data-col-kind="earning" data-col-src="variable">Bonus</th>
+            <th style="width:110px" data-col-key="arrears" data-col-kind="earning" data-col-src="variable">Arrears</th>
+            <th style="width:110px" data-col-key="other_ded" data-col-kind="deduction" data-col-src="variable">Other Ded.</th>
+            <th style="width:100px" data-col-key="le" data-col-kind="earning" data-col-src="variable">Encashed</th>
+            {% for comp in structure_components %}
+              <th style="min-width:115px" class="text-nowrap" data-col-key="comp_{{ comp.code }}" data-col-kind="{{ comp.kind }}" data-col-src="structure">
+                {{ comp.name }}
+                {% if comp.kind == 'deduction' %}<span class="badge bg-soft-danger ms-1" style="font-size:.65rem">Ded</span>{% endif %}
+              </th>
+            {% endfor %}
             <th class="text-center" style="width:60px">Hold</th>
             <th style="min-width:150px">Remarks</th>
             <th class="text-end">Current Net</th>
@@ -81,17 +128,31 @@
         </thead>
         <tbody>
         {% for p in payslips %}
-          <tr class="grid-row" data-search="{{ p.employee.name|lower }} {{ p.employee.device_user_id|lower }} {{ p.employee.department.name|default:''|lower }}">
+          <tr class="grid-row" data-search="{{ p.employee.name|lower }} {{ p.employee.device_user_id|lower }} {{ p.employee.department.name|default:''|lower }}" data-dept="{{ p.employee.department.name|default:'' }}">
             <td><input type="checkbox" class="form-check-input grid-chk" name="selected_ids" value="{{ p.pk }}"></td>
-            <td class="text-nowrap">
+            <td class="text-nowrap sticky-emp-col bg-white">
               <div class="fw-semibold">{{ p.employee.name }}</div>
               <div class="small text-secondary mono">ID {{ p.employee.device_user_id }}{% if p.employee.department %} · {{ p.employee.department }}{% endif %}</div>
             </td>
-            <td><input type="number" step="0.01" min="0" name="ot_{{ p.pk }}" value="{% if p.overtime_pay_override is not None %}{{ p.overtime_pay_override }}{% endif %}" placeholder="Auto ({{ p.overtime_pay }})" class="form-control form-control-sm grid-input"></td>
-            <td><input type="number" step="0.01" min="0" name="bonus_{{ p.pk }}" value="{{ p.bonus }}" class="form-control form-control-sm grid-input"></td>
-            <td><input type="number" step="0.01" min="0" name="arrears_{{ p.pk }}" value="{{ p.arrears }}" class="form-control form-control-sm grid-input"></td>
-            <td><input type="number" step="0.01" min="0" name="other_ded_{{ p.pk }}" value="{{ p.other_deduction }}" class="form-control form-control-sm grid-input"></td>
-            <td><input type="number" step="0.5" min="0" name="le_{{ p.pk }}" value="{{ p.leave_encashed_days }}" class="form-control form-control-sm grid-input"></td>
+            <td data-col-key="ot"><input type="number" step="0.01" min="0" name="ot_{{ p.pk }}" value="{% if p.overtime_pay_override is not None %}{{ p.overtime_pay_override }}{% endif %}" placeholder="Auto ({{ p.overtime_pay }})" data-col="ot" class="form-control form-control-sm grid-input"></td>
+            <td data-col-key="bonus"><input type="number" step="0.01" min="0" name="bonus_{{ p.pk }}" value="{{ p.bonus }}" data-col="bonus" class="form-control form-control-sm grid-input"></td>
+            <td data-col-key="arrears"><input type="number" step="0.01" min="0" name="arrears_{{ p.pk }}" value="{{ p.arrears }}" data-col="arrears" class="form-control form-control-sm grid-input"></td>
+            <td data-col-key="other_ded"><input type="number" step="0.01" min="0" name="other_ded_{{ p.pk }}" value="{{ p.other_deduction }}" data-col="other_ded" class="form-control form-control-sm grid-input"></td>
+            <td data-col-key="le"><input type="number" step="0.5" min="0" name="le_{{ p.pk }}" value="{{ p.leave_encashed_days }}" data-col="le" class="form-control form-control-sm grid-input"></td>
+            {% for cell in p.grid_components %}
+              <td data-col-key="{% if cell %}comp_{{ cell.code }}{% else %}comp_missing_{{ forloop.counter0 }}{% endif %}" data-col-idx="{{ forloop.counter0 }}">
+                {% if cell %}
+                  <input type="number" step="0.01" min="0"
+                         name="comp_{{ p.pk }}_{{ cell.code }}"
+                         value="{{ cell.amount }}"
+                         data-col="comp_{{ cell.code }}"
+                         class="form-control form-control-sm grid-input {% if cell.is_overridden %}border-primary{% endif %}"
+                         title="{% if cell.is_overridden %}Overridden in this run{% else %}{{ cell.name }}{% endif %}">
+                {% else %}
+                  <span class="text-secondary small">—</span>
+                {% endif %}
+              </td>
+            {% endfor %}
             <td class="text-center"><input type="checkbox" class="form-check-input grid-input" name="hold_{{ p.pk }}" value="1" {% if p.is_on_hold %}checked{% endif %}></td>
             <td><input type="text" name="remarks_{{ p.pk }}" value="{{ p.remarks }}" maxlength="250" class="form-control form-control-sm grid-input" placeholder="Optional note"></td>
             <td class="text-end fw-semibold text-nowrap">₹{{ p.net_pay|floatformat:2|intcomma }}</td>
@@ -108,25 +169,105 @@
 </form>
 {% endblock %}
 {% block scripts %}
+<style>
+#gridTable .sticky-emp-col {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  box-shadow: 2px 0 4px rgba(0, 0, 0, 0.04);
+}
+</style>
 <script>
 (function () {
   var search = document.getElementById("gridSearch");
+  var deptFilter = document.getElementById("gridDeptFilter");
   var selectAll = document.getElementById("gridSelectAll");
   var countEl = document.getElementById("gridSelectedCount");
   var rows = Array.prototype.slice.call(document.querySelectorAll("#gridTable tbody .grid-row"));
+
+  if (deptFilter) {
+    var depts = {};
+    rows.forEach(function (r) {
+      var d = (r.getAttribute("data-dept") || "").trim();
+      if (d) depts[d] = true;
+    });
+    Object.keys(depts).sort().forEach(function (d) {
+      var opt = document.createElement("option");
+      opt.value = d;
+      opt.textContent = d;
+      deptFilter.appendChild(opt);
+    });
+  }
+
+  function applyRowFilters() {
+    var q = search ? search.value.trim().toLowerCase() : "";
+    var dept = deptFilter ? deptFilter.value : "";
+    rows.forEach(function (r) {
+      var hay = r.getAttribute("data-search") || "";
+      var rDept = r.getAttribute("data-dept") || "";
+      var okQ = !q || hay.indexOf(q) !== -1;
+      var okD = !dept || rDept === dept;
+      r.classList.toggle("d-none", !(okQ && okD));
+    });
+  }
 
   function updateCount() {
     var n = document.querySelectorAll("#gridTable tbody .grid-chk:checked").length;
     if (countEl) countEl.textContent = n + " selected";
   }
 
-  if (search) {
-    search.addEventListener("input", function () {
-      var q = search.value.trim().toLowerCase();
+  if (search) search.addEventListener("input", applyRowFilters);
+  if (deptFilter) deptFilter.addEventListener("change", applyRowFilters);
+
+  var colHeaders = Array.prototype.slice.call(document.querySelectorAll("#gridTable thead th[data-col-key]"));
+  var colModeBtns = Array.prototype.slice.call(document.querySelectorAll(".col-mode-btn"));
+  var singleComp = document.getElementById("colComponentFilter");
+  var activeColMode = "all";
+
+  function applyColumnFilter() {
+    var single = singleComp ? singleComp.value : "";
+    colModeBtns.forEach(function (b) {
+      var isAct = !single && b.getAttribute("data-mode") === activeColMode;
+      b.classList.toggle("btn-primary", isAct);
+      b.classList.toggle("btn-outline-secondary", !isAct);
+    });
+    colHeaders.forEach(function (th) {
+      var key = th.getAttribute("data-col-key");
+      var kind = th.getAttribute("data-col-kind");
+      var src = th.getAttribute("data-col-src");
+      var show = true;
+      if (single) {
+        show = key === single;
+      } else if (activeColMode === "earning") {
+        show = kind === "earning";
+      } else if (activeColMode === "deduction") {
+        show = kind === "deduction";
+      } else if (activeColMode === "structure") {
+        show = src === "structure";
+      } else if (activeColMode === "variable") {
+        show = src === "variable";
+      }
+      var colIdx = th.cellIndex;
+      th.classList.toggle("d-none", !show);
       rows.forEach(function (r) {
-        var hay = r.getAttribute("data-search") || "";
-        r.classList.toggle("d-none", !!q && hay.indexOf(q) === -1);
+        if (r.cells[colIdx]) r.cells[colIdx].classList.toggle("d-none", !show);
       });
+    });
+  }
+
+  colModeBtns.forEach(function (b) {
+    b.addEventListener("click", function () {
+      activeColMode = b.getAttribute("data-mode");
+      if (singleComp) singleComp.value = "";
+      applyColumnFilter();
+    });
+  });
+  if (singleComp) {
+    singleComp.addEventListener("change", function () {
+      applyColumnFilter();
+      if (singleComp.value && bulkField) {
+        bulkField.value = singleComp.value;
+      }
     });
   }
 
@@ -150,6 +291,23 @@
       inp.addEventListener("change", function () { if (cb && !cb.checked) { cb.checked = true; updateCount(); } });
     });
   });
+
+  var bulkField = document.getElementById("bulkFillField");
+  var bulkAmt = document.getElementById("bulkFillAmt");
+  var bulkBtn = document.getElementById("bulkFillBtn");
+  if (bulkBtn && bulkField && bulkAmt) {
+    bulkBtn.addEventListener("click", function () {
+      var col = bulkField.value;
+      var val = bulkAmt.value;
+      if (!col || val === "") return;
+      rows.forEach(function (r) {
+        var cb = r.querySelector(".grid-chk");
+        if (!cb || !cb.checked) return;
+        var inp = r.querySelector('[data-col="' + col + '"]');
+        if (inp) inp.value = val;
+      });
+    });
+  }
 })();
 </script>
 {% endblock %}

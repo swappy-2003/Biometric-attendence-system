@@ -342,22 +342,48 @@ def run_bulk_adjust(request, pk):
         messages.error(request, "Cannot bulk-adjust a locked or paid payroll run.")
         return redirect("payroll:run_detail", pk=run.pk)
     payslips = list(run.payslips.select_related("employee", "employee__department").order_by("employee__name"))
+    top_level_codes = {"BONUS", "ARREARS", "OT", "OTHER_DED", "LSALARY"}
+
+    comp_meta = {}
+    for ps in payslips:
+        for it in (ps.line_items or []):
+            code = it.get("code")
+            if code and code not in top_level_codes and not it.get("is_custom") and code not in comp_meta:
+                comp_meta[code] = {"code": code, "name": it.get("name", code), "kind": it.get("kind", "earning")}
+    structure_components = sorted(
+        comp_meta.values(),
+        key=lambda c: (0 if c["kind"] == "earning" else 1, c["name"].lower()),
+    )
+
     if request.GET.get("template") == "xlsx":
-        rows = [
-            [
+        headers = [
+            "Employee ID", "Name", "Manual OT Pay", "Bonus", "Arrears",
+            "Other Deduction", "Leave Encashed Days",
+        ] + [f"{c['name']} [{c['code']}]" for c in structure_components] + ["Remarks"]
+        rows = []
+        for p in payslips:
+            by_code = {
+                it["code"]: it.get("amount", "0.00")
+                for it in (p.line_items or [])
+                if it.get("code") and it["code"] not in top_level_codes and not it.get("is_custom")
+            }
+            comp_vals = [float(Decimal(str(by_code[c["code"]]))) if c["code"] in by_code else "" for c in structure_components]
+            rows.append([
                 p.employee.device_user_id, p.employee.name,
                 float(p.overtime_pay_override) if p.overtime_pay_override is not None else "",
                 float(p.bonus), float(p.arrears), float(p.other_deduction),
-                float(p.leave_encashed_days), p.remarks,
-            ]
-            for p in payslips
-        ]
+                float(p.leave_encashed_days), *comp_vals, p.remarks,
+            ])
+        col_widths = {1: 14, 2: 24, 3: 15, 4: 12, 5: 12, 6: 16, 7: 18}
+        for idx in range(len(structure_components)):
+            col_widths[8 + idx] = 18
+        col_widths[8 + len(structure_components)] = 26
         return xlsx_response(
             f"bulk_adjust_{run.month:%Y_%m}", "Adjustments",
-            ["Employee ID", "Name", "Manual OT Pay", "Bonus", "Arrears", "Other Deduction", "Leave Encashed Days", "Remarks"],
+            headers,
             rows,
-            title=f"Bulk Variable Pay Adjustments - {run.month:%B %Y}",
-            col_widths={1: 14, 2: 24, 3: 15, 4: 12, 5: 12, 6: 16, 7: 18, 8: 26},
+            title=f"Bulk Pay & Structure Adjustments - {run.month:%B %Y}",
+            col_widths=col_widths,
         )
     if request.method == "POST":
         def _dec(val, default=Decimal("0.00")):
@@ -384,6 +410,8 @@ def run_bulk_adjust(request, pk):
                     arrears=ps.arrears, run_month=first,
                     overtime_pay_override=ps.overtime_pay_override,
                     leave_encashed_days=ps.leave_encashed_days,
+                    component_overrides=ps.component_overrides or {},
+                    custom_lines=ps.custom_lines or [],
                 )
                 for k, v in data.items():
                     setattr(ps, k, v)
@@ -395,6 +423,7 @@ def run_bulk_adjust(request, pk):
                 messages.warning(request, "Select or edit at least one employee row to save.")
                 return redirect("payroll:run_bulk_adjust", pk=run.pk)
             updated = 0
+            pending_logs = []
             for ps in payslips:
                 if ps.pk not in selected_ids:
                     continue
@@ -408,8 +437,44 @@ def run_bulk_adjust(request, pk):
                 if not ps.is_on_hold:
                     ps.hold_reason = ""
                 ps.remarks = (request.POST.get(f"remarks_{ps.pk}") or "").strip()[:250]
+
+                overrides = dict(ps.component_overrides or {})
+                for it in (ps.line_items or []):
+                    code = it.get("code")
+                    if not code or code in top_level_codes or it.get("is_custom"):
+                        continue
+                    raw_comp = request.POST.get(f"comp_{ps.pk}_{code}")
+                    if raw_comp is None or raw_comp.strip() == "":
+                        continue
+                    cur_amt = Decimal(str(it.get("amount", "0.00"))).quantize(Decimal("0.01"))
+                    orig_amt = Decimal(str(it.get("original_amount", cur_amt))).quantize(Decimal("0.01"))
+                    new_amt = max(Decimal("0.00"), _dec(raw_comp, cur_amt)).quantize(Decimal("0.01"))
+                    if new_amt != cur_amt:
+                        overrides[code] = {
+                            "amount": str(new_amt),
+                            "original_amount": str(orig_amt),
+                            "name": it.get("name", code),
+                            "kind": it.get("kind", ""),
+                            "edited_by": request.user.get_username(),
+                            "edited_at": timezone.localtime().isoformat(timespec="minutes"),
+                            "note": "Bulk grid adjust",
+                        }
+                        pending_logs.append(PayslipAdjustment(
+                            payslip=ps,
+                            component_code=code,
+                            component_name=it.get("name", code),
+                            kind=it.get("kind", ""),
+                            action=PayslipAdjustment.ACTION_OVERRIDE,
+                            previous_amount=cur_amt,
+                            new_amount=new_amt,
+                            note="Bulk grid adjust",
+                            edited_by=request.user,
+                        ))
+                ps.component_overrides = overrides
                 _recalc_and_save(ps)
                 updated += 1
+            if pending_logs:
+                PayslipAdjustment.objects.bulk_create(pending_logs)
             ActivityLog.log(request, "Bulk grid adjusted", f"{run.month:%B %Y}", f"{updated} payslip(s)")
             messages.success(request, f"Saved and recalculated {updated} selected payslip(s).")
             return redirect("payroll:run_bulk_adjust", pk=run.pk)
@@ -439,28 +504,105 @@ def run_bulk_adjust(request, pk):
             messages.error(request, "Invalid file: missing 'Employee ID' header column.")
             return redirect("payroll:run_bulk_adjust", pk=run.pk)
 
+        hdr_row = [str(h or "").strip() for h in raw_rows[hdr_idx]]
+        hdr_lower = {h.lower(): idx for idx, h in enumerate(hdr_row) if h}
+        comp_col_idx = {}
+        for c in structure_components:
+            code_l = c["code"].lower()
+            name_l = c["name"].lower()
+            bracket_l = f"{name_l} [{code_l}]"
+            if bracket_l in hdr_lower:
+                comp_col_idx[c["code"]] = hdr_lower[bracket_l]
+            elif code_l in hdr_lower:
+                comp_col_idx[c["code"]] = hdr_lower[code_l]
+            elif name_l in hdr_lower:
+                comp_col_idx[c["code"]] = hdr_lower[name_l]
+
+        def _cell(row, key, fallback_idx=None):
+            idx = hdr_lower.get(key, fallback_idx)
+            if idx is None or idx >= len(row):
+                return None
+            return row[idx]
+
         by_emp_id = {p.employee.device_user_id: p for p in payslips}
         updated = 0
+        pending_logs = []
         for r in raw_rows[hdr_idx + 1:]:
             if not r or not str(r[0] or "").strip():
                 continue
             ps = by_emp_id.get(str(r[0]).strip())
             if not ps:
                 continue
-            ot_raw = str(r[2] if len(r) > 2 and r[2] is not None else "").strip()
+            ot_val = _cell(r, "manual ot pay", 2)
+            ot_raw = str(ot_val if ot_val is not None else "").strip()
             ps.overtime_pay_override = max(Decimal("0.00"), _dec(ot_raw, Decimal("0.00"))) if ot_raw else None
-            ps.bonus = max(Decimal("0.00"), _dec(r[3] if len(r) > 3 else None))
-            ps.arrears = max(Decimal("0.00"), _dec(r[4] if len(r) > 4 else None))
-            ps.other_deduction = max(Decimal("0.00"), _dec(r[5] if len(r) > 5 else None))
-            ps.leave_encashed_days = max(Decimal("0.0"), _dec(r[6] if len(r) > 6 else None, Decimal("0.0")))
-            if len(r) > 7 and r[7] is not None:
-                ps.remarks = str(r[7]).strip()[:250]
+            ps.bonus = max(Decimal("0.00"), _dec(_cell(r, "bonus", 3)))
+            ps.arrears = max(Decimal("0.00"), _dec(_cell(r, "arrears", 4)))
+            ps.other_deduction = max(Decimal("0.00"), _dec(_cell(r, "other deduction", 5)))
+            ps.leave_encashed_days = max(Decimal("0.0"), _dec(_cell(r, "leave encashed days", 6), Decimal("0.0")))
+            rem_val = _cell(r, "remarks", 7 if not comp_col_idx else None)
+            if rem_val is not None:
+                ps.remarks = str(rem_val).strip()[:250]
+
+            overrides = dict(ps.component_overrides or {})
+            for it in (ps.line_items or []):
+                code = it.get("code")
+                if not code or code not in comp_col_idx:
+                    continue
+                raw_comp = r[comp_col_idx[code]] if comp_col_idx[code] < len(r) else None
+                if raw_comp is None or str(raw_comp).strip() == "":
+                    continue
+                cur_amt = Decimal(str(it.get("amount", "0.00"))).quantize(Decimal("0.01"))
+                orig_amt = Decimal(str(it.get("original_amount", cur_amt))).quantize(Decimal("0.01"))
+                new_amt = max(Decimal("0.00"), _dec(raw_comp, cur_amt)).quantize(Decimal("0.01"))
+                if new_amt != cur_amt:
+                    overrides[code] = {
+                        "amount": str(new_amt),
+                        "original_amount": str(orig_amt),
+                        "name": it.get("name", code),
+                        "kind": it.get("kind", ""),
+                        "edited_by": request.user.get_username(),
+                        "edited_at": timezone.localtime().isoformat(timespec="minutes"),
+                        "note": "Bulk sheet upload",
+                    }
+                    pending_logs.append(PayslipAdjustment(
+                        payslip=ps,
+                        component_code=code,
+                        component_name=it.get("name", code),
+                        kind=it.get("kind", ""),
+                        action=PayslipAdjustment.ACTION_OVERRIDE,
+                        previous_amount=cur_amt,
+                        new_amount=new_amt,
+                        note="Bulk sheet upload",
+                        edited_by=request.user,
+                    ))
+            ps.component_overrides = overrides
             _recalc_and_save(ps)
             updated += 1
+        if pending_logs:
+            PayslipAdjustment.objects.bulk_create(pending_logs)
         ActivityLog.log(request, "Bulk payroll adjusted", f"{run.month:%B %Y}", f"{updated} payslip(s)")
         messages.success(request, f"Updated and recalculated {updated} payslip(s).")
         return redirect("payroll:run_detail", pk=run.pk)
-    return render(request, "payroll/run_bulk_adjust.html", {"run": run, "count": len(payslips), "payslips": payslips})
+    for ps in payslips:
+        by_code = {
+            it["code"]: {
+                "code": it["code"],
+                "name": it.get("name", it["code"]),
+                "amount": it.get("amount", "0.00"),
+                "is_overridden": it["code"] in (ps.component_overrides or {}),
+            }
+            for it in (ps.line_items or [])
+            if it.get("code") and it["code"] not in top_level_codes and not it.get("is_custom")
+        }
+        ps.grid_components = [by_code.get(c["code"]) for c in structure_components]
+
+    return render(request, "payroll/run_bulk_adjust.html", {
+        "run": run,
+        "count": len(payslips),
+        "payslips": payslips,
+        "structure_components": structure_components,
+    })
 
 
 @staff_required
